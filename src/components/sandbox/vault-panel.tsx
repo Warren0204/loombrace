@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  Eye,
   FileSignature,
   HeartPulse,
   Lock,
@@ -19,16 +18,9 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import type { VaultStatusFilter } from "@/components/sandbox/workspace-state";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
@@ -55,19 +47,20 @@ import {
   RETENTION_BADGE_META,
   SANDBOX_EMPLOYEES,
   type DocumentStatus,
-  type OutboundLogChannel,
   type SandboxEmployeeDocument,
   type SandboxEsignEnvelope,
   type SandboxMemberGroupScope,
 } from "@/lib/fixtures/sandbox";
 import { cn } from "@/lib/utils";
 
-type VaultFilter = "ALL" | DocumentStatus;
-
 export interface VaultPanelProps {
   viewerScope: SandboxMemberGroupScope;
   documents: readonly SandboxEmployeeDocument[];
   envelopes: readonly SandboxEsignEnvelope[];
+  statusFilter: VaultStatusFilter;
+  inspectedDocId: string | null;
+  onStatusFilterChange: (next: VaultStatusFilter) => void;
+  onInspectedDocIdChange: (docId: string | null) => void;
   onVerifyDocument: (docId: string) => void;
   onRequestResubmission: (docId: string) => void;
   onToggleLegalHold: (docId: string) => void;
@@ -77,12 +70,6 @@ export interface VaultPanelProps {
     action: "EXPORT_PACKET" | "ARCHIVE_QR_PDFA"
   ) => void;
   onExportDolePacket: () => void;
-  onAppendOutboundLog: (entry: {
-    channel: OutboundLogChannel;
-    eventKey: string;
-    summary: string;
-    detail: string;
-  }) => void;
   onAnnounce: (message: string) => void;
 }
 
@@ -130,7 +117,7 @@ const STATUS_META: Record<
 };
 
 const FILTER_OPTIONS: readonly {
-  readonly key: VaultFilter;
+  readonly key: VaultStatusFilter;
   readonly label: string;
 }[] = [
   { key: "ALL", label: "All" },
@@ -146,20 +133,18 @@ export function VaultPanel({
   viewerScope,
   documents,
   envelopes,
+  statusFilter,
+  inspectedDocId,
+  onStatusFilterChange,
+  onInspectedDocIdChange,
   onVerifyDocument,
   onRequestResubmission,
   onToggleLegalHold,
   onSignTier1Envelope,
   onRecordEnfHandoff,
   onExportDolePacket,
-  onAppendOutboundLog,
   onAnnounce,
 }: VaultPanelProps) {
-  const [statusFilter, setStatusFilter] = React.useState<VaultFilter>("ALL");
-  const [inspectedDocId, setInspectedDocId] = React.useState<string | null>(
-    null
-  );
-  const [pemeDialogOpen, setPemeDialogOpen] = React.useState(false);
   // Pre-unchecked consent checkbox per NPC Advisory 2025-02 (affirmative opt-in)
   const [tier1ConsentChecked, setTier1ConsentChecked] = React.useState(false);
 
@@ -168,12 +153,24 @@ export function VaultPanel({
     []
   );
 
+  const canVerifyAny = hasCapability(viewerScope, "vault.documents.verify");
+  const canExportDole = hasCapability(viewerScope, "vault.dole_packet.export");
+  const canManageEnf = hasCapability(viewerScope, "vault.enf_handoff.manage");
+  const canManageLegalHold = hasCapability(
+    viewerScope,
+    "vault.legal_hold.manage"
+  );
+  const isScopedOuAdmin =
+    !hasCapability(viewerScope, "vault.documents.view_tenant") &&
+    hasCapability(viewerScope, "vault.documents.view_ou");
+  const isEmployeeSelfService =
+    !canVerifyAny && hasCapability(viewerScope, "vault.documents.view_self");
+
   const scopedVisibility = React.useMemo(() => {
     const visible: {
       doc: SandboxEmployeeDocument;
       requiresAal2Badge: boolean;
     }[] = [];
-    let excludedHealthSpi = 0;
     let excludedOutOfOu = 0;
 
     for (const doc of documents) {
@@ -185,18 +182,16 @@ export function VaultPanel({
           doc,
           requiresAal2Badge: decision.requiresAal2Badge,
         });
-      } else if (decision.code === "HEALTH_SPI_FORBIDDEN_403") {
-        excludedHealthSpi += 1;
       } else if (decision.code === "OUT_OF_SCOPE") {
         excludedOutOfOu += 1;
       }
     }
 
-    return { visible, excludedHealthSpi, excludedOutOfOu };
+    return { visible, excludedOutOfOu };
   }, [documents, employeeMap, viewerScope]);
 
   const countsByStatus = React.useMemo(() => {
-    const counts: Record<VaultFilter, number> = {
+    const counts: Record<VaultStatusFilter, number> = {
       ALL: scopedVisibility.visible.length,
       PENDING: 0,
       SUBMITTED: 0,
@@ -229,51 +224,32 @@ export function VaultPanel({
     );
   }, [inspectedDocId, scopedVisibility.visible]);
 
+  const visibleDocIds = React.useMemo(
+    () => new Set(scopedVisibility.visible.map((v) => v.doc.doc_id)),
+    [scopedVisibility.visible]
+  );
+
   const tier1Envelope = envelopes.find(
-    (env) => env.esg_tier === "TIER_1_RA8792"
+    (env) =>
+      env.esg_tier === "TIER_1_RA8792" && visibleDocIds.has(env.esg_doc_id)
   );
   const tier2Envelope = envelopes.find(
-    (env) => env.esg_tier === "TIER_2_SC_ENF"
+    (env) =>
+      env.esg_tier === "TIER_2_SC_ENF" && visibleDocIds.has(env.esg_doc_id)
   );
 
-  const canExportDole = hasCapability(viewerScope, "vault.dole_packet.export");
-  const canManageEnf = hasCapability(viewerScope, "vault.enf_handoff.manage");
-  const isScopedOuAdmin =
-    !hasCapability(viewerScope, "vault.documents.view_tenant") &&
-    hasCapability(viewerScope, "vault.documents.view_ou");
-  const isHealthSpiRestrictedManager =
-    !hasCapability(viewerScope, "vault.health_peme.read") &&
-    hasCapability(viewerScope, "vault.documents.view_reports");
-
   const handleOpenInspector = (docId: string, title: string) => {
-    setInspectedDocId(docId);
+    onInspectedDocIdChange(docId);
     setTier1ConsentChecked(false);
-    onAnnounce(`Opened 201 document inspector for ${title}.`);
-  };
-
-  const handlePemeDialogChange = (open: boolean) => {
-    setPemeDialogOpen(open);
-    if (open) {
-      onAppendOutboundLog({
-        channel: "AUDIT",
-        eventKey: "vault.health_peme.direct_fetch_blocked_403",
-        summary:
-          "Simulated direct HEALTH_PEME fetch returned 403 Forbidden (RA 10173 Sec. 26(b) / NPC AO 2019-010).",
-        detail:
-          "Zero sensitive clinical fields or record identifiers disclosed to PEOPLE_MANAGER.",
-      });
-      onAnnounce(
-        "Opened non-revealing 403 Forbidden enforcement trace for PEME medical records."
-      );
-    }
+    onAnnounce(`Opened document details for ${title}.`);
   };
 
   const inspectedDoc = inspectedItem?.doc ?? null;
   const inspectedOwner = inspectedDoc
-    ? employeeMap.get(inspectedDoc.doc_emp_id) ?? null
+    ? (employeeMap.get(inspectedDoc.doc_emp_id) ?? null)
     : null;
   const inspectedLinkedEnvelope = inspectedDoc
-    ? envelopes.find((env) => env.esg_doc_id === inspectedDoc.doc_id) ?? null
+    ? (envelopes.find((env) => env.esg_doc_id === inspectedDoc.doc_id) ?? null)
     : null;
   const inspectedVerifyDecision = inspectedDoc
     ? evaluateDocumentVerification(viewerScope, inspectedDoc)
@@ -284,43 +260,44 @@ export function VaultPanel({
   const inspectedIsSelfOwned =
     inspectedDoc !== null && inspectedDoc.doc_emp_id === viewerScope.mgs_emp_id;
 
+  const headingTitle = isEmployeeSelfService
+    ? "My 201 Files & E-Sign"
+    : isScopedOuAdmin
+      ? "201 Vault (Operations OU)"
+      : "201 Document Vault";
+
+  const headingDescription = isEmployeeSelfService
+    ? "Personal 201 dossier copies (RA 10173 Sec. 16(c)) and pending electronic signatures. Teammate records are strictly excluded."
+    : "Verify employee dossiers with 4-tier retention clocks, Legal Hold locks, AAL2 MFA PEME isolation, and RA 8792 / SC ENF tracks.";
+
   return (
     <section
       id="vault-panel"
       aria-labelledby="vault-heading"
       className="scroll-mt-24 space-y-6"
     >
-      {/* Clean Header: Title + 1-line Description + 1 Primary Action */}
+      {/* Clean Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <h1
             id="vault-heading"
             className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
           >
-            201 Document Vault
+            {headingTitle}
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Verify employee dossiers with 4-tier retention clocks, Legal Hold
-            locks, and RA 8792 / SC ENF execution tracks.
-          </p>
+          <p className="text-sm text-muted-foreground">{headingDescription}</p>
         </div>
 
-        <div className="flex flex-col items-start gap-1 sm:items-end">
+        {canExportDole && (
           <Button
             type="button"
-            disabled={!canExportDole}
             onClick={onExportDolePacket}
             className="min-h-11 min-w-11 shrink-0 gap-2 rounded-lg px-4 text-sm font-semibold"
           >
             <Download className="size-4" aria-hidden="true" />
             <span>Export DOLE DO 238-23 Packet</span>
           </Button>
-          {!canExportDole && (
-            <p className="text-xs text-muted-foreground">
-              Available to Org Owner and Scoped HRBP roles.
-            </p>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Calm OU Scoping Callout for Scoped HRBP */}
@@ -350,69 +327,24 @@ export function VaultPanel({
         </div>
       )}
 
-      {/* Calm, Unmistakable PEME Health SPI Isolation Notice for People Managers */}
-      {isHealthSpiRestrictedManager && (
+      {/* Calm Self-Service Privacy Notice for Active Employees */}
+      {isEmployeeSelfService && (
         <div
           role="note"
-          className="flex flex-col gap-4 rounded-xl border border-status-overbreak-border bg-status-overbreak-bg/40 p-5 sm:flex-row sm:items-center sm:justify-between"
+          className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/40 px-5 py-4 text-xs"
         >
-          <div className="flex items-start gap-3">
-            <span className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-status-overbreak-bg text-status-overbreak-fg">
-              <HeartPulse className="size-4" aria-hidden="true" />
-            </span>
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-foreground">
-                Medical Records Isolated from Manager View (403 Forbidden)
-              </p>
-              <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
-                Pre-Employment Medical Exam (PEME) files are omitted for People
-                Managers — including direct reports — to enforce RA 10173 Sec.
-                26(b) and NPC AO 2019-010 sensitive health data isolation.
-              </p>
-            </div>
-          </div>
-
-          <Dialog open={pemeDialogOpen} onOpenChange={handlePemeDialogChange}>
-            <DialogTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="min-h-11 min-w-11 shrink-0 gap-2 rounded-lg border-status-overbreak-border bg-card px-4 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
-                />
-              }
-            >
-              <Eye className="size-4" aria-hidden="true" />
-              <span>Inspect 403 Trace</span>
-            </DialogTrigger>
-
-            <DialogContent className="bg-card p-6 sm:max-w-md">
-              <DialogHeader className="pr-8">
-                <DialogTitle className="text-base font-semibold text-foreground">
-                  403 Forbidden — Health SPI Enforcement
-                </DialogTitle>
-                <DialogDescription className="text-xs leading-relaxed text-muted-foreground">
-                  Direct requests for PEME medical records fail closed with zero
-                  clinical fields or filenames disclosed.
-                </DialogDescription>
-              </DialogHeader>
-              <pre className="overflow-x-auto rounded-lg bg-muted/60 p-4 font-mono text-[11px] leading-relaxed text-foreground">
-                {JSON.stringify(
-                  {
-                    httpStatus: 403,
-                    errorCode: "HEALTH_SPI_ISOLATED",
-                    actorPermissionGroup: viewerScope.mgs_grp_code,
-                    requiredCapability: "vault.health_peme.read + AAL2_MFA",
-                    statutoryBasis: "RA 10173 Sec. 26(b) / NPC AO 2019-010",
-                    clinicalPayload: null,
-                    filenameRedacted: true,
-                  },
-                  null,
-                  2
-                )}
-              </pre>
-            </DialogContent>
-          </Dialog>
+          <ShieldCheck
+            className="mt-0.5 size-4 shrink-0 text-brand-teal"
+            aria-hidden="true"
+          />
+          <p className="leading-relaxed text-foreground">
+            <strong className="font-semibold">
+              Data Subject Self-Access (RA 10173 Sec. 16(c)):
+            </strong>{" "}
+            Showing your personal 201 records only (zero teammate rows). HR
+            verification and Legal Hold controls are managed solely by
+            authorized HR personnel.
+          </p>
         </div>
       )}
 
@@ -421,7 +353,7 @@ export function VaultPanel({
         <div className="flex flex-col gap-3 border-b border-border/60 p-4 sm:px-6 sm:py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-foreground">
-              Verification Queue
+              {isEmployeeSelfService ? "My 201 Dossier" : "Verification Queue"}
             </h2>
             <span className="text-xs text-muted-foreground tabular-nums">
               Showing {filteredDocuments.length} of{" "}
@@ -429,44 +361,48 @@ export function VaultPanel({
             </span>
           </div>
 
-          <div
-            role="group"
-            aria-label="Filter 201 documents by verification status"
-            className="flex flex-wrap gap-1.5"
-          >
-            {FILTER_OPTIONS.map((opt) => {
-              const selected = statusFilter === opt.key;
-              return (
-                <Button
-                  key={opt.key}
-                  type="button"
-                  variant={selected ? "default" : "outline"}
-                  aria-pressed={selected}
-                  onClick={() => {
-                    setStatusFilter(opt.key);
-                    onAnnounce(
-                      `201 Vault filter set to ${opt.label}: ${countsByStatus[opt.key]} document${countsByStatus[opt.key] === 1 ? "" : "s"}.`
-                    );
-                  }}
-                  className={cn(
-                    "min-h-11 rounded-lg px-3 text-xs font-medium",
-                    !selected &&
-                      "border-border-strong bg-card text-foreground"
-                  )}
-                >
-                  <span>{opt.label}</span>
-                  <span
+          {!isEmployeeSelfService && (
+            <div
+              role="group"
+              aria-label="Filter 201 documents by verification status"
+              className="flex flex-wrap gap-1.5"
+            >
+              {FILTER_OPTIONS.map((opt) => {
+                const selected = statusFilter === opt.key;
+                return (
+                  <Button
+                    key={opt.key}
+                    type="button"
+                    variant={selected ? "default" : "outline"}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      onStatusFilterChange(opt.key);
+                      onAnnounce(
+                        `201 Vault filter set to ${opt.label}: ${countsByStatus[opt.key]} document${countsByStatus[opt.key] === 1 ? "" : "s"}.`
+                      );
+                    }}
                     className={cn(
-                      "ml-1.5 font-mono text-[11px] tabular-nums",
-                      selected ? "text-primary-foreground/85" : "text-muted-foreground"
+                      "min-h-11 rounded-lg px-3 text-xs font-medium",
+                      !selected &&
+                        "border-border-strong bg-card text-foreground"
                     )}
                   >
-                    {countsByStatus[opt.key]}
-                  </span>
-                </Button>
-              );
-            })}
-          </div>
+                    <span>{opt.label}</span>
+                    <span
+                      className={cn(
+                        "ml-1.5 font-mono text-[11px] tabular-nums",
+                        selected
+                          ? "text-primary-foreground/85"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {countsByStatus[opt.key]}
+                    </span>
+                  </Button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {filteredDocuments.length === 0 ? (
@@ -479,7 +415,7 @@ export function VaultPanel({
             <TableHeader>
               <TableRow className="border-border/60 bg-muted/30 hover:bg-muted/30">
                 <TableHead className="px-5 py-3 text-xs font-semibold text-muted-foreground sm:px-6">
-                  Employee &amp; Document
+                  {isEmployeeSelfService ? "Document" : "Employee & Document"}
                 </TableHead>
                 <TableHead className="py-3 text-xs font-semibold text-muted-foreground">
                   Status
@@ -537,11 +473,15 @@ export function VaultPanel({
                           }
                         : null;
 
-                const actionLabel = doc.doc_requires_notarization
-                  ? "ENF Handoff"
-                  : verifyDecision.allowed
-                    ? "Review"
-                    : "Inspect";
+                const actionLabel = isEmployeeSelfService
+                  ? doc.doc_requires_notarization
+                    ? "View ENF Notice"
+                    : "View Copy"
+                  : doc.doc_requires_notarization
+                    ? "ENF Handoff"
+                    : verifyDecision.allowed
+                      ? "Review"
+                      : "Inspect";
 
                 return (
                   <TableRow
@@ -557,7 +497,9 @@ export function VaultPanel({
                         {doc.doc_title}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {owner?.emp_full_name ?? doc.doc_emp_id} ·{" "}
+                        {!isEmployeeSelfService && (
+                          <>{owner?.emp_full_name ?? doc.doc_emp_id} · </>
+                        )}
                         <span className="font-mono">{doc.doc_masked_ref}</span>{" "}
                         · {doc.doc_jurisdiction}
                       </p>
@@ -613,13 +555,17 @@ export function VaultPanel({
                     <TableCell className="px-5 py-4 text-right sm:px-6">
                       <Button
                         type="button"
-                        variant={verifyDecision.allowed ? "default" : "outline"}
+                        variant={
+                          !isEmployeeSelfService && verifyDecision.allowed
+                            ? "default"
+                            : "outline"
+                        }
                         onClick={() =>
                           handleOpenInspector(doc.doc_id, doc.doc_title)
                         }
                         className={cn(
                           "min-h-11 min-w-24 rounded-lg px-3.5 text-xs font-semibold",
-                          !verifyDecision.allowed &&
+                          (isEmployeeSelfService || !verifyDecision.allowed) &&
                             "border-border-strong bg-card text-foreground"
                         )}
                       >
@@ -635,115 +581,117 @@ export function VaultPanel({
       </div>
 
       {/* Sleek 2-Track Electronic Signature & Notarization Quick Strip */}
-      <div className="grid grid-cols-1 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70 bg-card lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-        {tier1Envelope && (
-          <div className="flex flex-col justify-between gap-4 p-5 sm:p-6">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-brand-indigo">
-                  Tier-1 Electronic Signature · RA 8792
-                </span>
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
-                    tier1Envelope.esg_signed
-                      ? "border-status-working-border bg-status-working-bg text-status-working-fg"
-                      : "border-brand-indigo/30 bg-primary-subtle text-brand-indigo"
-                  )}
-                >
-                  {tier1Envelope.esg_signed ? (
-                    <CheckCircle2 className="size-3" aria-hidden="true" />
-                  ) : (
-                    <FileSignature className="size-3" aria-hidden="true" />
-                  )}
-                  <span>
-                    {tier1Envelope.esg_signed ? "Signed" : "Ready to Sign"}
+      {(tier1Envelope || tier2Envelope) && (
+        <div className="grid grid-cols-1 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70 bg-card lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+          {tier1Envelope && (
+            <div className="flex flex-col justify-between gap-4 p-5 sm:p-6">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-brand-indigo">
+                    Tier-1 Electronic Signature · RA 8792
                   </span>
-                </span>
-              </div>
-              <h2 className="text-sm font-semibold text-foreground">
-                {tier1Envelope.esg_title}
-              </h2>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Uses a pre-unchecked affirmative consent checkbox (NPC Advisory
-                2025-02) with tamper-evident SHA-256 hashing.
-              </p>
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                handleOpenInspector(
-                  tier1Envelope.esg_doc_id,
-                  tier1Envelope.esg_title
-                )
-              }
-              className="min-h-11 w-fit gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
-            >
-              <span>
-                {tier1Envelope.esg_signed
-                  ? "View Executed Signature"
-                  : "Open RA 8792 E-Sign"}
-              </span>
-              <ArrowRight className="size-3.5" aria-hidden="true" />
-            </Button>
-          </div>
-        )}
-
-        {tier2Envelope && (
-          <div className="flex flex-col justify-between gap-4 p-5 sm:p-6">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-status-break-fg">
-                  Tier-2 Notarization Handoff · SC A.M. No. 24-10-14-SC
-                </span>
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
-                    tier2Envelope.esg_qr_sealed_pdfa_ref
-                      ? "border-status-working-border bg-status-working-bg text-status-working-fg"
-                      : "border-status-break-border bg-status-break-bg text-status-break-fg"
-                  )}
-                >
-                  <Lock className="size-3" aria-hidden="true" />
-                  <span>
-                    {tier2Envelope.esg_qr_sealed_pdfa_ref
-                      ? "QR-Sealed Archived"
-                      : "Notarization Required"}
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+                      tier1Envelope.esg_signed
+                        ? "border-status-working-border bg-status-working-bg text-status-working-fg"
+                        : "border-brand-indigo/30 bg-primary-subtle text-brand-indigo"
+                    )}
+                  >
+                    {tier1Envelope.esg_signed ? (
+                      <CheckCircle2 className="size-3" aria-hidden="true" />
+                    ) : (
+                      <FileSignature className="size-3" aria-hidden="true" />
+                    )}
+                    <span>
+                      {tier1Envelope.esg_signed ? "Signed" : "Ready to Sign"}
+                    </span>
                   </span>
-                </span>
+                </div>
+                <h2 className="text-sm font-semibold text-foreground">
+                  {tier1Envelope.esg_title}
+                </h2>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Uses a pre-unchecked affirmative consent checkbox (NPC
+                  Advisory 2025-02) with tamper-evident SHA-256 hashing.
+                </p>
               </div>
-              <h2 className="text-sm font-semibold text-foreground">
-                {tier2Envelope.esg_title}
-              </h2>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Native e-sign is permanently disabled for notarized deeds. Route
-                packets to a Notary Public or accredited ENF provider.
-              </p>
-            </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                handleOpenInspector(
-                  tier2Envelope.esg_doc_id,
-                  tier2Envelope.esg_title
-                )
-              }
-              className="min-h-11 w-fit gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
-            >
-              <span>
-                {tier2Envelope.esg_qr_sealed_pdfa_ref
-                  ? "Inspect Archived ENF Return"
-                  : "Open SC ENF Handoff"}
-              </span>
-              <ArrowRight className="size-3.5" aria-hidden="true" />
-            </Button>
-          </div>
-        )}
-      </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  handleOpenInspector(
+                    tier1Envelope.esg_doc_id,
+                    tier1Envelope.esg_title
+                  )
+                }
+                className="min-h-11 w-fit gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
+              >
+                <span>
+                  {tier1Envelope.esg_signed
+                    ? "View Executed Signature"
+                    : "Open RA 8792 E-Sign"}
+                </span>
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+          )}
+
+          {tier2Envelope && (
+            <div className="flex flex-col justify-between gap-4 p-5 sm:p-6">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-status-break-fg">
+                    Tier-2 Notarization Handoff · SC A.M. No. 24-10-14-SC
+                  </span>
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+                      tier2Envelope.esg_qr_sealed_pdfa_ref
+                        ? "border-status-working-border bg-status-working-bg text-status-working-fg"
+                        : "border-status-break-border bg-status-break-bg text-status-break-fg"
+                    )}
+                  >
+                    <Lock className="size-3" aria-hidden="true" />
+                    <span>
+                      {tier2Envelope.esg_qr_sealed_pdfa_ref
+                        ? "QR-Sealed Archived"
+                        : "Notarization Required"}
+                    </span>
+                  </span>
+                </div>
+                <h2 className="text-sm font-semibold text-foreground">
+                  {tier2Envelope.esg_title}
+                </h2>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Native e-sign is permanently disabled for notarized deeds.
+                  Route packets to a Notary Public or accredited ENF provider.
+                </p>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  handleOpenInspector(
+                    tier2Envelope.esg_doc_id,
+                    tier2Envelope.esg_title
+                  )
+                }
+                className="min-h-11 w-fit gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
+              >
+                <span>
+                  {tier2Envelope.esg_qr_sealed_pdfa_ref
+                    ? "Inspect Archived ENF Return"
+                    : "Open SC ENF Handoff"}
+                </span>
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ====================================================================
        * DOCUMENT DETAIL & ACTION INSPECTOR SHEET (Progressive Disclosure)
@@ -752,7 +700,7 @@ export function VaultPanel({
         open={inspectedDoc !== null}
         onOpenChange={(open) => {
           if (!open) {
-            setInspectedDocId(null);
+            onInspectedDocIdChange(null);
             setTier1ConsentChecked(false);
           }
         }}
@@ -923,103 +871,108 @@ export function VaultPanel({
                     </div>
                   )}
 
-                {inspectedIsSelfOwned &&
-                  hasCapability(viewerScope, "vault.documents.verify") && (
-                    <div className="flex items-start gap-2.5 rounded-lg border border-status-break-border bg-status-break-bg/60 p-3.5 text-xs text-status-break-fg">
-                      <Lock
-                        className="mt-0.5 size-4 shrink-0"
-                        aria-hidden="true"
-                      />
-                      <p className="leading-relaxed">
-                        <strong>Anti-Self-Approval Active:</strong> You cannot
-                        verify or approve your own 201 document. Another
-                        authorized reviewer must clear this item.
-                      </p>
-                    </div>
-                  )}
+                {inspectedIsSelfOwned && canVerifyAny && (
+                  <div className="flex items-start gap-2.5 rounded-lg border border-status-break-border bg-status-break-bg/60 p-3.5 text-xs text-status-break-fg">
+                    <Lock
+                      className="mt-0.5 size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <p className="leading-relaxed">
+                      <strong>Anti-Self-Approval Active:</strong> You cannot
+                      verify or approve your own 201 document. Another
+                      authorized reviewer must clear this item.
+                    </p>
+                  </div>
+                )}
 
-                {/* Primary Verification & Legal Hold Controls */}
-                <div className="space-y-3">
-                  <h3 className="text-xs font-semibold text-muted-foreground">
-                    Document Actions
-                  </h3>
+                {/* HR/Owner Verification & Legal Hold Controls (Omitted for Employee Self-Service) */}
+                {(canVerifyAny || canManageLegalHold) && (
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-semibold text-muted-foreground">
+                      HR Verification &amp; Legal Hold Controls
+                    </h3>
 
-                  <div className="flex flex-col gap-2.5">
-                    {inspectedDoc.doc_status !== "VERIFIED" &&
-                      inspectedDoc.doc_status !== "DISPOSED" &&
-                      inspectedVerifyDecision && (
-                        <div className="space-y-1.5">
+                    <div className="flex flex-col gap-2.5">
+                      {canVerifyAny &&
+                        inspectedDoc.doc_status !== "VERIFIED" &&
+                        inspectedDoc.doc_status !== "DISPOSED" &&
+                        inspectedVerifyDecision && (
+                          <div className="space-y-1.5">
+                            <Button
+                              type="button"
+                              disabled={!inspectedVerifyDecision.allowed}
+                              onClick={() =>
+                                onVerifyDocument(inspectedDoc.doc_id)
+                              }
+                              aria-describedby={
+                                !inspectedVerifyDecision.allowed
+                                  ? "inspector-verify-block-reason"
+                                  : undefined
+                              }
+                              className="min-h-11 w-full justify-center gap-2 rounded-lg text-sm font-semibold"
+                            >
+                              <CheckCircle2
+                                className="size-4"
+                                aria-hidden="true"
+                              />
+                              <span>Verify &amp; Approve</span>
+                            </Button>
+                            {!inspectedVerifyDecision.allowed && (
+                              <p
+                                id="inspector-verify-block-reason"
+                                className="text-xs leading-relaxed text-muted-foreground"
+                              >
+                                {inspectedVerifyDecision.reason}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                      {canVerifyAny &&
+                        inspectedDoc.doc_status === "SUBMITTED" &&
+                        inspectedVerifyDecision?.allowed && (
                           <Button
                             type="button"
-                            disabled={!inspectedVerifyDecision.allowed}
+                            variant="outline"
                             onClick={() =>
-                              onVerifyDocument(inspectedDoc.doc_id)
+                              onRequestResubmission(inspectedDoc.doc_id)
                             }
-                            aria-describedby={
-                              !inspectedVerifyDecision.allowed
-                                ? "inspector-verify-block-reason"
-                                : undefined
-                            }
-                            className="min-h-11 w-full justify-center gap-2 rounded-lg text-sm font-semibold"
+                            className="min-h-11 w-full justify-center gap-2 rounded-lg border-border-strong bg-card text-xs font-semibold text-foreground"
                           >
-                            <CheckCircle2
-                              className="size-4"
-                              aria-hidden="true"
-                            />
-                            <span>Verify &amp; Approve</span>
+                            <RotateCcw className="size-4" aria-hidden="true" />
+                            <span>Flag for Resubmission</span>
                           </Button>
-                          {!inspectedVerifyDecision.allowed && (
-                            <p
-                              id="inspector-verify-block-reason"
-                              className="text-xs leading-relaxed text-muted-foreground"
-                            >
-                              {inspectedVerifyDecision.reason}
-                            </p>
-                          )}
-                        </div>
-                      )}
+                        )}
 
-                    {inspectedDoc.doc_status === "SUBMITTED" &&
-                      inspectedVerifyDecision?.allowed && (
+                      {canManageLegalHold && (
                         <Button
                           type="button"
-                          variant="outline"
-                          onClick={() =>
-                            onRequestResubmission(inspectedDoc.doc_id)
+                          variant={
+                            inspectedDoc.doc_legal_hold_active
+                              ? "default"
+                              : "outline"
                           }
-                          className="min-h-11 w-full justify-center gap-2 rounded-lg border-border-strong bg-card text-xs font-semibold text-foreground"
+                          disabled={!inspectedLegalHoldAllowed}
+                          aria-pressed={inspectedDoc.doc_legal_hold_active}
+                          onClick={() => onToggleLegalHold(inspectedDoc.doc_id)}
+                          className={cn(
+                            "min-h-11 w-full justify-center gap-2 rounded-lg text-xs font-semibold",
+                            inspectedDoc.doc_legal_hold_active
+                              ? "bg-status-overbreak-fg text-white hover:bg-status-overbreak-fg/90"
+                              : "border-border-strong bg-card text-foreground"
+                          )}
                         >
-                          <RotateCcw className="size-4" aria-hidden="true" />
-                          <span>Flag for Resubmission</span>
+                          <Scale className="size-4" aria-hidden="true" />
+                          <span>
+                            {inspectedDoc.doc_legal_hold_active
+                              ? "Release Legal Hold"
+                              : "Place Legal Hold (Freeze Disposal)"}
+                          </span>
                         </Button>
                       )}
-
-                    <Button
-                      type="button"
-                      variant={
-                        inspectedDoc.doc_legal_hold_active
-                          ? "default"
-                          : "outline"
-                      }
-                      disabled={!inspectedLegalHoldAllowed}
-                      aria-pressed={inspectedDoc.doc_legal_hold_active}
-                      onClick={() => onToggleLegalHold(inspectedDoc.doc_id)}
-                      className={cn(
-                        "min-h-11 w-full justify-center gap-2 rounded-lg text-xs font-semibold",
-                        inspectedDoc.doc_legal_hold_active
-                          ? "bg-status-overbreak-fg text-white hover:bg-status-overbreak-fg/90"
-                          : "border-border-strong bg-card text-foreground"
-                      )}
-                    >
-                      <Scale className="size-4" aria-hidden="true" />
-                      <span>
-                        {inspectedDoc.doc_legal_hold_active
-                          ? "Release Legal Hold"
-                          : "Place Legal Hold (Freeze Disposal)"}
-                      </span>
-                    </Button>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Tier-1 RA 8792 Electronic Signature Section */}
                 {inspectedLinkedEnvelope?.esg_tier === "TIER_1_RA8792" && (
@@ -1160,61 +1113,59 @@ export function VaultPanel({
                           </span>
                         </Button>
 
-                        {/* QR-Sealed PDF/A Handoff Controls */}
-                        <div className="space-y-3 rounded-lg bg-muted/40 p-4">
-                          <div className="space-y-1">
-                            <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                              <QrCode
-                                className="size-4 text-brand-teal"
-                                aria-hidden="true"
-                              />
-                              <span>QR-Sealed PDF/A Return Archive</span>
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {inspectedLinkedEnvelope.esg_qr_sealed_pdfa_ref
-                                ? `Archived return: ${inspectedLinkedEnvelope.esg_qr_sealed_pdfa_ref} · Sealed under 4Y Civil retention.`
-                                : "Export the unsigned packet for ENF notarization, then archive the returned QR-sealed PDF/A."}
-                            </p>
-                          </div>
+                        {/* QR-Sealed PDF/A Handoff Controls (HR / Owner only) */}
+                        {canManageEnf && (
+                          <div className="space-y-3 rounded-lg bg-muted/40 p-4">
+                            <div className="space-y-1">
+                              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                                <QrCode
+                                  className="size-4 text-brand-teal"
+                                  aria-hidden="true"
+                                />
+                                <span>QR-Sealed PDF/A Return Archive</span>
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {inspectedLinkedEnvelope.esg_qr_sealed_pdfa_ref
+                                  ? `Archived return: ${inspectedLinkedEnvelope.esg_qr_sealed_pdfa_ref} · Sealed under 4Y Civil retention.`
+                                  : "Export the unsigned packet for ENF notarization, then archive the returned QR-sealed PDF/A."}
+                              </p>
+                            </div>
 
-                          <div className="flex flex-col gap-2 sm:flex-row">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              disabled={!canManageEnf}
-                              onClick={() =>
-                                onRecordEnfHandoff(
-                                  inspectedLinkedEnvelope.esg_id,
-                                  "EXPORT_PACKET"
-                                )
-                              }
-                              className="min-h-11 flex-1 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
-                            >
-                              Export ENF Packet
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="default"
-                              disabled={
-                                !canManageEnf ||
-                                Boolean(
+                            <div className="flex flex-col gap-2 sm:flex-row">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() =>
+                                  onRecordEnfHandoff(
+                                    inspectedLinkedEnvelope.esg_id,
+                                    "EXPORT_PACKET"
+                                  )
+                                }
+                                className="min-h-11 flex-1 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
+                              >
+                                Export ENF Packet
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="default"
+                                disabled={Boolean(
                                   inspectedLinkedEnvelope.esg_qr_sealed_pdfa_ref
-                                )
-                              }
-                              onClick={() =>
-                                onRecordEnfHandoff(
-                                  inspectedLinkedEnvelope.esg_id,
-                                  "ARCHIVE_QR_PDFA"
-                                )
-                              }
-                              className="min-h-11 flex-1 rounded-lg px-3 text-xs font-semibold"
-                            >
-                              {inspectedLinkedEnvelope.esg_qr_sealed_pdfa_ref
-                                ? "QR-Sealed Archived"
-                                : "Attach QR-Sealed PDF/A"}
-                            </Button>
+                                )}
+                                onClick={() =>
+                                  onRecordEnfHandoff(
+                                    inspectedLinkedEnvelope.esg_id,
+                                    "ARCHIVE_QR_PDFA"
+                                  )
+                                }
+                                className="min-h-11 flex-1 rounded-lg px-3 text-xs font-semibold"
+                              >
+                                {inspectedLinkedEnvelope.esg_qr_sealed_pdfa_ref
+                                  ? "QR-Sealed Archived"
+                                  : "Attach QR-Sealed PDF/A"}
+                              </Button>
+                            </div>
                           </div>
-                        </div>
+                        )}
                       </div>
                     </>
                   )}

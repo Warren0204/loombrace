@@ -10,7 +10,19 @@ export type PermissionGroupCode =
   | "ORG_OWNER"
   | "PEOPLE_ADMIN"
   | "PEOPLE_MANAGER"
-  | "EMPLOYEE";
+  | "EMPLOYEE"
+  | "PRE_BOARDING";
+
+export type WorkspaceViewId =
+  | "executive_overview"
+  | "org_governance"
+  | "ops_hr_desk"
+  | "team_overview"
+  | "onboarding_readiness"
+  | "vault"
+  | "presence"
+  | "probation"
+  | "preboarding_checklist";
 
 export type DocumentStatus =
   | "PENDING"
@@ -54,6 +66,13 @@ export type WorkspaceEntitlementKey =
   | "dole_do238_packet_export";
 
 export type CapabilityKey =
+  | "governance.org_units.manage"
+  | "governance.owners.manage"
+  | "governance.domain_lock.view"
+  | "onboarding.handoff.manage_ou"
+  | "onboarding.readiness.view_reports"
+  | "preboarding.checklist.self"
+  | "workforce.reports.view"
   | "vault.documents.view_tenant"
   | "vault.documents.view_ou"
   | "vault.documents.view_reports"
@@ -67,11 +86,15 @@ export type CapabilityKey =
   | "presence.board.view_ou"
   | "presence.controls.manage_team"
   | "presence.controls.manage_self"
+  | "attendance.policy_tester.view"
   | "attendance.shortened_meal.authorize"
   | "probation.view_tenant"
   | "probation.view_ou"
   | "probation.view_reports"
   | "probation.view_self"
+  | "probation.recommendation.submit"
+  | "probation.outcome.finalize"
+  | "probation.evaluation.acknowledge_self"
   | "probation.extension.manage";
 
 export type OutboundLogChannel = "AUDIT" | "WEBHOOK" | "EMAIL" | "EXPORT";
@@ -135,8 +158,103 @@ export interface SandboxEmployee {
   readonly emp_jurisdiction: "PH" | "GLOBAL";
   readonly emp_work_timezone: "Asia/Manila" | "America/New_York";
   readonly emp_actual_start_date: string;
-  readonly emp_employment_status: "PROBATIONARY" | "REGULAR";
+  readonly emp_employment_status: "PRE_BOARDING" | "PROBATIONARY" | "REGULAR";
   readonly emp_site_label: string;
+}
+
+export type ManagerRecommendationCode =
+  | "PASS"
+  | "COACHING_NEEDED"
+  | "RECOMMEND_REGULARIZATION";
+
+export interface ProbationRecommendationRecord {
+  readonly ppl_id: string;
+  readonly recommendation: ManagerRecommendationCode;
+  readonly supervisorNote: string;
+  readonly submittedByName: string;
+  readonly submittedAt: string;
+}
+
+export type FinalStatutoryOutcomeCode =
+  | "REGULARIZED"
+  | "EXTENDED"
+  | "NON_REGULARIZATION";
+
+export interface ProbationFinalOutcomeRecord {
+  readonly ppl_id: string;
+  readonly outcome: FinalStatutoryOutcomeCode;
+  readonly finalizedByName: string;
+  readonly finalizedAt: string;
+}
+
+export interface SandboxOrgOwnerMember {
+  readonly owner_id: string;
+  readonly emp_id: string;
+  readonly full_name: string;
+  readonly work_email: string;
+  readonly job_title: string;
+  readonly aal2_mfa_verified: boolean;
+  readonly added_at: string;
+}
+
+export interface SandboxDomainLock {
+  readonly domain: string;
+  readonly txtHost: string;
+  readonly txtValue: string;
+  readonly status: "VERIFIED";
+  readonly lockedAt: string;
+}
+
+export type PreboardingStage =
+  | "PRE_BOARDING"
+  | "IT_PROVISIONING_REQUESTED"
+  | "PROMOTED_ACTIVE";
+
+export interface SandboxPreboardingCandidate {
+  readonly cand_id: string;
+  readonly cand_emp_id: string;
+  readonly cand_ou_id: string;
+  readonly cand_ou_materialized_path: string;
+  readonly cand_legal_name: string;
+  /** Display-only title. Never referenced in authorization logic. */
+  readonly cand_job_title: string;
+  readonly cand_manager_emp_id: string;
+  readonly cand_start_date: string;
+  readonly cand_suggested_email: string;
+  readonly cand_checklist_completed: number;
+  readonly cand_checklist_total: number;
+  readonly cand_gov_id_ready: boolean;
+  readonly cand_peme_ready: boolean;
+  readonly cand_packet_signed: boolean;
+  readonly cand_stage: PreboardingStage;
+  readonly cand_it_ticket_ref: string | null;
+  readonly cand_sessions_revoked: boolean;
+}
+
+export type PreboardingItemKind =
+  | "PROFILE"
+  | "DOC_UPLOAD"
+  | "PEME_UPLOAD"
+  | "DAY1_ESIGN";
+
+export interface PreboardingChecklistItem {
+  readonly item_id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly kind: PreboardingItemKind;
+  readonly completed: boolean;
+  readonly completedAt: string | null;
+  readonly metadataRef: string | null;
+  readonly statutoryNote: string;
+}
+
+export interface PreboardingProfileDraft {
+  readonly legalName: string;
+  readonly preferredName: string;
+  readonly mobileNumber: string;
+  readonly cityAddress: string;
+  readonly emergencyContactName: string;
+  readonly emergencyContactPhone: string;
 }
 
 export interface SandboxDocumentTemplate {
@@ -383,6 +501,11 @@ export const SANDBOX_PERMISSION_GROUPS: Record<
     grp_summary:
       "Tenant-wide governance across all Org Units with AAL2 MFA-verified PEME vault access, Legal Hold authority, and DOLE inspection exports.",
     grp_capabilities: [
+      "governance.org_units.manage",
+      "governance.owners.manage",
+      "governance.domain_lock.view",
+      "onboarding.handoff.manage_ou",
+      "workforce.reports.view",
       "vault.documents.view_tenant",
       "vault.documents.view_ou",
       "vault.documents.view_reports",
@@ -396,11 +519,14 @@ export const SANDBOX_PERMISSION_GROUPS: Record<
       "presence.board.view_ou",
       "presence.controls.manage_team",
       "presence.controls.manage_self",
+      "attendance.policy_tester.view",
       "attendance.shortened_meal.authorize",
       "probation.view_tenant",
       "probation.view_ou",
       "probation.view_reports",
       "probation.view_self",
+      "probation.recommendation.submit",
+      "probation.outcome.finalize",
       "probation.extension.manage",
     ],
   },
@@ -409,8 +535,10 @@ export const SANDBOX_PERMISSION_GROUPS: Record<
     grp_code: "PEOPLE_ADMIN",
     grp_name: "People Admin (Scoped HRBP)",
     grp_summary:
-      "HRBP authority strictly scoped to assigned ou_materialized_path (/mactan/operations/wave-14) with AAL2 MFA-verified PEME isolation and shortened meal authorization.",
+      "HRBP authority strictly scoped to assigned ou_materialized_path (/mactan/operations/wave-14) with pre-boarding handoff, AAL2 MFA-verified PEME access, and shortened meal authorization.",
     grp_capabilities: [
+      "onboarding.handoff.manage_ou",
+      "workforce.reports.view",
       "vault.documents.view_ou",
       "vault.documents.view_reports",
       "vault.documents.view_self",
@@ -422,10 +550,13 @@ export const SANDBOX_PERMISSION_GROUPS: Record<
       "presence.board.view_ou",
       "presence.controls.manage_team",
       "presence.controls.manage_self",
+      "attendance.policy_tester.view",
       "attendance.shortened_meal.authorize",
       "probation.view_ou",
       "probation.view_reports",
       "probation.view_self",
+      "probation.recommendation.submit",
+      "probation.outcome.finalize",
       "probation.extension.manage",
     ],
   },
@@ -434,15 +565,17 @@ export const SANDBOX_PERMISSION_GROUPS: Record<
     grp_code: "PEOPLE_MANAGER",
     grp_name: "People Manager (Pod Lead)",
     grp_summary:
-      "Direct-report operational authority via emp_reports_to_emp_id. Excluded from HEALTH_PEME sensitive personal information (403 Forbidden) and shortened meal exceptions (403 Forbidden).",
+      "Direct and indirect report operational authority via emp_reports_to_emp_id. No HR 201 Vault tab; HEALTH_PEME records return 403 Forbidden and shortened meal exceptions return 403 Forbidden.",
     grp_capabilities: [
-      "vault.documents.view_reports",
-      "vault.documents.view_self",
+      "workforce.reports.view",
+      "onboarding.readiness.view_reports",
       "presence.board.view_ou",
       "presence.controls.manage_team",
       "presence.controls.manage_self",
+      "attendance.policy_tester.view",
       "probation.view_reports",
       "probation.view_self",
+      "probation.recommendation.submit",
     ],
   },
   EMPLOYEE: {
@@ -450,13 +583,22 @@ export const SANDBOX_PERMISSION_GROUPS: Record<
     grp_code: "EMPLOYEE",
     grp_name: "Employee (Self-Service)",
     grp_summary:
-      "Self-service access to personal 201 dossier, probation rubric, and personal clock/break controls plus department-scoped non-PII presence board.",
+      "Self-service shift and break controls, department non-PII presence board, personal 201 copy access (RA 10173 Sec. 16(c)), and personal probation rubric acknowledgment.",
     grp_capabilities: [
       "vault.documents.view_self",
       "presence.board.view_ou",
       "presence.controls.manage_self",
       "probation.view_self",
+      "probation.evaluation.acknowledge_self",
     ],
+  },
+  PRE_BOARDING: {
+    grp_id: "grp_pre_boarding",
+    grp_code: "PRE_BOARDING",
+    grp_name: "Pre-Boarding New Hire",
+    grp_summary:
+      "Sandboxed pre-Day 1 onboarding workspace restricted exclusively to personal onboarding checklist, document uploads, and Day-1 packet e-sign. Internal directory, presence, and probation routes return 403 Forbidden.",
+    grp_capabilities: ["preboarding.checklist.self"],
   },
 };
 
@@ -497,9 +639,9 @@ export const SANDBOX_MEMBER_GROUP_SCOPES: Record<
     mgs_ou_materialized_path: "/mactan/operations/wave-14",
     mgs_aal2_mfa_verified: false,
     mgs_switcher_label: "PEOPLE_MANAGER [Pod Lead] — Marco Alcantara",
-    mgs_scope_badge: "Direct Reports · Operations OU",
+    mgs_scope_badge: "Direct & Indirect Reports · Operations OU",
     mgs_scope_description:
-      "Scoped to direct reports (emp_reports_to_emp_id = emp_003). HEALTH_PEME records return 403 Forbidden.",
+      "Scoped to direct and indirect reports via emp_reports_to_emp_id. No HR 201 Vault tab; HEALTH_PEME records return 403 Forbidden.",
   },
   EMPLOYEE: {
     mgs_id: "mgs_employee_004",
@@ -508,10 +650,22 @@ export const SANDBOX_MEMBER_GROUP_SCOPES: Record<
     mgs_ou_id: "ou_ops_w14",
     mgs_ou_materialized_path: "/mactan/operations/wave-14",
     mgs_aal2_mfa_verified: false,
-    mgs_switcher_label: "EMPLOYEE — Katrina Navarro (Self-Service)",
-    mgs_scope_badge: "Self-Only · Operations OU",
+    mgs_switcher_label: "EMPLOYEE — Katrina Navarro (Self + Dept Presence)",
+    mgs_scope_badge: "Self + Dept Presence · Operations OU",
     mgs_scope_description:
-      "Personal 201 dossier, locked Day-1 probation rubric, and self shift/break actions.",
+      "Personal shift & break controls, department non-PII presence grid, own 201 copy access (RA 10173 Sec. 16(c)), and own probation rubric.",
+  },
+  PRE_BOARDING: {
+    mgs_id: "mgs_preboarding_008",
+    mgs_emp_id: "emp_008",
+    mgs_grp_code: "PRE_BOARDING",
+    mgs_ou_id: "ou_ops_w14",
+    mgs_ou_materialized_path: "/mactan/operations/wave-14",
+    mgs_aal2_mfa_verified: false,
+    mgs_switcher_label: "PRE_BOARDING — Rafael Mendoza (Pre-Day 1)",
+    mgs_scope_badge: "Sandboxed Pre-Day 1 · Checklist Only",
+    mgs_scope_description:
+      "Pre-Day 1 sandbox isolated to personal onboarding checklist, document uploads, and RA 10173/RA 8792 packet signing. Internal routes return 403 Forbidden.",
   },
 };
 
@@ -631,6 +785,54 @@ export const SANDBOX_EMPLOYEES: readonly SandboxEmployee[] = [
     emp_actual_start_date: "2026-07-10",
     emp_employment_status: "PROBATIONARY",
     emp_site_label: "Cebu IT Park · Finance Suite",
+  },
+  {
+    emp_id: "emp_008",
+    emp_org_id: "org_mactan_coral_01",
+    emp_ou_id: "ou_ops_w14",
+    emp_ou_materialized_path: "/mactan/operations/wave-14",
+    emp_code: "PRE-2026-201",
+    emp_full_name: "Rafael Mendoza",
+    emp_work_email: "r.mendoza@mactan-coral.example",
+    emp_job_title: "Junior Support Specialist",
+    emp_reports_to_emp_id: "emp_003",
+    emp_jurisdiction: "PH",
+    emp_work_timezone: "Asia/Manila",
+    emp_actual_start_date: "2026-12-14",
+    emp_employment_status: "PRE_BOARDING",
+    emp_site_label: "Cebu IT Park · Wave 14 Pod A (Pre-Day 1)",
+  },
+  {
+    emp_id: "emp_009",
+    emp_org_id: "org_mactan_coral_01",
+    emp_ou_id: "ou_ops_w14",
+    emp_ou_materialized_path: "/mactan/operations/wave-14",
+    emp_code: "PRE-2026-204",
+    emp_full_name: "Bianca Villanueva",
+    emp_work_email: "b.villanueva@mactan-coral.example",
+    emp_job_title: "Quality Assurance Associate",
+    emp_reports_to_emp_id: "emp_005",
+    emp_jurisdiction: "PH",
+    emp_work_timezone: "Asia/Manila",
+    emp_actual_start_date: "2026-12-21",
+    emp_employment_status: "PRE_BOARDING",
+    emp_site_label: "Mactan Business Park · Pod B (Pre-Day 1)",
+  },
+  {
+    emp_id: "emp_010",
+    emp_org_id: "org_mactan_coral_01",
+    emp_ou_id: "ou_fin_exec",
+    emp_ou_materialized_path: "/mactan/finance-exec",
+    emp_code: "PRE-2026-209",
+    emp_full_name: "Gabriel Lim",
+    emp_work_email: "g.lim@mactan-coral.example",
+    emp_job_title: "Junior Treasury Analyst",
+    emp_reports_to_emp_id: "emp_001",
+    emp_jurisdiction: "PH",
+    emp_work_timezone: "Asia/Manila",
+    emp_actual_start_date: "2026-12-18",
+    emp_employment_status: "PRE_BOARDING",
+    emp_site_label: "Cebu IT Park · Finance Suite (Pre-Day 1)",
   },
 ];
 
@@ -1666,6 +1868,265 @@ export const INITIAL_OUTBOUND_LOG: readonly SimulatedOutboundLogEntry[] = [
       "Labor Code IRR Book III Rule I Sec. 7: wage deduction blocked; coaching log created.",
   },
 ];
+
+export const INITIAL_ORG_OWNERS: readonly SandboxOrgOwnerMember[] = [
+  {
+    owner_id: "own_001",
+    emp_id: "emp_001",
+    full_name: "Elena Soriano",
+    work_email: "e.soriano@mactan-coral.example",
+    job_title: "Managing Director",
+    aal2_mfa_verified: true,
+    added_at: "2024-02-01 09:00 PHT",
+  },
+];
+
+export const BACKUP_ORG_OWNER_CANDIDATE: SandboxOrgOwnerMember = {
+  owner_id: "own_002",
+  emp_id: "emp_002",
+  full_name: "Clarissa Bautista",
+  work_email: "c.bautista@mactan-coral.example",
+  job_title: "HR Business Partner",
+  aal2_mfa_verified: true,
+  added_at: "2026-12-07 01:15 PHT",
+};
+
+export const SANDBOX_DOMAIN_LOCK: SandboxDomainLock = {
+  domain: `${SANDBOX_ORG.org_slug}.example`,
+  txtHost: `_verification.${SANDBOX_ORG.org_slug}.example`,
+  txtValue: "loombrace-domain-verify=mc-9f4e2a8c1b70",
+  status: "VERIFIED",
+  lockedAt: "2026-11-18 14:22 PHT",
+};
+
+export const INITIAL_PREBOARDING_CANDIDATES: readonly SandboxPreboardingCandidate[] =
+  [
+    {
+      cand_id: "cand_001",
+      cand_emp_id: "emp_008",
+      cand_ou_id: "ou_ops_w14",
+      cand_ou_materialized_path: "/mactan/operations/wave-14",
+      cand_legal_name: "Rafael Mendoza",
+      cand_job_title: "Junior Support Specialist",
+      cand_manager_emp_id: "emp_003",
+      cand_start_date: "2026-12-14",
+      cand_suggested_email: "r.mendoza@mactan-coral.example",
+      cand_checklist_completed: 4,
+      cand_checklist_total: 7,
+      cand_gov_id_ready: true,
+      cand_peme_ready: false,
+      cand_packet_signed: false,
+      cand_stage: "PRE_BOARDING",
+      cand_it_ticket_ref: null,
+      cand_sessions_revoked: false,
+    },
+    {
+      cand_id: "cand_002",
+      cand_emp_id: "emp_009",
+      cand_ou_id: "ou_ops_w14",
+      cand_ou_materialized_path: "/mactan/operations/wave-14",
+      cand_legal_name: "Bianca Villanueva",
+      cand_job_title: "Quality Assurance Associate",
+      cand_manager_emp_id: "emp_005",
+      cand_start_date: "2026-12-21",
+      cand_suggested_email: "b.villanueva@mactan-coral.example",
+      cand_checklist_completed: 7,
+      cand_checklist_total: 7,
+      cand_gov_id_ready: true,
+      cand_peme_ready: true,
+      cand_packet_signed: true,
+      cand_stage: "PRE_BOARDING",
+      cand_it_ticket_ref: null,
+      cand_sessions_revoked: false,
+    },
+    {
+      cand_id: "cand_003",
+      cand_emp_id: "emp_010",
+      cand_ou_id: "ou_fin_exec",
+      cand_ou_materialized_path: "/mactan/finance-exec",
+      cand_legal_name: "Gabriel Lim",
+      cand_job_title: "Junior Treasury Analyst",
+      cand_manager_emp_id: "emp_001",
+      cand_start_date: "2026-12-18",
+      cand_suggested_email: "g.lim@mactan-coral.example",
+      cand_checklist_completed: 6,
+      cand_checklist_total: 7,
+      cand_gov_id_ready: true,
+      cand_peme_ready: true,
+      cand_packet_signed: false,
+      cand_stage: "PRE_BOARDING",
+      cand_it_ticket_ref: null,
+      cand_sessions_revoked: false,
+    },
+  ];
+
+export const INITIAL_PREBOARDING_PROFILE: PreboardingProfileDraft = {
+  legalName: "Rafael Antonio Mendoza",
+  preferredName: "Rafa",
+  mobileNumber: "+63 917 555 0148",
+  cityAddress: "Lahug, Cebu City, Cebu",
+  emergencyContactName: "Marisol Mendoza",
+  emergencyContactPhone: "+63 917 555 0192",
+};
+
+export const INITIAL_PREBOARDING_CHECKLIST: readonly PreboardingChecklistItem[] =
+  [
+    {
+      item_id: "pb_01",
+      title: "Personal Profile & Emergency Contact",
+      description:
+        "Entered once here and automatically populated into your Day-1 contract and consent forms (zero redundant entry).",
+      kind: "PROFILE",
+      completed: true,
+      completedAt: "2026-12-04 10:15 PHT",
+      metadataRef: "PROF-2026-201",
+      statutoryNote: "WCAG 3.3.7 Single-Entry Profile",
+    },
+    {
+      item_id: "pb_02",
+      title: "Government ID Upload (PhilSys / UMID)",
+      description:
+        "Masked identity document metadata staged for HRBP verification.",
+      kind: "DOC_UPLOAD",
+      completed: true,
+      completedAt: "2026-12-04 10:22 PHT",
+      metadataRef: "ID-STAGE-201 · sha256:88a1c3…4f19",
+      statutoryNote: "DOLE DO 238-23 · 3Y Baseline",
+    },
+    {
+      item_id: "pb_03",
+      title: "BIR TIN & Statutory Registration Numbers",
+      description: "SSS, PhilHealth, Pag-IBIG, and TIN metadata verified.",
+      kind: "DOC_UPLOAD",
+      completed: true,
+      completedAt: "2026-12-05 09:40 PHT",
+      metadataRef: "TAX-STAGE-201 · sha256:4d19e0…b72a",
+      statutoryNote: "BIR RR 5-2014 · 5Y Tax Retention",
+    },
+    {
+      item_id: "pb_04",
+      title: "Payroll Disbursement Account Details",
+      description: "Encrypted payroll disbursement metadata recorded.",
+      kind: "DOC_UPLOAD",
+      completed: true,
+      completedAt: "2026-12-05 11:05 PHT",
+      metadataRef: "PAY-STAGE-201 · Masked Account",
+      statutoryNote: "Payroll Onboarding Prerequisite",
+    },
+    {
+      item_id: "pb_05",
+      title: "NBI Background Clearance (Metadata Upload)",
+      description:
+        "Simulate uploading your NBI clearance metadata. Zero files leave browser memory.",
+      kind: "DOC_UPLOAD",
+      completed: false,
+      completedAt: null,
+      metadataRef: null,
+      statutoryNote: "Pre-Employment Screening · 3Y DOLE",
+    },
+    {
+      item_id: "pb_06",
+      title: "Pre-Employment Medical Exam (PEME) Clinic Slip",
+      description:
+        "Routes directly into the AAL2 MFA-isolated HR vault. Hidden from your team manager (RA 10173 Sec. 26(b)).",
+      kind: "PEME_UPLOAD",
+      completed: false,
+      completedAt: null,
+      metadataRef: null,
+      statutoryNote: "RA 10173 Sec. 26(b) Health SPI",
+    },
+    {
+      item_id: "pb_07",
+      title: "Day-1 Contract & RA 10173 / RA 8792 Packet E-Sign",
+      description:
+        "Review your auto-populated contract details and affirmatively opt in to execute electronically.",
+      kind: "DAY1_ESIGN",
+      completed: false,
+      completedAt: null,
+      metadataRef: null,
+      statutoryNote: "RA 8792 + NPC Advisory 2025-02",
+    },
+  ];
+
+export function getInitialOutboundLogForGroup(
+  group: PermissionGroupCode
+): SimulatedOutboundLogEntry[] {
+  switch (group) {
+    case "ORG_OWNER":
+      return [...INITIAL_OUTBOUND_LOG];
+    case "PEOPLE_ADMIN":
+      return [
+        {
+          id: "log_seed_hr_001",
+          timestamp: "01:12:04 PHT",
+          channel: "AUDIT",
+          eventKey: "probation.day150_anti_inaction.alert",
+          actorGroup: "PEOPLE_ADMIN",
+          actorName: "Policy Scheduler",
+          summary:
+            "Day-150 anti-inaction alert flagged for CEB-2026-108 (Operations OU · Day 154).",
+          detail:
+            "Scoped strictly to /mactan/operations/wave-14. Finance & Executive alerts excluded.",
+        },
+        {
+          id: "log_seed_hr_002",
+          timestamp: "01:14:10 PHT",
+          channel: "AUDIT",
+          eventKey: "preboarding.queue.ready_for_review",
+          actorGroup: "PEOPLE_ADMIN",
+          actorName: "Onboarding Engine",
+          summary:
+            "Bianca Villanueva (Operations OU) completed 7/7 pre-boarding items and awaits Day-1 IT handoff.",
+          detail:
+            "Outbound IT ticket will strip government IDs and HEALTH_PEME records automatically.",
+        },
+      ];
+    case "PEOPLE_MANAGER":
+      return [
+        {
+          id: "log_seed_mgr_001",
+          timestamp: "01:14:22 PHT",
+          channel: "WEBHOOK",
+          eventKey: "attendance.paid_break.overbreak_alert",
+          actorGroup: "PEOPLE_MANAGER",
+          actorName: "Live Presence Engine",
+          summary:
+            "GLB-2026-127 exceeded 15m SHORT_BREAK_PAID by +4m (non-deductible alert dispatched).",
+          detail:
+            "Labor Code IRR Book III Rule I Sec. 7: wage deduction blocked; coaching log created.",
+        },
+      ];
+    case "EMPLOYEE":
+      return [
+        {
+          id: "log_seed_emp_001",
+          timestamp: "22:00:02 PHT",
+          channel: "AUDIT",
+          eventKey: "attendance.self.clock_in",
+          actorGroup: "EMPLOYEE",
+          actorName: "Katrina Navarro",
+          summary: "Clocked in for Wave 14 Night Ops (22:00–07:00 Asia/Manila).",
+          detail:
+            "Shift meal ceiling enforced at 03:00 PHT (300m continuous work limit per Labor Code Art. 85).",
+        },
+      ];
+    case "PRE_BOARDING":
+      return [
+        {
+          id: "log_seed_pb_001",
+          timestamp: "01:05:00 PHT",
+          channel: "AUDIT",
+          eventKey: "preboarding.session.sandboxed",
+          actorGroup: "PRE_BOARDING",
+          actorName: "Rafael Mendoza",
+          summary:
+            "Pre-Day 1 onboarding session initialized (4 of 7 checklist items complete).",
+          detail:
+            "Internal directory, presence, and probation APIs remain blocked (403 Forbidden) until Day-1 promotion.",
+        },
+      ];
+  }
+}
 
 export const RETENTION_BADGE_META: Record<
   RetentionClass,
