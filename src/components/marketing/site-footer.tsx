@@ -146,8 +146,8 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
         <div className="flex flex-col gap-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
           <p>{SITE_FOOTER_COPY.copyrightNotice}</p>
           <p>
-            Synthetic PH SME &amp; BPO mock fixtures only · Zero real PII · Zero database
-            persistence in Sprint 0
+            Synthetic PH SME &amp; BPO mock fixtures only · Zero real PII · In-memory
+            evaluation build
           </p>
         </div>
       </div>

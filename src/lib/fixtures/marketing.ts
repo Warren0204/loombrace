@@ -772,6 +772,6 @@ export const HELP_KEYBOARD_SHORTCUTS: readonly {
 export const SITE_FOOTER_COPY = {
   tagline:
     "One unbreakable HR, 201 compliance, IT handoff, and live shift backbone engineered for Philippine SMEs, BPOs, and distributed teams.",
-  copyrightNotice: "© 2026 Loombrace. Sprint 0 UI-First Release.",
+  copyrightNotice: "© 2026 Loombrace. Interactive Evaluation Preview.",
   postureBadges: ["WCAG 2.2 AA", "OWASP ASVS 5.0 L2", "RA 10173 Ready"] as const,
 };

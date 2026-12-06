@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { SiteFooter } from "@/components/marketing/site-footer";
-import { SiteHeader } from "@/components/marketing/site-header";
-import { getMetadataBaseUrl, getPublicUrls } from "@/lib/config/public-urls";
+import { getMetadataBaseUrl } from "@/lib/config/public-urls";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -26,8 +24,6 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
-  const publicUrls = getPublicUrls();
-
   return (
     <html
       lang="en"
@@ -41,11 +37,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           Skip to main content
         </a>
 
-        <SiteHeader supportUrl={publicUrls.supportUrl} />
-
         {children}
-
-        <SiteFooter supportUrl={publicUrls.supportUrl} />
       </body>
     </html>
   );
