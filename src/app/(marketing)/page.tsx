@@ -4,10 +4,13 @@ import {
   AlertTriangle,
   Archive,
   ArrowRight,
+  Check,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   Coffee,
   FileSignature,
+  FileUp,
   HeartPulse,
   Lock,
   Scale,
@@ -15,19 +18,10 @@ import {
 } from "lucide-react";
 import { PricingSection } from "@/components/marketing/pricing-section";
 import { WorkflowDemo } from "@/components/marketing/workflow-demo";
-import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   COMPLIANCE_PILLARS,
   RETENTION_TIERS,
-  WORKFLOW_WALKTHROUGH,
   type ComplianceIconKey,
 } from "@/lib/fixtures/marketing";
 import { cn } from "@/lib/utils";
@@ -44,6 +38,41 @@ const COMPLIANCE_ICONS: Record<
   accessibility: Accessibility,
 };
 
+const HERO_LIFECYCLE_STEPS = [
+  {
+    id: "preboarding",
+    label: "Pre-Boarding",
+    detail: "201 packet submitted · PEME clinic-sealed",
+    status: "Cleared",
+    Icon: FileUp,
+    accentClass: "bg-primary-subtle text-brand-indigo",
+  },
+  {
+    id: "vault",
+    label: "201 Vault",
+    detail: "HR verified · 4-tier retention clocks armed",
+    status: "Verified",
+    Icon: ShieldCheck,
+    accentClass: "bg-brand-teal-subtle text-brand-teal",
+  },
+  {
+    id: "presence",
+    label: "Live Break Presence",
+    detail: "22:00–07:00 PHT · 15m paid break policy active",
+    status: "On shift",
+    Icon: Clock,
+    accentClass: "bg-primary-subtle text-brand-indigo",
+  },
+  {
+    id: "probation",
+    label: "Probation",
+    detail: "Day-1 rubric locked · Day-150 reminder armed",
+    status: "Protected",
+    Icon: ClipboardCheck,
+    accentClass: "bg-brand-teal-subtle text-brand-teal",
+  },
+] as const;
+
 export default function HomePage() {
   return (
     <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
@@ -52,44 +81,36 @@ export default function HomePage() {
        * ================================================================== */}
       <section
         aria-labelledby="hero-heading"
-        className="border-b border-border bg-card"
+        className="border-b border-border/60 bg-card"
       >
-        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8 lg:py-24">
-          <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-12 lg:gap-10">
+        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 md:py-24 lg:px-8">
+          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-12">
             <div className="space-y-6 lg:col-span-7">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge
-                  variant="outline"
-                  className="border-brand-indigo/30 bg-primary-subtle px-3 py-1 text-xs font-semibold text-brand-indigo"
-                >
-                  Built for PH SMEs, BPOs &amp; Global Teams
-                </Badge>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-subtle px-3 py-1 font-mono text-xs font-medium text-muted-foreground">
-                  <ShieldCheck className="size-3.5 text-brand-teal" aria-hidden="true" />
-                  <span>DOLE DO 238-23 · RA 10173 · WCAG 2.2 AA</span>
-                </span>
-              </div>
+              <p className="inline-flex items-center gap-2 text-sm font-semibold text-brand-teal">
+                <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+                <span>Built for PH SMEs, BPOs &amp; Global Teams</span>
+              </p>
 
               <h1
                 id="hero-heading"
-                className="font-heading text-4xl font-bold tracking-tight text-foreground sm:text-5xl lg:text-[3.25rem] lg:leading-[1.1]"
+                className="font-heading text-4xl font-bold tracking-tight text-foreground sm:text-5xl lg:text-[3.25rem] lg:leading-[1.08]"
               >
                 Off spreadsheets. Onto one unbreakable HR backbone.
               </h1>
 
               <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                Connect candidate Pre-Board uploads, audited 201 dossiers with sealed PEME
-                medical vaults, automatic IT provisioning tickets, and live shift break
-                presence into a single verifiable system of record.
+                Connect Pre-Boarding, audited 201 dossiers with sealed medical
+                vaults, live shift break presence, and locked Day-1 probation
+                standards in one verifiable system of record.
               </p>
 
-              {/* WCAG 2.5.8: >= 44x44px primary action buttons */}
+              {/* WCAG 2.5.8: >= 44x44px architectural rounded-lg actions */}
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
                   href="/sandbox#trial"
                   className={cn(
                     buttonVariants({ variant: "default" }),
-                    "min-h-11 min-w-11 gap-2 px-5 text-sm font-semibold"
+                    "min-h-11 min-w-11 gap-2 rounded-lg px-5 text-sm font-semibold"
                   )}
                 >
                   <span>Start 7+7 Free Trial</span>
@@ -99,49 +120,57 @@ export default function HomePage() {
                   href="/sandbox"
                   className={cn(
                     buttonVariants({ variant: "outline" }),
-                    "min-h-11 min-w-11 border-border-strong px-5 text-sm font-semibold text-foreground"
+                    "min-h-11 min-w-11 rounded-lg border-border-strong bg-card px-5 text-sm font-semibold text-foreground"
                   )}
                 >
                   Try Live Demo
                 </Link>
                 <Link
                   href="#workflow"
-                  className="inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-brand-indigo transition-colors hover:bg-primary-subtle/60"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-brand-indigo transition-colors hover:bg-primary-subtle/60"
                 >
-                  <span>See 60-Second Workflow</span>
+                  <span>60-second tour</span>
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
               </div>
 
-              <dl className="grid grid-cols-1 gap-4 border-t border-border pt-6 sm:grid-cols-3">
-                <div className="space-y-0.5">
-                  <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              <dl className="grid grid-cols-1 gap-6 border-t border-border/60 pt-6 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <dt className="text-xs font-medium text-muted-foreground">
                     PH Founding Partner
                   </dt>
-                  <dd className="font-mono text-base font-bold text-foreground">
-                    ₱99 / emp / mo
+                  <dd className="text-lg font-bold tracking-tight text-foreground tabular-nums">
+                    ₱99{" "}
+                    <span className="text-xs font-normal text-muted-foreground">
+                      / emp / mo
+                    </span>
                   </dd>
                   <dd className="text-xs text-muted-foreground">
-                    12-mo lock · ₱0 setup via HitPay
+                    12-month lock · ₱0 setup via HitPay
                   </dd>
                 </div>
-                <div className="space-y-0.5">
-                  <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                    Retention &amp; Privacy
+
+                <div className="space-y-1">
+                  <dt className="text-xs font-medium text-muted-foreground">
+                    Statutory Retention
                   </dt>
-                  <dd className="font-mono text-base font-bold text-foreground">
-                    3y / 4y / 5y / 20y
+                  <dd className="text-lg font-bold tracking-tight text-foreground tabular-nums">
+                    3Y · 4Y · 5Y · 20Y
                   </dd>
                   <dd className="text-xs text-muted-foreground">
-                    Legal Hold + RA 10173 PEME vault
+                    DOLE, Civil, BIR, SSS + Legal Hold
                   </dd>
                 </div>
-                <div className="space-y-0.5">
-                  <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+
+                <div className="space-y-1">
+                  <dt className="text-xs font-medium text-muted-foreground">
                     Global Billing
                   </dt>
-                  <dd className="font-mono text-base font-bold text-foreground">
-                    $4 / emp / mo USD
+                  <dd className="text-lg font-bold tracking-tight text-foreground tabular-nums">
+                    $4{" "}
+                    <span className="text-xs font-normal text-muted-foreground">
+                      / emp / mo USD
+                    </span>
                   </dd>
                   <dd className="text-xs text-muted-foreground">
                     Paddle MoR · 20% off annual
@@ -150,74 +179,84 @@ export default function HomePage() {
               </dl>
             </div>
 
-            {/* Hero Architectural Backbone Schematic */}
+            {/* Streamlined Product Preview: Connected Employee Lifecycle */}
             <aside
-              aria-label="Loombrace four-stage operational chain preview"
+              aria-label="Loombrace connected employee lifecycle preview"
               className="lg:col-span-5"
             >
-              <Card className="border border-border bg-background shadow-sm ring-0">
-                <CardHeader className="border-b border-border bg-surface-subtle/60 px-5 py-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-brand-indigo">
-                      BACKBONE PIPELINE · LIVE TELEMETRY
-                    </span>
-                    <span className="rounded bg-card px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
-                      Wave 14 Mock
-                    </span>
+              <div className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
+                {/* Preview Header */}
+                <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-muted/40 px-5 py-4">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-foreground">
+                      Camille Reyes
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      Operations · Wave 14 Night Shift
+                    </p>
                   </div>
-                  <CardTitle className="text-base font-semibold text-foreground">
-                    Zero handoff gaps from offer to live shift
-                  </CardTitle>
-                </CardHeader>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-status-working-border bg-status-working-bg px-2.5 py-0.5 text-xs font-semibold text-status-working-fg">
+                    <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                    <span>Working</span>
+                  </span>
+                </div>
 
-                <CardContent className="space-y-4 p-5">
-                  <ol className="space-y-2.5">
-                    {WORKFLOW_WALKTHROUGH.stages.map((stage) => (
+                {/* Connected Four-Stage Backbone */}
+                <ol className="divide-y divide-border/50 px-5">
+                  {HERO_LIFECYCLE_STEPS.map((step) => {
+                    const StepIcon = step.Icon;
+                    return (
                       <li
-                        key={stage.id}
-                        className="flex items-start justify-between gap-3 rounded-xl border border-border bg-card p-3.5"
+                        key={step.id}
+                        className="flex items-start justify-between gap-3 py-4"
                       >
-                        <div className="flex items-start gap-3">
-                          <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary-subtle font-mono text-xs font-bold text-brand-indigo">
-                            0{stage.stepNumber}
+                        <div className="flex min-w-0 items-start gap-3.5">
+                          <span
+                            className={cn(
+                              "mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg",
+                              step.accentClass
+                            )}
+                          >
+                            <StepIcon className="size-4" aria-hidden="true" />
                           </span>
-                          <div className="space-y-0.5">
+                          <div className="min-w-0 space-y-0.5">
                             <p className="text-sm font-semibold text-foreground">
-                              {stage.shortLabel}
+                              {step.label}
                             </p>
-                            <p className="text-xs text-muted-foreground">
-                              {stage.ownerRole}
+                            <p className="text-xs leading-relaxed text-muted-foreground">
+                              {step.detail}
                             </p>
                           </div>
                         </div>
-                        <span className="shrink-0 font-mono text-xs font-medium text-muted-foreground">
-                          {stage.elapsedWindow}
+                        <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                          {step.status}
                         </span>
                       </li>
-                    ))}
-                  </ol>
+                    );
+                  })}
+                </ol>
 
-                  <div className="rounded-xl border border-border bg-card p-4">
-                    <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                      Semantic Presence Tokens (WCAG AA)
-                    </p>
-                    <div className="mt-2.5 flex flex-wrap gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-status-working-border bg-status-working-bg px-3 py-1 text-xs font-semibold text-status-working-fg">
-                        <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                        <span>Working · 3</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-status-break-border bg-status-break-bg px-3 py-1 text-xs font-semibold text-status-break-fg">
-                        <Coffee className="size-3.5" aria-hidden="true" />
-                        <span>On Break · 1</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-status-overbreak-border bg-status-overbreak-bg px-3 py-1 text-xs font-semibold text-status-overbreak-fg">
-                        <AlertTriangle className="size-3.5" aria-hidden="true" />
-                        <span>Overbreak · 1</span>
-                      </span>
-                    </div>
+                {/* Live Floor Presence Glance */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 bg-muted/40 px-5 py-3.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Live floor pulse
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-status-working-border bg-status-working-bg px-2.5 py-0.5 text-xs font-semibold text-status-working-fg">
+                      <CheckCircle2 className="size-3" aria-hidden="true" />
+                      <span>Working · 3</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-status-break-border bg-status-break-bg px-2.5 py-0.5 text-xs font-semibold text-status-break-fg">
+                      <Coffee className="size-3" aria-hidden="true" />
+                      <span>Break · 1</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-status-overbreak-border bg-status-overbreak-bg px-2.5 py-0.5 text-xs font-semibold text-status-overbreak-fg">
+                      <AlertTriangle className="size-3" aria-hidden="true" />
+                      <span>Overbreak · 1</span>
+                    </span>
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             </aside>
           </div>
         </div>
@@ -229,24 +268,24 @@ export default function HomePage() {
       <section
         id="workflow"
         aria-labelledby="workflow-heading"
-        className="scroll-mt-24 border-b border-border bg-background py-16 sm:py-20"
+        className="scroll-mt-24 border-b border-border/60 bg-background py-16 md:py-24"
       >
-        <div className="mx-auto max-w-7xl space-y-8 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-3xl space-y-3">
-            <p className="font-mono text-xs font-semibold tracking-wider text-brand-teal uppercase">
-              End-to-End Operational Proof
+        <div className="mx-auto max-w-7xl space-y-10 px-4 sm:px-6 lg:px-8">
+          <div className="max-w-2xl space-y-3">
+            <p className="text-sm font-semibold text-brand-teal">
+              60-second product walkthrough
             </p>
             <h2
               id="workflow-heading"
               className="font-heading text-3xl font-bold tracking-tight text-foreground sm:text-4xl"
             >
-              Inspect the entire onboarding-to-floor chain in 60 seconds.
+              From candidate upload to live shift governance without handoff
+              gaps.
             </h2>
             <p className="text-base leading-relaxed text-muted-foreground">
-              Use the stage tabs or Previous/Next buttons below (zero drag-and-drop) to
-              step through a realistic synthetic PH BPO hiring cohort — from candidate
-              pre-boarding and isolated PEME clearance to auto-dispatched IT tickets and
-              live overbreak governance.
+              Step through all four stages below to see how one verified 201
+              dossier drives IT provisioning, retention clocks, and real-time
+              break compliance.
             </p>
           </div>
 
@@ -255,151 +294,173 @@ export default function HomePage() {
       </section>
 
       {/* ====================================================================
-       * COMPLIANCE TRUST GRID (WCAG 2.4.11 scroll-mt-24)
+       * COMPLIANCE & 4-TIER RETENTION MATRIX (WCAG 2.4.11 scroll-mt-24)
        * ================================================================== */}
       <section
         id="compliance"
         aria-labelledby="compliance-heading"
-        className="scroll-mt-24 border-b border-border bg-card py-16 sm:py-20"
+        className="scroll-mt-24 border-b border-border/60 bg-card py-16 md:py-24"
       >
-        <div className="mx-auto max-w-7xl space-y-10 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-3xl space-y-3">
-            <p className="font-mono text-xs font-semibold tracking-wider text-brand-teal uppercase">
-              Compliance-First Engineering
+        <div className="mx-auto max-w-7xl space-y-12 px-4 sm:px-6 lg:px-8">
+          <div className="max-w-2xl space-y-3">
+            <p className="text-sm font-semibold text-brand-teal">
+              Compliance-first engineering
             </p>
             <h2
               id="compliance-heading"
               className="font-heading text-3xl font-bold tracking-tight text-foreground sm:text-4xl"
             >
-              Built for Philippine labor, privacy, and enterprise security audits.
+              Built for Philippine labor, privacy, and enterprise security
+              audits.
             </h2>
             <p className="text-base leading-relaxed text-muted-foreground">
-              Every statutory boundary is modeled explicitly in policy, retention clocks,
-              and capability guards — never bolted on as afterthought checkboxes.
+              Statutory retention schedules, medical record isolation, and
+              capability boundaries are enforced natively — never bolted on as
+              spreadsheets.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {/* Scannable 6-Pillar Grid (Zero nested boxes) */}
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3 lg:gap-8">
             {COMPLIANCE_PILLARS.map((pillar) => {
               const Icon = COMPLIANCE_ICONS[pillar.icon];
               return (
-                <Card
+                <article
                   key={pillar.id}
-                  className="flex flex-col justify-between border border-border bg-background shadow-xs ring-0"
+                  className="flex flex-col justify-between rounded-xl border border-border/60 bg-background/60 p-6"
                 >
-                  <CardHeader className="space-y-3 p-5 pb-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex size-10 items-center justify-center rounded-lg border border-border bg-card text-brand-indigo">
-                        <Icon className="size-5" aria-hidden="true" />
-                      </span>
-                      <span className="rounded-md border border-border bg-surface-subtle px-2.5 py-1 font-mono text-[11px] font-semibold text-foreground">
+                  <div className="space-y-3">
+                    <span className="inline-flex size-10 items-center justify-center rounded-lg bg-primary-subtle text-brand-indigo">
+                      <Icon className="size-5" aria-hidden="true" />
+                    </span>
+
+                    <div className="space-y-1">
+                      <h3 className="text-base font-semibold text-foreground">
+                        {pillar.title}
+                      </h3>
+                      <p className="text-xs font-medium text-brand-teal">
                         {pillar.code}
-                      </span>
+                      </p>
                     </div>
-                    <CardTitle className="text-base font-semibold text-foreground">
-                      {pillar.title}
-                    </CardTitle>
-                    <CardDescription className="text-sm leading-relaxed text-muted-foreground">
+
+                    <p className="text-sm leading-relaxed text-muted-foreground">
                       {pillar.summary}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="px-5 pt-0 pb-5">
-                    <div className="rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-foreground">
-                      {pillar.operationalProof}
-                    </div>
-                  </CardContent>
-                </Card>
+                    </p>
+                  </div>
+
+                  <p className="mt-5 flex items-center gap-2 border-t border-border/50 pt-4 text-xs font-medium text-foreground">
+                    <Check
+                      className="size-3.5 shrink-0 text-brand-teal"
+                      aria-hidden="true"
+                    />
+                    <span>{pillar.operationalProof}</span>
+                  </p>
+                </article>
               );
             })}
           </div>
 
-          {/* 4-Tier Retention Schedule + RA 8792 vs. SC ENF Boundary Callout */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <Card className="border border-border bg-background shadow-xs ring-0 lg:col-span-7">
-              <CardHeader className="p-5 pb-3">
-                <div className="flex items-center gap-2 text-brand-indigo">
-                  <Scale className="size-4" aria-hidden="true" />
-                  <span className="font-mono text-xs font-semibold uppercase">
-                    4-Tier Retention Architecture + Legal Hold
-                  </span>
-                </div>
-                <CardTitle className="text-lg font-semibold text-foreground">
-                  Automated statutory retention clocks
-                </CardTitle>
-                <CardDescription className="text-sm text-muted-foreground">
-                  Documents inherit retention classes at intake; enabling Legal Hold
-                  immediately freezes disposition timers for dispute readiness.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid grid-cols-1 gap-3 p-5 pt-2 sm:grid-cols-2">
-                {RETENTION_TIERS.map((tier) => (
-                  <div
-                    key={tier.code}
-                    className="rounded-xl border border-border bg-card p-3.5"
-                  >
+          {/* 4-Tier Statutory Retention Matrix (Sleek Horizontal Strip) */}
+          <div className="overflow-hidden rounded-xl border border-border/60 bg-card">
+            <div className="flex flex-col gap-2 border-b border-border/60 bg-muted/30 px-6 py-5 sm:flex-row sm:items-end sm:justify-between">
+              <div className="space-y-1">
+                <h3 className="text-lg font-semibold text-foreground">
+                  4-Tier Statutory Retention Matrix
+                </h3>
+                <p className="text-sm text-muted-foreground">
+                  Every uploaded record automatically inherits its legal
+                  retention clock at intake.
+                </p>
+              </div>
+              <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-status-overbreak-border bg-status-overbreak-bg px-3 py-1 text-xs font-semibold text-status-overbreak-fg">
+                <Scale className="size-3.5" aria-hidden="true" />
+                <span>Legal Hold freezes any tier</span>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 divide-y divide-border/60 md:grid-cols-2 md:divide-y-0 lg:grid-cols-4 lg:divide-x">
+              {RETENTION_TIERS.map((tier) => (
+                <div
+                  key={tier.code}
+                  className="flex flex-col justify-between gap-3 p-6 md:border-b md:border-border/60 lg:border-b-0"
+                >
+                  <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-sm font-bold text-brand-indigo">
+                      <span className="text-2xl font-bold tracking-tight text-brand-indigo tabular-nums">
                         {tier.durationLabel}
                       </span>
-                      <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
-                        Tier {tier.code.toUpperCase()}
+                      <span className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-xs font-semibold text-brand-indigo">
+                        {tier.shortBadge}
                       </span>
                     </div>
-                    <p className="mt-1 text-sm font-semibold text-foreground">
+                    <p className="text-sm font-semibold text-foreground">
                       {tier.scopeTitle}
                     </p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                    <p className="text-xs leading-relaxed text-muted-foreground">
                       {tier.examples}
                     </p>
                   </div>
-                ))}
-              </CardContent>
-            </Card>
+                  <p className="pt-1 text-xs font-medium text-brand-teal">
+                    {tier.statutoryBasis}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
 
-            <Card className="border border-border bg-background shadow-xs ring-0 lg:col-span-5">
-              <CardHeader className="p-5 pb-3">
-                <div className="flex items-center gap-2 text-brand-teal">
-                  <Lock className="size-4" aria-hidden="true" />
-                  <span className="font-mono text-xs font-semibold uppercase">
-                    Statutory Execution &amp; Privacy Boundaries
-                  </span>
-                </div>
-                <CardTitle className="text-lg font-semibold text-foreground">
-                  Clear separation of legal tracks
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 p-5 pt-1 text-sm">
-                <div className="rounded-xl border border-border bg-card p-3.5">
-                  <p className="font-semibold text-foreground">
-                    RA 8792 Electronic Signatures
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    Used for job offers, employment contracts, policy receipts, and shift
-                    consents with SHA-256 checksums and immutable actor timestamps.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-status-break-border bg-status-break-bg/50 p-3.5">
-                  <p className="font-semibold text-status-break-fg">
-                    SC A.M. No. 24-10-14-SC ENF Handoff
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-status-break-fg">
-                    Instruments requiring notarization (bonds, quitclaims, affidavits)
-                    never masquerade as standard e-signs — Loombrace exports an ENF
-                    notarization handoff packet and tracks the sealed return.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-brand-teal/40 bg-brand-teal-subtle p-3.5">
-                  <p className="font-semibold text-accent-foreground">
-                    RA 10173 PEME Isolation + DBNMS/ASIR
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-accent-foreground">
-                    Clinical attachments stay isolated under Medical Officer capability
-                    policies while breach logs align with NPC 72-hour DBNMS &amp; annual
-                    ASIR reporting.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
+          {/* Clean Legal Track Separation Strip */}
+          <div className="grid grid-cols-1 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/60 bg-background/60 lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+            <div className="space-y-2 p-6">
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <FileSignature
+                  className="size-4 text-brand-indigo"
+                  aria-hidden="true"
+                />
+                <span>Routine Electronic Signatures</span>
+              </div>
+              <p className="text-xs font-medium text-brand-teal">
+                RA 8792 · NPC Advisory 2025-02
+              </p>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Offers, employment contracts, and privacy notices sign digitally
+                with affirmative opt-in consent and SHA-256 audit hashes.
+              </p>
+            </div>
+
+            <div className="space-y-2 p-6">
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Lock
+                  className="size-4 text-status-break-dot"
+                  aria-hidden="true"
+                />
+                <span>Notarized Deed Handoff</span>
+              </div>
+              <p className="text-xs font-medium text-status-break-fg">
+                SC A.M. No. 24-10-14-SC (ENF)
+              </p>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Bonds, quitclaims, and affidavits hard-disable native e-sign and
+                route cleanly to physical notaries or SC-accredited ENF
+                providers.
+              </p>
+            </div>
+
+            <div className="space-y-2 p-6">
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <HeartPulse
+                  className="size-4 text-brand-teal"
+                  aria-hidden="true"
+                />
+                <span>Sealed Medical &amp; Breach Readiness</span>
+              </div>
+              <p className="text-xs font-medium text-brand-teal">
+                RA 10173 Sec. 26(b) · DBNMS &amp; ASIR
+              </p>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                PEME health files remain hidden from people managers (403
+                Forbidden), paired with 72-hour NPC breach dossier readiness.
+              </p>
+            </div>
           </div>
         </div>
       </section>
@@ -410,24 +471,23 @@ export default function HomePage() {
       <section
         id="pricing"
         aria-labelledby="pricing-heading"
-        className="scroll-mt-24 border-b border-border bg-background py-16 sm:py-20"
+        className="scroll-mt-24 border-b border-border/60 bg-background py-16 md:py-24"
       >
-        <div className="mx-auto max-w-7xl space-y-8 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-3xl space-y-3">
-            <p className="font-mono text-xs font-semibold tracking-wider text-brand-teal uppercase">
-              Transparent Dual-Region Pricing
+        <div className="mx-auto max-w-7xl space-y-10 px-4 sm:px-6 lg:px-8">
+          <div className="max-w-2xl space-y-3">
+            <p className="text-sm font-semibold text-brand-teal">
+              Transparent dual-region pricing
             </p>
             <h2
               id="pricing-heading"
               className="font-heading text-3xl font-bold tracking-tight text-foreground sm:text-4xl"
             >
-              Three clear doors in. Zero hidden setup or admin taxes.
+              Three clear doors in. Zero hidden setup or admin fees.
             </h2>
             <p className="text-base leading-relaxed text-muted-foreground">
-              Switch between Philippine local billing (HitPay, ₱0 setup/admin tax, 12-month
-              Founding Partner rate at ₱99/emp vs. ₱149/emp standard) and Global USD
-              billing ($4/emp via Paddle Merchant of Record) with 20% off annual plans and
-              a simple 10-employee minimum.
+              Compare Philippine local billing via HitPay and Global USD billing
+              via Paddle MoR, with 20% off annual plans and a simple 10-employee
+              minimum.
             </p>
           </div>
 
@@ -440,20 +500,20 @@ export default function HomePage() {
        * ================================================================== */}
       <section
         aria-labelledby="closing-cta-heading"
-        className="bg-card py-14 sm:py-16"
+        className="bg-card py-16 md:py-20"
       >
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col items-start justify-between gap-6 rounded-2xl border border-brand-indigo/25 bg-primary-subtle/50 p-6 sm:p-10 lg:flex-row lg:items-center">
+          <div className="flex flex-col items-start justify-between gap-8 rounded-xl border border-brand-indigo/20 bg-primary-subtle/40 px-6 py-10 sm:px-10 sm:py-12 lg:flex-row lg:items-center">
             <div className="max-w-2xl space-y-2">
               <h2
                 id="closing-cta-heading"
                 className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
               >
-                Ready to retire fragile HR &amp; attendance spreadsheets?
+                Ready to retire fragile HR and attendance spreadsheets?
               </h2>
-              <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Inspect our synthetic Wave 14 BPO workspace in seconds or reserve your
-                7+7 Free Trial window with zero setup fees.
+              <p className="text-base leading-relaxed text-muted-foreground">
+                Explore the live synthetic workspace in one click, or start your
+                7+7 Free Trial with zero setup fees.
               </p>
             </div>
 
@@ -462,7 +522,7 @@ export default function HomePage() {
                 href="/sandbox#trial"
                 className={cn(
                   buttonVariants({ variant: "default" }),
-                  "min-h-11 min-w-11 gap-2 px-5 text-sm font-semibold"
+                  "min-h-11 min-w-11 gap-2 rounded-lg px-5 text-sm font-semibold"
                 )}
               >
                 <span>Start 7+7 Free Trial</span>
@@ -472,7 +532,7 @@ export default function HomePage() {
                 href="/sandbox"
                 className={cn(
                   buttonVariants({ variant: "outline" }),
-                  "min-h-11 min-w-11 border-border-strong bg-card px-5 text-sm font-semibold text-foreground"
+                  "min-h-11 min-w-11 rounded-lg border-border-strong bg-card px-5 text-sm font-semibold text-foreground"
                 )}
               >
                 Try Live Demo

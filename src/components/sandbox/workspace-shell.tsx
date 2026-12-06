@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  Activity,
   ArrowLeft,
   Building2,
   ClipboardCheck,
@@ -11,7 +10,6 @@ import {
   FileCheck2,
   LayoutDashboard,
   Menu,
-  Radio,
   RotateCcw,
   ShieldCheck,
   Terminal,
@@ -30,7 +28,6 @@ import {
 import { ProbationPanel } from "@/components/sandbox/probation-panel";
 import { VaultPanel } from "@/components/sandbox/vault-panel";
 import { HelpSheet } from "@/components/shared/help-sheet";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -39,7 +36,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
   SheetContent,
@@ -80,40 +76,57 @@ export interface WorkspaceShellProps {
 }
 
 const ROLE_SWITCHER_ITEMS: Record<PermissionGroupCode, string> = {
-  ORG_OWNER: "ORG_OWNER (All OUs)",
-  PEOPLE_ADMIN: "PEOPLE_ADMIN [Scoped HRBP — Operations OU]",
-  PEOPLE_MANAGER: "PEOPLE_MANAGER [Pod Lead]",
-  EMPLOYEE: "EMPLOYEE (Self-Service)",
+  ORG_OWNER: "Org Owner (All OUs)",
+  PEOPLE_ADMIN: "Scoped HRBP (Operations OU)",
+  PEOPLE_MANAGER: "People Manager (Pod Lead)",
+  EMPLOYEE: "Employee (Self-Service)",
+};
+
+const ROLE_SWITCHER_META: Record<
+  PermissionGroupCode,
+  { readonly title: string; readonly subtitle: string }
+> = {
+  ORG_OWNER: {
+    title: "Org Owner",
+    subtitle: "ORG_OWNER · All OUs",
+  },
+  PEOPLE_ADMIN: {
+    title: "Scoped HRBP",
+    subtitle: "PEOPLE_ADMIN · Operations OU",
+  },
+  PEOPLE_MANAGER: {
+    title: "People Manager",
+    subtitle: "PEOPLE_MANAGER · Pod Lead",
+  },
+  EMPLOYEE: {
+    title: "Employee",
+    subtitle: "EMPLOYEE · Self-Service",
+  },
 };
 
 const NAV_ITEMS: readonly {
   readonly id: WorkspaceTabId;
   readonly label: string;
-  readonly description: string;
   readonly Icon: React.ComponentType<{ className?: string }>;
 }[] = [
   {
     id: "overview",
     label: "Overview",
-    description: "Scope KPIs & AuthZ audit",
     Icon: LayoutDashboard,
   },
   {
     id: "vault",
     label: "201 Vault",
-    description: "Verification, PEME & ENF",
     Icon: FileCheck2,
   },
   {
     id: "presence",
     label: "Live Presence",
-    description: "Shifts, breaks & Art. 85/86",
     Icon: Clock,
   },
   {
     id: "probation",
     label: "Probation",
-    description: "Day-1 lock & Day-150 guard",
     Icon: ClipboardCheck,
   },
 ];
@@ -122,7 +135,8 @@ const CHANNEL_BADGE_STYLES: Record<OutboundLogChannel, string> = {
   AUDIT: "border-brand-indigo/30 bg-primary-subtle text-brand-indigo",
   WEBHOOK: "border-status-break-border bg-status-break-bg text-status-break-fg",
   EMAIL: "border-brand-teal/40 bg-brand-teal-subtle text-accent-foreground",
-  EXPORT: "border-status-working-border bg-status-working-bg text-status-working-fg",
+  EXPORT:
+    "border-status-working-border bg-status-working-bg text-status-working-fg",
 };
 
 /**
@@ -158,7 +172,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
   >(() => [...INITIAL_OUTBOUND_LOG]);
   const eventSeqRef = React.useRef<number>(3);
   const [liveAnnouncement, setLiveAnnouncement] = React.useState<string>(
-    "Workspace loaded as ORG_OWNER (All OUs). Viewing Overview."
+    "Viewing workspace as Org Owner (All OUs)."
   );
 
   const viewerScope = SANDBOX_MEMBER_GROUP_SCOPES[activeGroup];
@@ -168,6 +182,8 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
     []
   );
   const activeActor = employeeMap.get(viewerScope.mgs_emp_id);
+  const activeNavItem =
+    NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0];
 
   const appendOutboundLog = React.useCallback(
     (entry: {
@@ -208,14 +224,14 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
       setActiveGroup(nextGroup);
       const nextScope = SANDBOX_MEMBER_GROUP_SCOPES[nextGroup];
       const nextActor = employeeMap.get(nextScope.mgs_emp_id);
-      const msg = `Switched workspace role view to ${ROLE_SWITCHER_ITEMS[nextGroup]} (${nextActor?.emp_full_name ?? nextGroup}, scope ${nextScope.mgs_ou_materialized_path}).`;
+      const msg = `Preview role switched to ${ROLE_SWITCHER_ITEMS[nextGroup]} — ${nextActor?.emp_full_name ?? nextGroup}.`;
       setLiveAnnouncement(msg);
       appendOutboundLog({
         channel: "AUDIT",
         eventKey: "sandbox.role_view.switched",
         actorGroupOverride: nextGroup,
         actorNameOverride: nextActor?.emp_full_name ?? nextGroup,
-        summary: `Active role simulation switched to ${nextGroup}.`,
+        summary: `Active role preview switched to ${nextGroup}.`,
         detail: `Evaluated scope path: ${nextScope.mgs_ou_materialized_path} · AAL2 MFA: ${String(nextScope.mgs_aal2_mfa_verified)}.`,
       });
     },
@@ -227,7 +243,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
     setMobileNavOpen(false);
     const matched = NAV_ITEMS.find((item) => item.id === tab);
     if (matched) {
-      setLiveAnnouncement(`Switched workspace view to ${matched.label}.`);
+      setLiveAnnouncement(`Opened ${matched.label}.`);
     }
   }, []);
 
@@ -239,7 +255,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
     setOutboundLog([...INITIAL_OUTBOUND_LOG]);
     setConnectionMode("wss");
     setLiveAnnouncement(
-      "Reset all in-memory sandbox records back to initial Metro Cebu fixtures."
+      "Reset all in-memory workspace data to initial Metro Cebu sample records."
     );
   };
 
@@ -279,7 +295,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
       detail: `Verifier: ${activeActor?.emp_full_name} (${viewerScope.mgs_grp_code}) · Retention class: ${target.doc_retention_class}.`,
     });
     setLiveAnnouncement(
-      `Verified document "${target.doc_title}" for ${owner?.emp_full_name ?? target.doc_emp_id}.`
+      `Verified "${target.doc_title}" for ${owner?.emp_full_name ?? target.doc_emp_id}.`
     );
   };
 
@@ -290,7 +306,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
     if (!decision.allowed) return;
 
     const reason =
-      "HR verification flagged illegible page corner; please upload a clear full-frame PDF.";
+      "HR verification flagged an illegible page corner; please upload a clear full-frame PDF.";
     setDocuments((prev) =>
       prev.map((doc) =>
         doc.doc_id === docId
@@ -346,7 +362,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
     });
     setLiveAnnouncement(
       nextHold
-        ? `Legal Hold enabled on ${target.doc_title}. Disposal status is now frozen.`
+        ? `Legal Hold enabled on ${target.doc_title}. Disposal timer frozen.`
         : `Legal Hold released on ${target.doc_title}. Standard retention schedule resumed.`
     );
   };
@@ -394,7 +410,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
           "Routed for physical or SC-accredited ENF notarization (Twala, QLegal, NotarizeIT). Native e-sign remains blocked.",
       });
       setLiveAnnouncement(
-        `Generated SC A.M. No. 24-10-14-SC ENF handoff packet and recorded dry-run event in Outbound Log.`
+        "Generated SC A.M. No. 24-10-14-SC ENF handoff packet and recorded event in Outbound Log."
       );
       return;
     }
@@ -448,7 +464,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
       detail: `Dry-run bundle scoped to ${viewerScope.mgs_ou_materialized_path}; HEALTH_PEME clinical attachments isolated per RA 10173.`,
     });
     setLiveAnnouncement(
-      `Dry-run DOLE DO 238-23 packet appended to Simulated Outbound Log.`
+      "Dry-run DOLE DO 238-23 packet appended to Outbound Log."
     );
   };
 
@@ -465,7 +481,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
       summary:
         next === "polling"
           ? "Switched live presence transport to 30s DB Polling Fallback."
-          : "Restored live presence transport to Realtime: Simulated WSS.",
+          : "Restored live presence transport to Realtime: WSS.",
       detail:
         next === "polling"
           ? "Graceful degradation active; state reconciles every 30s without dropping punches."
@@ -473,8 +489,8 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
     });
     setLiveAnnouncement(
       next === "polling"
-        ? "Presence transport switched to 30s DB Polling Fallback."
-        : "Presence transport switched to Realtime: Simulated WSS."
+        ? "Presence transport switched to 30s Polling fallback."
+        : "Presence transport switched to Realtime WSS."
     );
   };
 
@@ -517,7 +533,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
               att_break_limit_mins: 15,
               att_overbreak_mins: 0,
               att_operational_note:
-                "15m SHORT_BREAK_PAID started · Compensable per IRR Sec. 7",
+                "15m paid rest break started · Compensable per IRR Sec. 7",
             };
           case "START_MEAL":
             return {
@@ -530,7 +546,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
               att_break_limit_mins: 60,
               att_overbreak_mins: 0,
               att_operational_note:
-                "60m MEAL_REGULAR_UNPAID started · Duty-free per Labor Code Art. 85",
+                "60m duty-free meal started · Unpaid per Labor Code Art. 85",
             };
           case "BACK_TO_WORK":
             return {
@@ -571,10 +587,10 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
       summary: `${emp.emp_code} (${emp.emp_full_name}): ${action.replaceAll("_", " ").toLowerCase()}.`,
       detail: isOverbreak
         ? "Overbreak (+5m) logged on SHORT_BREAK_PAID. Non-deductible under Labor Code Art. 113 / IRR Sec. 7."
-        : `Dispatched over ${connectionMode === "wss" ? "Simulated WSS" : "30s DB Polling Fallback"} channel.`,
+        : `Dispatched over ${connectionMode === "wss" ? "Realtime WSS" : "30s Polling Fallback"} channel.`,
     });
     setLiveAnnouncement(
-      `Updated operational presence for ${emp.emp_full_name} (${action.replaceAll("_", " ").toLowerCase()}).`
+      `Updated presence for ${emp.emp_full_name} (${action.replaceAll("_", " ").toLowerCase()}).`
     );
   };
 
@@ -639,24 +655,27 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
 
   const renderSidebarNav = (mobile: boolean) => (
     <div className="flex h-full flex-col justify-between gap-6">
-      <div className="space-y-4">
-        <div className="rounded-xl border border-border bg-background p-3.5">
-          <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-            Active Tenant
-          </p>
-          <p className="mt-0.5 text-sm font-semibold text-foreground">
-            {SANDBOX_ORG.org_name}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {SANDBOX_ORG.org_city_label}
+      <div className="space-y-5">
+        {/* Quiet Tenant & OU Scope Identity */}
+        <div className="space-y-1.5 border-b border-border/60 pb-4">
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <Building2
+              className="size-3.5 shrink-0 text-brand-teal"
+              aria-hidden="true"
+            />
+            <span className="truncate">{SANDBOX_ORG.org_name}</span>
+          </div>
+          <p className="inline-flex max-w-full items-center truncate rounded-md bg-muted/60 px-2 py-0.5 text-xs font-medium text-foreground">
+            {viewerScope.mgs_scope_badge}
           </p>
         </div>
 
+        {/* Compact Navigation */}
         <nav
           aria-label={
             mobile ? "Mobile workspace navigation" : "Workspace navigation"
           }
-          className="space-y-1.5"
+          className="space-y-1"
         >
           {NAV_ITEMS.map((item) => {
             const Icon = item.Icon;
@@ -669,35 +688,29 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                 aria-current={active ? "page" : undefined}
                 onClick={() => handleSelectTab(item.id)}
                 className={cn(
-                  "flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors",
+                  "relative flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-sm transition-colors",
                   active
-                    ? "border-brand-indigo bg-primary-subtle text-brand-indigo shadow-xs"
-                    : "border-transparent bg-transparent text-foreground hover:bg-surface-subtle"
+                    ? "bg-primary-subtle font-semibold text-brand-indigo"
+                    : "font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 )}
               >
-                <span className="flex min-w-0 items-center gap-3">
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-2 bottom-2 left-0 w-0.5 rounded-r bg-brand-indigo"
+                  />
+                )}
+                <span className="flex min-w-0 items-center gap-2.5">
                   <Icon className="size-4 shrink-0" aria-hidden="true" />
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold">
-                      {item.label}
-                    </span>
-                    <span
-                      className={cn(
-                        "block truncate text-[11px]",
-                        active ? "text-brand-indigo/80" : "text-muted-foreground"
-                      )}
-                    >
-                      {item.description}
-                    </span>
-                  </span>
+                  <span className="truncate">{item.label}</span>
                 </span>
                 {badgeCount !== null && (
                   <span
                     className={cn(
-                      "shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold",
+                      "shrink-0 rounded-full px-2 py-0.5 font-mono text-xs font-medium tabular-nums",
                       active
                         ? "bg-card text-brand-indigo"
-                        : "bg-surface-subtle text-muted-foreground"
+                        : "bg-muted text-muted-foreground"
                     )}
                   >
                     {badgeCount}
@@ -709,36 +722,41 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
         </nav>
       </div>
 
-      {/* Session Hygiene & Reset Footer */}
-      <div className="space-y-3 rounded-xl border border-border bg-background p-3.5 text-xs">
-        <div className="flex items-center gap-2 font-semibold text-foreground">
-          <ShieldCheck className="size-4 shrink-0 text-brand-teal" aria-hidden="true" />
-          <span>In-Memory Simulation Only</span>
+      {/* Quiet Session Footer */}
+      <div className="space-y-3 border-t border-border/60 pt-4 text-xs">
+        <div className="space-y-1">
+          <p className="flex items-center gap-1.5 font-medium text-foreground">
+            <ShieldCheck
+              className="size-3.5 shrink-0 text-brand-teal"
+              aria-hidden="true"
+            />
+            <span>In-memory demo</span>
+          </p>
+          <p className="leading-relaxed text-muted-foreground">
+            Acting as{" "}
+            <strong className="font-medium text-foreground">
+              {activeActor?.emp_full_name}
+            </strong>
+            . Zero cookies or browser storage.
+          </p>
         </div>
-        <p className="leading-relaxed text-muted-foreground">
-          Active actor:{" "}
-          <strong className="text-foreground">
-            {activeActor?.emp_full_name}
-          </strong>{" "}
-          ({viewerScope.mgs_grp_code}). Zero cookies, zero{" "}
-          <code className="font-mono">localStorage</code>, and zero real PII.
-        </p>
-        <div className="flex flex-col gap-2">
+
+        <div className="flex flex-col gap-1.5">
           <Button
             type="button"
             variant="outline"
             onClick={handleResetSandbox}
-            className="min-h-11 w-full justify-center gap-1.5 border-border-strong text-xs font-semibold text-foreground"
+            className="min-h-11 w-full justify-center gap-1.5 rounded-lg border-border-strong bg-card text-xs font-medium text-foreground"
           >
             <RotateCcw className="size-3.5" aria-hidden="true" />
-            <span>Reset Mock State</span>
+            <span>Reset Demo Data</span>
           </Button>
           <Link
             href="/"
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-brand-indigo transition-colors hover:bg-primary-subtle/60"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
           >
             <ArrowLeft className="size-3.5" aria-hidden="true" />
-            <span>Back to Public Site</span>
+            <span>Back to Home</span>
           </Link>
         </div>
       </div>
@@ -748,12 +766,12 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-background text-foreground">
       {/* ====================================================================
-       * SINGLE STICKY WORKSPACE TOPBAR (Zero Stacked Double Sticky Headers)
+       * SINGLE STICKY WORKSPACE TOPBAR
        * ================================================================== */}
-      <header className="sticky top-0 z-40 w-full border-b border-border bg-background/95 backdrop-blur-md">
-        <div className="mx-auto flex min-h-16 max-w-[1600px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-6">
-          {/* Left: Mobile Drawer Trigger + Brand + Active Tenant/OU Scope Badge */}
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+      <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-card/95 backdrop-blur-md">
+        <div className="mx-auto flex min-h-16 max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
+          {/* Left: Mobile Drawer Trigger + Brand + Active Page Context Title */}
+          <div className="flex min-w-0 items-center gap-3">
             <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
               <SheetTrigger
                 render={
@@ -761,7 +779,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                     type="button"
                     variant="outline"
                     size="icon"
-                    className="min-h-11 min-w-11 shrink-0 border-border-strong lg:hidden"
+                    className="min-h-11 min-w-11 shrink-0 rounded-lg border-border-strong bg-card lg:hidden"
                     aria-label="Open workspace navigation drawer"
                   />
                 }
@@ -773,15 +791,15 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                 side="left"
                 className="w-full max-w-xs overflow-y-auto bg-card p-0 text-card-foreground"
               >
-                <SheetHeader className="border-b border-border px-5 py-4">
+                <SheetHeader className="border-b border-border/60 px-5 py-4 pr-12">
                   <SheetTitle className="text-left">
-                    <LoombraceLogo size="sm" subtitle="Interactive Workspace" />
+                    <LoombraceLogo size="sm" subtitle="Workspace Sandbox" />
                   </SheetTitle>
                   <SheetDescription className="sr-only">
-                    Workspace views and active role session controls.
+                    Workspace views and active demo controls.
                   </SheetDescription>
                 </SheetHeader>
-                <div className="flex-1 p-4">{renderSidebarNav(true)}</div>
+                <div className="flex-1 p-5">{renderSidebarNav(true)}</div>
               </SheetContent>
             </Sheet>
 
@@ -793,27 +811,23 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
               <LoombraceLogo size="sm" />
             </Link>
 
-            <span className="hidden items-center gap-1.5 rounded-full border border-border bg-surface-subtle px-2.5 py-1 text-xs font-medium text-foreground xl:inline-flex">
-              <Building2
-                className="size-3.5 shrink-0 text-brand-teal"
-                aria-hidden="true"
-              />
-              <span className="truncate font-semibold">
-                {SANDBOX_ORG.org_name}
-              </span>
-              <span className="text-muted-foreground">·</span>
-              <span className="font-mono text-[11px] text-brand-indigo">
-                {viewerScope.mgs_scope_badge}
-              </span>
+            <span
+              aria-hidden="true"
+              className="hidden h-5 w-px bg-border sm:inline-block"
+            />
+            <span className="hidden truncate text-sm font-semibold text-foreground sm:inline">
+              {activeNavItem.label}
             </span>
           </div>
 
-          {/* Right: Role-View Switcher + Outbound Log Drawer + Consistent HelpSheet */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Role-View Switcher */}
-            <div className="flex items-center gap-1.5">
-              <label htmlFor="workspace-role-switcher" className="sr-only">
-                Active workspace permission group view
+          {/* Right: Preview Role Switcher + Outbound Log + Consistent HelpSheet (WCAG 3.2.6) */}
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="workspace-role-switcher"
+                className="hidden text-xs font-medium text-muted-foreground md:inline"
+              >
+                Preview role
               </label>
               <Select
                 items={ROLE_SWITCHER_ITEMS}
@@ -826,8 +840,8 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
               >
                 <SelectTrigger
                   id="workspace-role-switcher"
-                  aria-label="Role-View Switcher"
-                  className="min-h-11 max-w-[230px] border-border-strong bg-card px-2.5 text-xs font-semibold text-foreground sm:max-w-[310px] data-[size=default]:h-11"
+                  aria-label="Preview workspace as role"
+                  className="min-h-11 max-w-[210px] rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground sm:max-w-[250px] data-[size=default]:h-11"
                 >
                   <UserCog
                     className="size-4 shrink-0 text-brand-indigo"
@@ -835,22 +849,26 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                   />
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent align="end" className="min-w-72">
+                <SelectContent align="end" className="min-w-64">
                   {(
-                    Object.entries(ROLE_SWITCHER_ITEMS) as [
-                      PermissionGroupCode,
-                      string,
-                    ][]
-                  ).map(([code, label]) => (
-                    <SelectItem key={code} value={code}>
-                      {label}
+                    Object.keys(ROLE_SWITCHER_ITEMS) as PermissionGroupCode[]
+                  ).map((code) => (
+                    <SelectItem key={code} value={code} className="py-2">
+                      <div className="flex flex-col">
+                        <span className="text-xs font-semibold text-foreground">
+                          {ROLE_SWITCHER_META[code].title}
+                        </span>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {ROLE_SWITCHER_META[code].subtitle}
+                        </span>
+                      </div>
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
 
-            {/* Simulated Outbound Log Drawer Trigger */}
+            {/* Compact Outbound Log Trigger */}
             <Sheet
               open={outboundDrawerOpen}
               onOpenChange={setOutboundDrawerOpen}
@@ -860,8 +878,8 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                   <Button
                     type="button"
                     variant="outline"
-                    className="min-h-11 min-w-11 gap-1.5 border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
-                    aria-label={`Open Simulated Outbound Log (${outboundLog.length} events)`}
+                    className="min-h-11 min-w-11 gap-2 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
+                    aria-label={`Open Outbound Log (${outboundLog.length} events)`}
                   />
                 }
               >
@@ -870,7 +888,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                   aria-hidden="true"
                 />
                 <span className="hidden sm:inline">Outbound Log</span>
-                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary-subtle px-1.5 py-0.5 font-mono text-[11px] font-bold text-brand-indigo">
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo tabular-nums">
                   {outboundLog.length}
                 </span>
               </SheetTrigger>
@@ -879,58 +897,54 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                 side="right"
                 className="w-full max-w-lg overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-lg"
               >
-                <SheetHeader className="border-b border-border px-6 py-5">
+                <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
                   <SheetTitle className="flex items-center gap-2 text-lg font-semibold text-foreground">
                     <Terminal
                       className="size-5 text-brand-indigo"
                       aria-hidden="true"
                     />
-                    <span>Simulated Outbound Log</span>
+                    <span>Outbound Audit &amp; Event Log</span>
                   </SheetTitle>
                   <SheetDescription className="text-xs leading-relaxed text-muted-foreground">
-                    In-memory ledger capturing dry-run audit trail records,
-                    overbreak webhooks, email notifications, and DOLE DO 238-23
-                    exports. Zero external network traffic or storage writes.
+                    In-memory ledger of audit trail records, overbreak webhooks,
+                    email notices, and DOLE DO 238-23 dry-run exports.
                   </SheetDescription>
                 </SheetHeader>
 
-                <div className="flex flex-col gap-3 px-6 py-5">
+                <div className="divide-y divide-border/60 px-6">
                   {outboundLog.length === 0 ? (
-                    <p className="rounded-xl border border-border bg-background p-6 text-center text-xs text-muted-foreground">
-                      Outbound log cleared. Trigger any verification, Legal
-                      Hold, break action, or DOLE export to inspect events here.
+                    <p className="py-12 text-center text-sm text-muted-foreground">
+                      Outbound log cleared. Trigger a verification, Legal Hold,
+                      break action, or DOLE export to record events here.
                     </p>
                   ) : (
                     outboundLog.map((entry) => (
-                      <article
-                        key={entry.id}
-                        className="space-y-1.5 rounded-xl border border-border bg-background p-4 text-xs"
-                      >
+                      <article key={entry.id} className="space-y-1.5 py-4 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-2">
                             <span
                               className={cn(
-                                "rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold",
+                                "rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold",
                                 CHANNEL_BADGE_STYLES[entry.channel]
                               )}
                             >
                               {entry.channel}
                             </span>
-                            <span className="font-mono text-[11px] font-semibold text-foreground">
+                            <span className="font-mono text-[11px] font-medium text-foreground">
                               {entry.eventKey}
                             </span>
                           </div>
-                          <span className="font-mono text-[11px] text-muted-foreground">
+                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                             {entry.timestamp}
                           </span>
                         </div>
-                        <p className="font-semibold text-foreground">
+                        <p className="font-medium text-foreground">
                           {entry.summary}
                         </p>
                         <p className="leading-relaxed text-muted-foreground">
                           {entry.detail}
                         </p>
-                        <p className="font-mono text-[11px] text-muted-foreground">
+                        <p className="text-[11px] text-muted-foreground">
                           Actor: {entry.actorName} ({entry.actorGroup})
                         </p>
                       </article>
@@ -938,37 +952,37 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                   )}
                 </div>
 
-                <SheetFooter className="border-t border-border bg-surface-subtle/50 px-6 py-4">
+                <SheetFooter className="border-t border-border/60 bg-muted/30 px-6 py-4">
                   <Button
                     type="button"
                     variant="outline"
                     disabled={outboundLog.length === 0}
                     onClick={() => {
                       setOutboundLog([]);
-                      setLiveAnnouncement("Cleared Simulated Outbound Log.");
+                      setLiveAnnouncement("Cleared Outbound Log.");
                     }}
-                    className="min-h-11 w-full justify-center gap-2 border-border-strong text-xs font-semibold text-foreground"
+                    className="min-h-11 w-full justify-center gap-2 rounded-lg border-border-strong bg-card text-xs font-semibold text-foreground"
                   >
                     <Trash2 className="size-4" aria-hidden="true" />
-                    <span>Clear Simulated Log</span>
+                    <span>Clear Outbound Log</span>
                   </Button>
                 </SheetFooter>
               </SheetContent>
             </Sheet>
 
-            {/* WCAG 3.2.6 Consistent Help: identical top-right position across all routes */}
+            {/* WCAG 3.2.6 Consistent Help: identical top-right position across / and /sandbox */}
             <HelpSheet supportUrl={supportUrl} />
           </div>
         </div>
       </header>
 
       {/* ====================================================================
-       * WORKSPACE BODY: DESKTOP LEFT SIDEBAR + MAIN CONTENT
+       * WORKSPACE BODY: QUIET LEFT SIDEBAR + CALM MAIN CANVAS
        * ================================================================== */}
       <div className="mx-auto flex w-full max-w-[1600px] flex-1">
         <aside
           aria-label="Workspace sidebar"
-          className="hidden w-68 shrink-0 border-r border-border bg-card p-4 lg:block"
+          className="hidden w-60 shrink-0 border-r border-border/60 bg-card p-5 lg:block"
         >
           <div className="sticky top-20 h-[calc(100vh-6rem)] overflow-y-auto">
             {renderSidebarNav(false)}
@@ -978,25 +992,13 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
         <main
           id="main-content"
           tabIndex={-1}
-          className="min-w-0 flex-1 space-y-5 px-4 py-5 focus:outline-none sm:px-6 lg:px-8 lg:py-7"
+          className="min-w-0 flex-1 focus:outline-none"
         >
-          {/* Mobile / Tablet Quick View Tabs + Scope Pill */}
-          <div className="space-y-3 lg:hidden">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                variant="outline"
-                className="border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground"
-              >
-                {SANDBOX_ORG.org_name}
-              </Badge>
-              <span className="font-mono text-xs text-brand-indigo">
-                {viewerScope.mgs_scope_badge}
-              </span>
-            </div>
-
+          <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+            {/* Mobile / Tablet Quick View Tabs */}
             <nav
               aria-label="Workspace sections"
-              className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+              className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:hidden"
             >
               {NAV_ITEMS.map((item) => {
                 const Icon = item.Icon;
@@ -1009,7 +1011,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                     aria-current={active ? "page" : undefined}
                     onClick={() => handleSelectTab(item.id)}
                     className={cn(
-                      "min-h-11 justify-center gap-1.5 px-2.5 text-xs font-semibold",
+                      "min-h-11 justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold",
                       !active && "border-border-strong bg-card text-foreground"
                     )}
                   >
@@ -1019,95 +1021,80 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                 );
               })}
             </nav>
-          </div>
 
-          {/* Polite Live Region Announcing Role & View Transitions */}
-          <div
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs"
-          >
-            <span className="flex items-center gap-2 text-foreground">
-              <Radio
-                className="size-4 shrink-0 text-brand-teal"
-                aria-hidden="true"
+            {/* Quiet Accessible Live Region (WCAG 4.1.3) */}
+            <p
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className="rounded-lg bg-muted/50 px-3.5 py-2 text-xs text-muted-foreground"
+            >
+              {liveAnnouncement}
+            </p>
+
+            {/* Active Workspace Panel */}
+            {activeTab === "overview" && (
+              <OverviewPanel
+                viewerScope={viewerScope}
+                documents={documents}
+                attendance={attendance}
+                probationPlans={probationPlans}
+                connectionMode={connectionMode}
+                outboundLogCount={outboundLog.length}
+                onNavigateTab={handleSelectTab}
+                onOpenOutboundLog={() => setOutboundDrawerOpen(true)}
               />
-              <span>
-                <strong className="font-semibold">Workspace status: </strong>
-                <span className="text-muted-foreground">{liveAnnouncement}</span>
-              </span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-muted-foreground">
-              <Activity className="size-3.5 text-brand-indigo" aria-hidden="true" />
-              <span>React Memory State Only</span>
-            </span>
+            )}
+
+            {activeTab === "vault" && (
+              <VaultPanel
+                viewerScope={viewerScope}
+                documents={documents}
+                envelopes={envelopes}
+                onVerifyDocument={handleVerifyDocument}
+                onRequestResubmission={handleRequestResubmission}
+                onToggleLegalHold={handleToggleLegalHold}
+                onSignTier1Envelope={handleSignTier1Envelope}
+                onRecordEnfHandoff={handleRecordEnfHandoff}
+                onExportDolePacket={handleExportDolePacket}
+                onAppendOutboundLog={appendOutboundLog}
+                onAnnounce={setLiveAnnouncement}
+              />
+            )}
+
+            {activeTab === "presence" && (
+              <PresencePanel
+                viewerScope={viewerScope}
+                attendance={attendance}
+                connectionMode={connectionMode}
+                onToggleConnectionMode={handleToggleConnectionMode}
+                onTriggerPresenceAction={handleTriggerPresenceAction}
+                onAppendOutboundLog={appendOutboundLog}
+                onAnnounce={setLiveAnnouncement}
+              />
+            )}
+
+            {activeTab === "probation" && (
+              <ProbationPanel
+                viewerScope={viewerScope}
+                probationPlans={probationPlans}
+                onRecordBilateralExtension={handleRecordBilateralExtension}
+                onAppendOutboundLog={appendOutboundLog}
+                onAnnounce={setLiveAnnouncement}
+              />
+            )}
+
+            <footer className="flex flex-col gap-2 border-t border-border/60 pt-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+              <p>
+                {SANDBOX_ORG.org_name} · Synthetic Metro Cebu evaluation dataset
+                · Zero real PII
+              </p>
+              <p>
+                WCAG 2.2 AA · OWASP ASVS 5.0 L2 · RA 10173 · Labor Code Art.
+                85/86/296
+              </p>
+            </footer>
           </div>
-
-          {/* Active Workspace Panel */}
-          {activeTab === "overview" && (
-            <OverviewPanel
-              viewerScope={viewerScope}
-              documents={documents}
-              attendance={attendance}
-              probationPlans={probationPlans}
-              connectionMode={connectionMode}
-              outboundLogCount={outboundLog.length}
-              onNavigateTab={handleSelectTab}
-              onOpenOutboundLog={() => setOutboundDrawerOpen(true)}
-            />
-          )}
-
-          {activeTab === "vault" && (
-            <VaultPanel
-              viewerScope={viewerScope}
-              documents={documents}
-              envelopes={envelopes}
-              onVerifyDocument={handleVerifyDocument}
-              onRequestResubmission={handleRequestResubmission}
-              onToggleLegalHold={handleToggleLegalHold}
-              onSignTier1Envelope={handleSignTier1Envelope}
-              onRecordEnfHandoff={handleRecordEnfHandoff}
-              onExportDolePacket={handleExportDolePacket}
-              onAppendOutboundLog={appendOutboundLog}
-              onAnnounce={setLiveAnnouncement}
-            />
-          )}
-
-          {activeTab === "presence" && (
-            <PresencePanel
-              viewerScope={viewerScope}
-              attendance={attendance}
-              connectionMode={connectionMode}
-              onToggleConnectionMode={handleToggleConnectionMode}
-              onTriggerPresenceAction={handleTriggerPresenceAction}
-              onAppendOutboundLog={appendOutboundLog}
-              onAnnounce={setLiveAnnouncement}
-            />
-          )}
-
-          {activeTab === "probation" && (
-            <ProbationPanel
-              viewerScope={viewerScope}
-              probationPlans={probationPlans}
-              onRecordBilateralExtension={handleRecordBilateralExtension}
-              onAppendOutboundLog={appendOutboundLog}
-              onAnnounce={setLiveAnnouncement}
-            />
-          )}
-
-          <Separator className="my-2" />
-
-          <footer className="flex flex-col gap-2 pb-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-            <p>
-              {SANDBOX_ORG.org_name} · Synthetic Metro Cebu SME/BPO evaluation
-              dataset · Zero real PII
-            </p>
-            <p className="font-mono text-[11px]">
-              WCAG 2.2 AA · OWASP ASVS 5.0 L2 · RA 10173 · Labor Code Art.
-              85/86/296
-            </p>
-          </footer>
         </main>
       </div>
     </div>

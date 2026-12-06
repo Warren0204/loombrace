@@ -65,6 +65,7 @@ export interface WorkflowStageSummary {
   readonly elapsedWindow: string;
   readonly ownerRole: string;
   readonly summary: string;
+  readonly outcomes: readonly string[];
   readonly announcementText: string;
   readonly auditEvent: string;
 }
@@ -106,7 +107,7 @@ export interface WorkflowWalkthroughFixture {
 }
 
 export const WORKFLOW_WALKTHROUGH: WorkflowWalkthroughFixture = {
-  tenantLabel: "Northstar Support Ops (Mock PH BPO)",
+  tenantLabel: "Northstar Support Ops · Sample PH BPO",
   waveLabel: "Wave 14 · Ortigas & BGC Hybrid Pod",
   candidate: {
     name: "Camille Reyes",
@@ -121,53 +122,73 @@ export const WORKFLOW_WALKTHROUGH: WorkflowWalkthroughFixture = {
       id: "preboard-upload",
       stepNumber: 1,
       shortLabel: "Pre-Board Upload",
-      title: "Candidate submits 201 packet via guided portal",
+      title: "Candidate submits 201 documents through one guided portal",
       elapsedWindow: "00–15s",
       ownerRole: "Candidate + Automated Intake",
       summary:
-        "Zero email attachments or messy shared folders. Statutory forms, clearances, RA 8792 offers, and clinic-sealed PEME results route into typed buckets automatically.",
+        "Replace email attachments and shared folders with a structured intake checklist that routes medical exams straight into an isolated vault.",
+      outcomes: [
+        "Masks government IDs and statutory numbers automatically on intake.",
+        "Seals clinic PEME files away from managers and general HR views.",
+        "Captures RA 8792 offer acceptance with a SHA-256 tamper checksum.",
+      ],
       announcementText:
         "Stage 1 of 4: Pre-Board Upload. Inspect candidate packet with automatic PEME health-vault isolation.",
-      auditEvent: "evt.preboard.packet_received · SHA-256 checksum recorded",
+      auditEvent: "preboard.packet_received · SHA-256 verified",
     },
     {
       id: "hr-201-verify",
       stepNumber: 2,
       shortLabel: "HR 201 Verify",
-      title: "HR audits 201 completeness with retention & ENF rules",
+      title: "HR verifies 201 completeness with built-in retention clocks",
       elapsedWindow: "15–30s",
       ownerRole: "HR Operations Lead",
       summary:
-        "Verify statutory completeness in one checklist. Every artifact inherits its 3y/4y/5y/20y retention clock, Legal Hold switch, PEME isolation lock, and RA 8792 vs. ENF routing.",
+        "Audit every required record from one calm checklist. Retention schedules, Legal Holds, and notarization rules apply automatically.",
+      outcomes: [
+        "Assigns 3Y DOLE, 4Y Civil, 5Y BIR, and 20Y SSS clocks automatically.",
+        "Freezes disposal timers across every tier with one Legal Hold switch.",
+        "Separates routine RA 8792 e-sign from SC ENF notarization handoffs.",
+      ],
       announcementText:
         "Stage 2 of 4: HR 201 Verify. Reviewing 4-tier retention tags, PEME isolation, and ENF handoff boundary.",
-      auditEvent: "evt.hr201.dossier_verified · 4-tier retention clocks armed",
+      auditEvent: "hr201.dossier_verified · 4-tier retention clocks armed",
     },
     {
       id: "auto-it-ticket",
       stepNumber: 3,
       shortLabel: "Auto IT Ticket",
-      title: "Verified 201 auto-dispatches IT provisioning & shift sync",
+      title: "Verified 201 dossiers automatically dispatch Day-1 IT tickets",
       elapsedWindow: "30–45s",
       ownerRole: "IT Workplace Engineering",
       summary:
-        "No spreadsheet copy-paste or missed Day-1 logins. Marking the 201 dossier ready opens a structured IT ticket with laptop specs, YubiKey/MFA, SSO policy bindings, and shift roster sync.",
+        "Eliminate Day-1 login delays and spreadsheet copy-paste. Clearing a 201 packet triggers an IT provisioning ticket synced to the shift roster.",
+      outcomes: [
+        "Stages encrypted laptop, headset, and hardware MFA key ahead of Day 1.",
+        "Provisions SSO identity with role-scoped capabilities — never job titles.",
+        "Syncs the employee's assigned shift schedule and break rules automatically.",
+      ],
       announcementText:
         "Stage 3 of 4: Auto IT Ticket. Reviewing auto-created provisioning ticket IT-2026-0891.",
-      auditEvent: "evt.it.ticket_dispatched · IT-2026-0891 linked to EMP-2026-0412",
+      auditEvent: "it.ticket_dispatched · IT-2026-0891 linked to EMP-2026-0412",
     },
     {
       id: "shift-live-presence",
       stepNumber: 4,
-      shortLabel: "Shift & Break Presence",
-      title: "Day-1 shift goes live with semantic break governance",
+      shortLabel: "Shift & Live Break Presence",
+      title: "Day-1 shifts go live with compliant break and overbreak governance",
       elapsedWindow: "45–60s",
       ownerRole: "Operations Team Lead",
       summary:
-        "Every agent clocks in onto a single DOLE DO 238-23 ready board showing Working, On Break, and Overbreak states with real-time policy thresholds and immutable exception logs.",
+        "Monitor floor status in real time with zero PII exposed. One-tap break controls enforce Labor Code Art. 85/86 rules and log non-deductible overbreak alerts.",
+      outcomes: [
+        "Displays live Working, On Break, and Overbreak status with clear icons.",
+        "Enforces 15m paid rest breaks and 60m duty-free meal windows automatically.",
+        "Flags overbreaks for coaching without illegal wage deductions.",
+      ],
       announcementText:
         "Stage 4 of 4: Shift and Live Break Presence. Inspect Working, On Break, and Overbreak floor telemetry.",
-      auditEvent: "evt.presence.overbreak_logged · Supervisor notified (+4m 45s)",
+      auditEvent: "presence.overbreak_logged · Supervisor alerted (+4m 45s)",
     },
   ],
   preboardDocuments: [
@@ -177,7 +198,7 @@ export const WORKFLOW_WALKTHROUGH: WorkflowWalkthroughFixture = {
       category: "identity",
       maskedRef: "ID-MASK-0148",
       statusLabel: "Format Validated",
-      policyNote: "5-Year 201 retention · Masked preview in standard views",
+      policyNote: "3Y DOLE baseline · Masked preview in standard views",
     },
     {
       id: "doc-statutory",
@@ -185,24 +206,24 @@ export const WORKFLOW_WALKTHROUGH: WorkflowWalkthroughFixture = {
       category: "statutory",
       maskedRef: "STAT-MASK-2026-14",
       statusLabel: "Ready for HR Audit",
-      policyNote: "4-Year BIR & statutory remittance verification",
+      policyNote: "5Y BIR tax & 20Y SSS remittance verification",
     },
     {
       id: "doc-nbi",
       label: "NBI Clearance Certificate",
       category: "clearance",
-      maskedRef: "NBI-MOCK-8821",
+      maskedRef: "NBI-REF-8821",
       statusLabel: "Valid thru Oct 2026",
-      policyNote: "5-Year pre-employment dossier record",
+      policyNote: "3Y DOLE pre-employment screening record",
     },
     {
       id: "doc-peme",
       label: "Pre-Employment Medical Exam (PEME)",
       category: "medical_isolated",
       maskedRef: "MED-VAULT-0412",
-      statusLabel: "Cleared by Clinic (Raw Files Sealed)",
+      statusLabel: "Clinic Cleared · Raw Files Sealed",
       policyNote:
-        "RA 10173 sensitive health isolation · HR sees Fit-to-Work attestation only; clinical scans restricted to Medical Officer role",
+        "RA 10173 health isolation · Fit-to-Work attestation only; clinical scans restricted by AAL2 MFA",
       isolatedVault: true,
     },
     {
@@ -211,7 +232,7 @@ export const WORKFLOW_WALKTHROUGH: WorkflowWalkthroughFixture = {
       category: "esign",
       maskedRef: "ESIGN-SHA256-9F2A",
       statusLabel: "Signed via RA 8792",
-      policyNote: "Tamper-evident electronic execution timestamp & IP/hash log",
+      policyNote: "4Y Civil retention · Tamper-evident SHA-256 execution log",
     },
   ],
   hrVerifier: {
@@ -225,25 +246,16 @@ export const WORKFLOW_WALKTHROUGH: WorkflowWalkthroughFixture = {
       id: "chk-timekeeping",
       label: "Shift Schedule & Rest-Day Consent",
       retentionTier: "3y",
-      retentionSummary: "3-Year Payroll & Timekeeping",
+      retentionSummary: "3Y DOLE · Labor & Timekeeping",
       executionTrack: "ra_8792_esign",
       executionBadge: "RA 8792 E-Sign",
       statusLabel: "Verified",
     },
     {
-      id: "chk-tax",
-      label: "BIR Form 2316 / Statutory Enrollment",
-      retentionTier: "4y",
-      retentionSummary: "4-Year Tax & Remittance",
-      executionTrack: "statutory_record",
-      executionBadge: "Statutory Ledger",
-      statusLabel: "Verified",
-    },
-    {
       id: "chk-contract",
       label: "Probationary Employment Contract & NDA",
-      retentionTier: "5y",
-      retentionSummary: "5-Year Contract & 201",
+      retentionTier: "4y",
+      retentionSummary: "4Y Civil · Employment Contract",
       executionTrack: "ra_8792_esign",
       executionBadge: "RA 8792 E-Sign",
       statusLabel: "Verified",
@@ -251,20 +263,29 @@ export const WORKFLOW_WALKTHROUGH: WorkflowWalkthroughFixture = {
     {
       id: "chk-enf",
       label: "Notarized Equipment Bond / Special Undertaking",
-      retentionTier: "5y",
-      retentionSummary: "5-Year Contract & 201",
+      retentionTier: "4y",
+      retentionSummary: "4Y Civil · Notarized Instrument",
       executionTrack: "sc_enf_handoff",
-      executionBadge: "SC A.M. No. 24-10-14-SC ENF Handoff",
-      statusLabel: "Routed to ENF Packet",
+      executionBadge: "SC ENF Handoff",
+      statusLabel: "Routed to ENF",
     },
     {
-      id: "chk-osh",
-      label: "PEME Fit-to-Work Certificate & OSH Health Index",
+      id: "chk-tax",
+      label: "BIR Form 2316 & Statutory TIN Certificate",
+      retentionTier: "5y",
+      retentionSummary: "5Y BIR · Tax & Remittance",
+      executionTrack: "statutory_record",
+      executionBadge: "Statutory Ledger",
+      statusLabel: "Verified",
+    },
+    {
+      id: "chk-sss",
+      label: "SSS / PhilHealth / Pag-IBIG Contribution Ledger",
       retentionTier: "20y",
-      retentionSummary: "20-Year OSH & Medical",
-      executionTrack: "peme_isolated",
-      executionBadge: "RA 10173 Sealed Vault",
-      statusLabel: "Clinic Attested · HR Masked",
+      retentionSummary: "20Y SSS · Contribution Ledger",
+      executionTrack: "statutory_record",
+      executionBadge: "20Y Prescription",
+      statusLabel: "Verified",
     },
   ],
   itTicket: {
@@ -411,8 +432,8 @@ export const ENTITLEMENT_CATALOG: Record<EntitlementKey, EntitlementDefinition> 
   },
   retention_4tier_legal_hold: {
     key: "retention_4tier_legal_hold",
-    label: "4-Tier Retention (3y/4y/5y/20y) + Legal Hold",
-    detail: "Automated statutory clocks with instant immutable hold overrides.",
+    label: "4-Tier Retention (3Y / 4Y / 5Y / 20Y) + Legal Hold",
+    detail: "Automated DOLE, Civil, BIR, and SSS clocks with instant disposal freezes.",
   },
   esign_ra8792_enf_handoff: {
     key: "esign_ra8792_enf_handoff",
@@ -535,15 +556,15 @@ export const PRICING_CATALOG: PricingCatalogFixture = {
   doors: [
     {
       id: "door-sandbox",
-      badgeLabel: "Door 1 · Zero-Friction Eval",
-      title: "Live Interactive Sandbox",
-      tagline: "Inspect realistic PH SME & BPO workflows before creating an account.",
+      badgeLabel: "1-Click Sandbox",
+      title: "Interactive Live Demo",
+      tagline: "Test realistic PH SME and BPO workflows in memory before creating an account.",
       pricingModel: "zero_cost_sandbox",
       emphasized: false,
       trialWindowLabel: "Instant access · Synthetic dataset only",
       ctaLabel: "Try Live Demo",
       ctaHref: "/sandbox",
-      limitsSummary: "Pre-loaded Wave 14 cohort · Zero real PII · Reset anytime",
+      limitsSummary: "Pre-loaded cohort · Zero real PII · Reset anytime",
       includedEntitlements: [
         "preboard_201_vault",
         "peme_health_isolation",
@@ -553,16 +574,16 @@ export const PRICING_CATALOG: PricingCatalogFixture = {
     },
     {
       id: "door-trial",
-      badgeLabel: "Door 2 · Most Teams Start Here",
-      title: "Start 7+7 Free Trial",
+      badgeLabel: "Most Popular",
+      title: "7+7 Free Trial",
       tagline:
-        "7 days instant workspace access, plus 7 bonus days once your 201 checklist and first shift template are live.",
+        "7 days instant workspace access, plus 7 bonus days once your first 201 checklist and shift template are live.",
       pricingModel: "regional_per_seat",
       emphasized: true,
-      trialWindowLabel: "14 total trial days · No credit card required to start",
+      trialWindowLabel: "14 total trial days · No credit card required",
       ctaLabel: "Start 7+7 Free Trial",
       ctaHref: "/sandbox#trial",
-      limitsSummary: "10-employee minimum · All core compliance capabilities included per seat",
+      limitsSummary: "10-employee minimum · Every compliance control included per seat",
       includedEntitlements: [
         "preboard_201_vault",
         "peme_health_isolation",
@@ -576,16 +597,16 @@ export const PRICING_CATALOG: PricingCatalogFixture = {
     },
     {
       id: "door-assisted",
-      badgeLabel: "Door 3 · Multi-Site & DPO Review",
-      title: "Guided Rollout & Audit Prep",
+      badgeLabel: "30-Day Guided Pilot",
+      title: "Guided Rollout & DPO Review",
       tagline:
-        "Hands-on onboarding for 100+ seat BPO operations, legacy spreadsheet cleanup, and Data Privacy Officer review.",
+        "Hands-on onboarding for 100+ seat operations, legacy spreadsheet cleanup, and Data Privacy Officer review.",
       pricingModel: "assisted_rollout",
       emphasized: false,
       trialWindowLabel: "Includes DPO security packet & retention blueprint",
       ctaLabel: "Open Rollout Checklist",
       ctaHref: "/sandbox#guided",
-      limitsSummary: "Same transparent per-seat pricing · Guided cut-over schedule",
+      limitsSummary: "Same transparent per-seat rate · Guided cut-over schedule",
       includedEntitlements: [
         "retention_4tier_legal_hold",
         "esign_ra8792_enf_handoff",
@@ -622,90 +643,100 @@ export const COMPLIANCE_PILLARS: readonly CompliancePillar[] = [
   {
     id: "dole-do-238",
     code: "DOLE DO 238-23",
-    title: "Labor Inspection & Timekeeping Readiness",
+    title: "Labor Inspection Readiness",
     summary:
-      "Structured shift schedules, paid/unpaid break telemetry, rest-day logs, and employee 201 dossiers formatted for clean inspection export.",
-    operationalProof: "One-click structured audit bundle · Immutable timestamped break ledger",
+      "Export structured 201 dossiers, shift rosters, and timestamped break registers ready for labor inspections.",
+    operationalProof: "One-click structured audit bundle",
     icon: "clipboard_check",
   },
   {
     id: "retention-4tier",
-    code: "3y / 4y / 5y / 20y + Legal Hold",
-    title: "4-Tier Statutory Record Retention",
+    code: "Labor Code · Civil Code · BIR · RA 11199",
+    title: "4-Tier Retention & Legal Hold",
     summary:
-      "Automated retention clocks enforce 3-year payroll/timekeeping, 4-year BIR tax, 5-year contract/201, and 20-year OSH/medical schedules.",
-    operationalProof: "Instant Legal Hold lock pauses purge timers during NLRC or DOLE proceedings",
+      "Automate 3Y DOLE, 4Y Civil, 5Y BIR, and 20Y SSS retention clocks, with instant Legal Hold freezes for disputes.",
+    operationalProof: "Instant purge freeze across any tier",
     icon: "archive_lock",
   },
   {
     id: "esign-vs-enf",
-    code: "RA 8792 vs. SC A.M. No. 24-10-14-SC",
-    title: "Honest E-Sign vs. ENF Notarization Boundary",
+    code: "RA 8792 & SC A.M. No. 24-10-14-SC",
+    title: "Honest E-Sign vs. Notarization",
     summary:
-      "Routine offers, policies, and acknowledgments execute with tamper-evident RA 8792 audit trails. Instruments requiring notarization route cleanly to SC Electronic Notarization Facility (ENF) handoff packets.",
-    operationalProof: "Explicit document-class routing · Never conflates e-sign with notarization",
+      "Execute routine offers via RA 8792 with SHA-256 hashes, and route notarized bonds strictly to SC-accredited ENF handoffs.",
+    operationalProof: "Hard-blocks native e-sign on notarized deeds",
     icon: "file_signature",
   },
   {
     id: "ra-10173-peme",
-    code: "RA 10173 · PEME & DBNMS/ASIR",
-    title: "Sensitive Health Isolation & NPC Readiness",
+    code: "RA 10173 Sec. 26(b) · NPC DBNMS/ASIR",
+    title: "Sealed PEME Health Isolation",
     summary:
-      "Pre-Employment Medical Exam (PEME) files sit in an isolated medical vault inaccessible to standard HR views, paired with NPC 72-hour DBNMS and annual ASIR incident tracking workflows.",
-    operationalProof: "HR sees Fit-to-Work status only · Clinical scans scoped to Medical Officer capability",
+      "Keep medical records hidden from managers (403 Forbidden) and gated by AAL2 MFA, backed by NPC breach-log readiness.",
+    operationalProof: "Zero clinical payload exposure to managers",
     icon: "heart_shield",
   },
   {
     id: "owasp-asvs",
     code: "OWASP ASVS 5.0 Level 2",
-    title: "Decoupled Authorization & Multi-Tenant Defense",
+    title: "Decoupled Capability Security",
     summary:
-      "Fine-grained capability checks decoupled from identity, strict XSS/CSP/header discipline, and defense-in-depth multi-tenant isolation designed for PostgreSQL RLS enforcement.",
-    operationalProof: "Capability-scoped policy layer · Append-only security & mutation audit logs",
+      "Evaluate fine-grained capabilities and OU paths independently from job titles, with append-only audit logs and RLS readiness.",
+    operationalProof: "Anti-self-approval & strict OU boundaries",
     icon: "shield_check",
   },
   {
     id: "wcag-22-aa",
     code: "WCAG 2.2 Level AA",
-    title: "Keyboard-First Accessible Workforce UI",
+    title: "Keyboard-First Accessible UI",
     summary:
-      "Zero drag-and-drop bottlenecks (2.5.7), >=44×44px primary controls (2.5.8), Focus Not Obscured sticky offsets (2.4.11), Consistent Help (3.2.6), and verified >=4.5:1 text contrast.",
-    operationalProof: "Full keyboard operability · Screen-reader status announcements · 320px reflow",
+      "Full keyboard operability with zero drag-and-drop bottlenecks, >=44px touch targets, consistent help, and verified contrast.",
+    operationalProof: "Tested for screen readers and 320px reflow",
     icon: "accessibility",
   },
 ];
 
 export interface RetentionTierSpec {
   readonly code: RetentionTierCode;
+  readonly shortBadge: string;
   readonly durationLabel: string;
   readonly scopeTitle: string;
+  readonly statutoryBasis: string;
   readonly examples: string;
 }
 
 export const RETENTION_TIERS: readonly RetentionTierSpec[] = [
   {
     code: "3y",
+    shortBadge: "3Y DOLE",
     durationLabel: "3 Years",
-    scopeTitle: "Payroll & Timekeeping",
-    examples: "Shift logs, break/overbreak events, attendance registers, overtime approvals",
+    scopeTitle: "Labor & Timekeeping",
+    statutoryBasis: "Labor Code Art. 306 · DOLE DO 238-23",
+    examples: "Shift schedules, break/overbreak logs, attendance registers, pre-employment clearances",
   },
   {
     code: "4y",
+    shortBadge: "4Y Civil",
     durationLabel: "4 Years",
-    scopeTitle: "Tax & Statutory Filings",
-    examples: "BIR 2316 packets, SSS/PhilHealth/Pag-IBIG remittance references",
+    scopeTitle: "Contracts & Deeds",
+    statutoryBasis: "Civil Code Art. 1146",
+    examples: "Employment contracts, RA 8792 offers, confidentiality addenda, ENF notarized bonds",
   },
   {
     code: "5y",
+    shortBadge: "5Y BIR",
     durationLabel: "5 Years",
-    scopeTitle: "Employment & 201 Dossiers",
-    examples: "Contracts, RA 8792 offers, ENF handoff packets, NBI clearances, notices",
+    scopeTitle: "BIR Tax Records",
+    statutoryBasis: "BIR RR 5-2014 · NIRC Sec. 235",
+    examples: "BIR Form 2316, TIN certificates, withholding & cross-border tax declarations",
   },
   {
     code: "20y",
+    shortBadge: "20Y SSS",
     durationLabel: "20 Years",
-    scopeTitle: "OSH & Sealed Medical",
-    examples: "Isolated PEME Fit-to-Work certificates, occupational health & incident logs",
+    scopeTitle: "SSS Contribution Ledger",
+    statutoryBasis: "RA 11199 Social Security Act",
+    examples: "SSS, PhilHealth, and Pag-IBIG statutory remittance & contribution records",
   },
 ];
 

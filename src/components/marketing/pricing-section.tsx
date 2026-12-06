@@ -10,19 +10,8 @@ import {
   Minus,
   Plus,
   Receipt,
-  Sparkles,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
 import {
   ENTITLEMENT_CATALOG,
   PRICING_CATALOG,
@@ -101,21 +90,21 @@ export function PricingSection() {
 
   return (
     <div className="space-y-8">
-      {/* Control Bar: Region + Billing Cadence + Team Size Estimator */}
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6">
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-end">
+      {/* Clean Calculator Bar */}
+      <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs">
+        <div className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-12 lg:items-end">
           {/* Region Selector */}
           <div className="space-y-2 lg:col-span-4">
             <span
               id="pricing-region-label"
-              className="block text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+              className="block text-xs font-semibold text-muted-foreground"
             >
-              Billing Region &amp; Processor
+              Billing region
             </span>
             <div
               role="group"
               aria-labelledby="pricing-region-label"
-              className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+              className="grid grid-cols-2 gap-2"
             >
               {(["ph", "global"] as const).map((regionId) => {
                 const cfg = PRICING_CATALOG.regions[regionId];
@@ -128,8 +117,9 @@ export function PricingSection() {
                     aria-pressed={isSelected}
                     onClick={() => setRegion(regionId)}
                     className={cn(
-                      "min-h-11 min-w-11 justify-center gap-2 px-3.5 text-sm font-semibold",
-                      !isSelected && "border-border-strong text-foreground"
+                      "min-h-11 min-w-11 justify-center gap-2 rounded-lg px-3 text-sm font-semibold",
+                      !isSelected &&
+                        "border-border-strong bg-card text-foreground"
                     )}
                   >
                     {regionId === "ph" ? (
@@ -148,14 +138,14 @@ export function PricingSection() {
           <div className="space-y-2 lg:col-span-4">
             <span
               id="pricing-cadence-label"
-              className="block text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+              className="block text-xs font-semibold text-muted-foreground"
             >
-              Billing Cadence
+              Billing cadence
             </span>
             <div
               role="group"
               aria-labelledby="pricing-cadence-label"
-              className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+              className="grid grid-cols-2 gap-2"
             >
               <Button
                 type="button"
@@ -163,8 +153,9 @@ export function PricingSection() {
                 aria-pressed={cadence === "monthly"}
                 onClick={() => setCadence("monthly")}
                 className={cn(
-                  "min-h-11 min-w-11 justify-center px-3.5 text-sm font-semibold",
-                  cadence !== "monthly" && "border-border-strong text-foreground"
+                  "min-h-11 min-w-11 justify-center rounded-lg px-3 text-sm font-semibold",
+                  cadence !== "monthly" &&
+                    "border-border-strong bg-card text-foreground"
                 )}
               >
                 Monthly
@@ -175,8 +166,9 @@ export function PricingSection() {
                 aria-pressed={cadence === "annual"}
                 onClick={() => setCadence("annual")}
                 className={cn(
-                  "min-h-11 min-w-11 justify-center gap-1.5 px-3.5 text-sm font-semibold",
-                  cadence !== "annual" && "border-border-strong text-foreground"
+                  "min-h-11 min-w-11 justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold",
+                  cadence !== "annual" &&
+                    "border-border-strong bg-card text-foreground"
                 )}
               >
                 <span>Annual</span>
@@ -198,9 +190,9 @@ export function PricingSection() {
           <div className="space-y-2 lg:col-span-4">
             <span
               id="pricing-seats-label"
-              className="block text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+              className="block text-xs font-semibold text-muted-foreground"
             >
-              Team Size Estimate ({minSeats}-emp minimum)
+              Team size ({minSeats}-seat minimum)
             </span>
             <div
               role="group"
@@ -214,11 +206,11 @@ export function PricingSection() {
                 disabled={effectiveSeats <= minSeats}
                 onClick={() => handleAdjustSeats(-5)}
                 aria-label="Decrease employee seat estimate by 5"
-                className="min-h-11 min-w-11 border-border-strong"
+                className="min-h-11 min-w-11 rounded-lg border-border-strong bg-card"
               >
                 <Minus className="size-4" aria-hidden="true" />
               </Button>
-              <span className="inline-flex min-h-11 min-w-28 items-center justify-center rounded-lg border border-border bg-surface-subtle px-3 font-mono text-sm font-semibold text-foreground">
+              <span className="inline-flex min-h-11 min-w-24 items-center justify-center rounded-lg bg-muted/60 px-3 font-mono text-sm font-semibold text-foreground tabular-nums">
                 {effectiveSeats} seats
               </span>
               <Button
@@ -228,11 +220,11 @@ export function PricingSection() {
                 disabled={effectiveSeats >= PRICING_CATALOG.maxEstimatorSeats}
                 onClick={() => handleAdjustSeats(5)}
                 aria-label="Increase employee seat estimate by 5"
-                className="min-h-11 min-w-11 border-border-strong"
+                className="min-h-11 min-w-11 rounded-lg border-border-strong bg-card"
               >
                 <Plus className="size-4" aria-hidden="true" />
               </Button>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1">
                 {PRICING_CATALOG.seatPresets.map((preset) => (
                   <Button
                     key={preset}
@@ -240,7 +232,7 @@ export function PricingSection() {
                     variant={effectiveSeats === preset ? "secondary" : "ghost"}
                     aria-pressed={effectiveSeats === preset}
                     onClick={() => setSeatCount(preset)}
-                    className="min-h-11 min-w-11 px-2.5 font-mono text-xs font-semibold"
+                    className="min-h-11 min-w-11 rounded-lg px-2.5 font-mono text-xs font-semibold"
                   >
                     {preset}
                   </Button>
@@ -250,252 +242,226 @@ export function PricingSection() {
           </div>
         </div>
 
-        <Separator className="my-5" />
-
-        {/* Processor & Transparent Fee Strip + Live Announcement */}
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-start gap-2.5">
+        {/* Processor Note + Live Calculated Estimate */}
+        <div className="flex flex-col gap-3 border-t border-border/60 bg-muted/30 px-6 py-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
             <Receipt
-              className="mt-0.5 size-4 shrink-0 text-brand-teal"
+              className="size-4 shrink-0 text-brand-teal"
               aria-hidden="true"
             />
-            <div className="space-y-0.5 text-xs">
-              <p className="font-semibold text-foreground">
-                {activeRegion.setupFeeSummary} · {activeRegion.processorSummary}
-              </p>
-              <p className="text-muted-foreground">{activeRegion.taxHandlingNote}</p>
-            </div>
+            <span>
+              <strong className="font-semibold text-foreground">
+                {activeRegion.setupFeeSummary}
+              </strong>{" "}
+              · {activeRegion.taxHandlingNote}
+            </span>
           </div>
 
           <div
             role="status"
             aria-live="polite"
             aria-atomic="true"
-            className="rounded-lg border border-border bg-surface-subtle px-3.5 py-2 text-xs font-medium text-foreground"
+            className="shrink-0 text-sm text-foreground tabular-nums"
           >
             <span className="sr-only">{liveSummary}</span>
-            <span aria-hidden="true" className="font-mono">
-              Est. {effectiveSeats} emp:{" "}
-              <strong>
-                {formatMoney(monthlyEquivalentTotal, activeRegion.currencySymbol)}/mo
+            <span aria-hidden="true">
+              <span className="text-xs text-muted-foreground">
+                Est. {effectiveSeats} seats:{" "}
+              </span>
+              <strong className="font-semibold">
+                {formatMoney(monthlyEquivalentTotal, activeRegion.currencySymbol)}
+                /mo
               </strong>
-              {cadence === "annual"
-                ? ` (${formatMoney(annualBilledTotal, activeRegion.currencySymbol)}/yr)`
-                : " billed monthly"}
+              <span className="text-xs text-muted-foreground">
+                {cadence === "annual"
+                  ? ` (${formatMoney(annualBilledTotal, activeRegion.currencySymbol)}/yr)`
+                  : " billed monthly"}
+              </span>
             </span>
           </div>
         </div>
       </div>
 
-      {/* 3-Door Evaluation Cards (Purely data-driven via EntitlementKey[]) */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      {/* Crisp 3-Door Evaluation Strip (Driven strictly by EntitlementKey[]) */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:gap-8">
         {PRICING_CATALOG.doors.map((door) => {
           const isPerSeat = door.pricingModel === "regional_per_seat";
           const isZeroCost = door.pricingModel === "zero_cost_sandbox";
 
           return (
-            <Card
+            <article
               key={door.id}
               className={cn(
-                "flex flex-col justify-between border bg-card shadow-xs ring-0",
+                "flex flex-col justify-between overflow-hidden rounded-xl border bg-card",
                 door.emphasized
-                  ? "border-2 border-brand-indigo shadow-md"
-                  : "border-border"
+                  ? "border-brand-indigo shadow-sm ring-1 ring-brand-indigo/15"
+                  : "border-border/70"
               )}
             >
-              <div>
-                <CardHeader className="space-y-3 p-6 pb-4">
+              <div className="space-y-6 p-6">
+                <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Badge
-                      variant={door.emphasized ? "default" : "outline"}
+                    <span
                       className={cn(
-                        "px-2.5 py-0.5 text-xs font-semibold",
+                        "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold",
                         door.emphasized
                           ? "bg-primary text-primary-foreground"
-                          : "border-border bg-surface-subtle text-foreground"
+                          : "bg-muted text-foreground"
                       )}
                     >
                       {door.badgeLabel}
-                    </Badge>
+                    </span>
                     {isPerSeat && activeRegion.introductoryRate && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-brand-teal/40 bg-brand-teal-subtle px-2.5 py-0.5 text-[11px] font-semibold text-accent-foreground">
-                        <Sparkles className="size-3" aria-hidden="true" />
-                        <span>Founding Partner</span>
+                      <span className="text-xs font-semibold text-brand-teal">
+                        Founding Partner Rate
                       </span>
                     )}
                   </div>
 
                   <div className="space-y-1.5">
-                    <CardTitle className="text-xl font-semibold text-foreground">
+                    <h3 className="font-heading text-xl font-semibold text-foreground">
                       {door.title}
-                    </CardTitle>
-                    <CardDescription className="text-sm leading-relaxed text-muted-foreground">
+                    </h3>
+                    <p className="text-sm leading-relaxed text-muted-foreground">
                       {door.tagline}
-                    </CardDescription>
+                    </p>
                   </div>
+                </div>
 
-                  {/* Dynamic Price Block driven by pricingModel & activeRegion */}
-                  <div className="rounded-xl border border-border bg-background p-4">
-                    {isZeroCost && (
-                      <div className="space-y-1">
-                        <div className="flex items-baseline gap-1.5">
-                          <span className="font-mono text-3xl font-bold tracking-tight text-foreground">
-                            {formatMoney(0, activeRegion.currencySymbol)}
-                          </span>
-                          <span className="text-xs font-medium text-muted-foreground">
-                            / forever · zero signup
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          {door.trialWindowLabel}
-                        </p>
+                {/* Clean Price Display (Zero nested box) */}
+                <div className="space-y-1.5 border-y border-border/60 py-5">
+                  {isZeroCost && (
+                    <>
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
+                          {formatMoney(0, activeRegion.currencySymbol)}
+                        </span>
+                        <span className="text-xs font-medium text-muted-foreground">
+                          forever · no signup
+                        </span>
                       </div>
-                    )}
+                      <p className="text-xs text-muted-foreground">
+                        {door.trialWindowLabel}
+                      </p>
+                    </>
+                  )}
 
-                    {isPerSeat && (
-                      <div className="space-y-2">
-                        {activeRegion.introductoryRate && introEffectivePerSeat !== null ? (
-                          <>
-                            <p className="text-xs font-semibold text-brand-teal">
-                              {activeRegion.introductoryRate.label} ·{" "}
-                              {activeRegion.introductoryRate.durationLabel}
-                            </p>
-                            <div className="flex flex-wrap items-baseline gap-2">
-                              <span className="font-mono text-3xl font-bold tracking-tight text-foreground">
-                                {formatMoney(
-                                  introEffectivePerSeat,
-                                  activeRegion.currencySymbol
-                                )}
-                              </span>
-                              <span className="text-xs font-medium text-muted-foreground">
-                                / emp / mo
-                              </span>
-                              <span className="font-mono text-xs text-muted-foreground line-through">
-                                {formatMoney(
-                                  standardEffectivePerSeat,
-                                  activeRegion.currencySymbol
-                                )}{" "}
-                                std
-                              </span>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              Standard rate{" "}
-                              <span className="font-mono font-semibold text-foreground">
-                                {formatMoney(
-                                  standardEffectivePerSeat,
-                                  activeRegion.currencySymbol
-                                )}
-                                /emp/mo
-                              </span>{" "}
-                              ({cadence === "annual" ? "20% off annual" : "monthly"}) ·{" "}
-                              {minSeats}-emp min (
-                              <span className="font-mono font-semibold text-foreground">
-                                {formatMoney(
-                                  monthlyEquivalentTotal,
-                                  activeRegion.currencySymbol
-                                )}
-                                /mo
-                              </span>{" "}
-                              for {effectiveSeats} seats)
-                            </p>
-                          </>
-                        ) : (
-                          <>
-                            <p className="text-xs font-semibold text-brand-teal">
-                              All-in Global Rate · {activeRegion.processorName}
-                            </p>
-                            <div className="flex flex-wrap items-baseline gap-2">
-                              <span className="font-mono text-3xl font-bold tracking-tight text-foreground">
-                                {formatMoney(
-                                  standardEffectivePerSeat,
-                                  activeRegion.currencySymbol
-                                )}
-                              </span>
-                              <span className="text-xs font-medium text-muted-foreground">
-                                / emp / mo ({activeRegion.currencyCode})
-                              </span>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              {minSeats}-emp min (
-                              <span className="font-mono font-semibold text-foreground">
-                                {formatMoney(
-                                  monthlyEquivalentTotal,
-                                  activeRegion.currencySymbol
-                                )}
-                                /mo
-                              </span>{" "}
-                              for {effectiveSeats} seats ·{" "}
-                              {cadence === "annual"
-                                ? `${activeRegion.annualDiscountPercent}% off annual`
-                                : "billed monthly"}
-                              )
-                            </p>
-                          </>
-                        )}
-                        <p className="pt-0.5 text-xs font-medium text-foreground">
-                          {door.trialWindowLabel}
-                        </p>
-                      </div>
-                    )}
-
-                    {door.pricingModel === "assisted_rollout" && (
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-baseline gap-1.5">
-                          <span className="font-mono text-2xl font-bold tracking-tight text-foreground">
-                            {formatMoney(primaryPerSeat, activeRegion.currencySymbol)}
-                          </span>
-                          <span className="text-xs font-medium text-muted-foreground">
-                            / emp / mo + guided migration
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          {door.trialWindowLabel}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </CardHeader>
-
-                <CardContent className="space-y-3 px-6 pb-6">
-                  <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                    Included Capabilities
-                  </p>
-                  <ul className="space-y-2.5">
-                    {door.includedEntitlements.map((entitlementKey) => {
-                      const entitlement = ENTITLEMENT_CATALOG[entitlementKey];
-                      return (
-                        <li
-                          key={entitlement.key}
-                          className="flex items-start gap-2.5 text-sm"
-                        >
-                          <Check
-                            className="mt-0.5 size-4 shrink-0 text-brand-teal"
-                            aria-hidden="true"
-                          />
-                          <div className="space-y-0.5">
-                            <span className="block font-medium text-foreground">
-                              {entitlement.label}
+                  {isPerSeat && (
+                    <>
+                      {activeRegion.introductoryRate &&
+                      introEffectivePerSeat !== null ? (
+                        <>
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
+                              {formatMoney(
+                                introEffectivePerSeat,
+                                activeRegion.currencySymbol
+                              )}
                             </span>
-                            <span className="block text-xs leading-relaxed text-muted-foreground">
-                              {entitlement.detail}
+                            <span className="text-xs font-medium text-muted-foreground">
+                              / emp / mo
+                            </span>
+                            <span className="text-xs text-muted-foreground line-through tabular-nums">
+                              {formatMoney(
+                                standardEffectivePerSeat,
+                                activeRegion.currencySymbol
+                              )}
                             </span>
                           </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </CardContent>
+                          <p className="text-xs text-muted-foreground">
+                            12-month Founding Partner lock ·{" "}
+                            <strong className="font-semibold text-foreground tabular-nums">
+                              {formatMoney(
+                                monthlyEquivalentTotal,
+                                activeRegion.currencySymbol
+                              )}
+                              /mo
+                            </strong>{" "}
+                            for {effectiveSeats} seats
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
+                              {formatMoney(
+                                standardEffectivePerSeat,
+                                activeRegion.currencySymbol
+                              )}
+                            </span>
+                            <span className="text-xs font-medium text-muted-foreground">
+                              / emp / mo ({activeRegion.currencyCode})
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {minSeats}-seat min ·{" "}
+                            <strong className="font-semibold text-foreground tabular-nums">
+                              {formatMoney(
+                                monthlyEquivalentTotal,
+                                activeRegion.currencySymbol
+                              )}
+                              /mo
+                            </strong>{" "}
+                            for {effectiveSeats} seats
+                          </p>
+                        </>
+                      )}
+                      <p className="text-xs font-medium text-brand-teal">
+                        {door.trialWindowLabel}
+                      </p>
+                    </>
+                  )}
+
+                  {door.pricingModel === "assisted_rollout" && (
+                    <>
+                      <div className="flex flex-wrap items-baseline gap-1.5">
+                        <span className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
+                          {formatMoney(
+                            primaryPerSeat,
+                            activeRegion.currencySymbol
+                          )}
+                        </span>
+                        <span className="text-xs font-medium text-muted-foreground">
+                          / emp / mo + guided pilot
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {door.trialWindowLabel}
+                      </p>
+                    </>
+                  )}
+                </div>
+
+                {/* Concise Entitlement List */}
+                <ul className="space-y-2.5">
+                  {door.includedEntitlements.map((entitlementKey) => {
+                    const entitlement = ENTITLEMENT_CATALOG[entitlementKey];
+                    return (
+                      <li
+                        key={entitlement.key}
+                        className="flex items-start gap-2.5 text-sm text-foreground"
+                      >
+                        <Check
+                          className="mt-0.5 size-4 shrink-0 text-brand-teal"
+                          aria-hidden="true"
+                        />
+                        <span>{entitlement.label}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
 
-              <CardFooter className="flex flex-col items-stretch gap-2.5 border-t border-border bg-surface-subtle/50 p-6">
+              <div className="flex flex-col gap-2.5 border-t border-border/60 bg-muted/30 p-6">
                 <Link
                   href={door.ctaHref}
                   className={cn(
                     buttonVariants({
                       variant: door.emphasized ? "default" : "outline",
                     }),
-                    "min-h-11 min-w-11 w-full justify-center gap-2 px-4 text-sm font-semibold",
-                    !door.emphasized && "border-border-strong text-foreground"
+                    "min-h-11 min-w-11 w-full justify-center gap-2 rounded-lg px-4 text-sm font-semibold",
+                    !door.emphasized &&
+                      "border-border-strong bg-card text-foreground"
                   )}
                 >
                   <span>{door.ctaLabel}</span>
@@ -504,8 +470,8 @@ export function PricingSection() {
                 <p className="text-center text-xs text-muted-foreground">
                   {door.limitsSummary}
                 </p>
-              </CardFooter>
-            </Card>
+              </div>
+            </article>
           );
         })}
       </div>

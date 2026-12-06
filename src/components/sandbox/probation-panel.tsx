@@ -6,29 +6,20 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   FileLock2,
   Lock,
   MessageSquare,
-  Scale,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Progress,
   ProgressLabel,
   ProgressValue,
 } from "@/components/ui/progress";
-import { Separator } from "@/components/ui/separator";
 import { canViewProbationPlan, hasCapability } from "@/lib/authz/sandbox-policy";
 import {
   SANDBOX_EMPLOYEES,
@@ -59,11 +50,42 @@ const TRACK_FILTER_OPTIONS: readonly {
   readonly key: TrackFilter;
   readonly label: string;
 }[] = [
-  { key: "ALL", label: "All Tracks" },
-  { key: "PH_1_5_6", label: "PH 1-5-6 (30 / 150 / 170)" },
-  { key: "PH_3_5", label: "PH 3-5 (90 / 150)" },
+  { key: "ALL", label: "All" },
+  { key: "PH_1_5_6", label: "PH 1-5-6" },
+  { key: "PH_3_5", label: "PH 3-5" },
   { key: "GLOBAL_30_60_90", label: "Global 30-60-90" },
 ];
+
+const TRACK_SHORT_LABELS: Record<ProbationTrackCode, string> = {
+  PH_1_5_6: "PH 1-5-6",
+  PH_3_5: "PH 3-5",
+  GLOBAL_30_60_90: "Global 30-60-90",
+};
+
+const MILESTONE_STATUS_META: Record<
+  "COMPLETED" | "DUE_SOON" | "UPCOMING" | "ACTION_REQUIRED",
+  { readonly label: string; readonly className: string }
+> = {
+  COMPLETED: {
+    label: "Completed",
+    className:
+      "border-status-working-border bg-status-working-bg text-status-working-fg",
+  },
+  ACTION_REQUIRED: {
+    label: "Action Required",
+    className:
+      "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg",
+  },
+  DUE_SOON: {
+    label: "Due Soon",
+    className:
+      "border-status-break-border bg-status-break-bg text-status-break-fg",
+  },
+  UPCOMING: {
+    label: "Upcoming",
+    className: "border-border bg-surface-subtle text-muted-foreground",
+  },
+};
 
 export function ProbationPanel({
   viewerScope,
@@ -126,7 +148,7 @@ export function ProbationPanel({
     setBilateralConsentChecked(false);
     const emp = employeeMap.get(plan.ppl_emp_id);
     onAnnounce(
-      `Inspecting locked Day-1 probation rubric for ${emp?.emp_full_name ?? plan.ppl_emp_id} (${plan.ppl_track_code}, Day ${plan.ppl_current_day}).`
+      `Selected probation plan for ${emp?.emp_full_name ?? plan.ppl_emp_id} (${TRACK_SHORT_LABELS[plan.ppl_track_code]}, Day ${plan.ppl_current_day}).`
     );
   };
 
@@ -145,47 +167,39 @@ export function ProbationPanel({
     );
   };
 
+  const activeIsDay150Alert =
+    activePlan !== null &&
+    activePlan.ppl_statutory_ceiling_days === 180 &&
+    activePlan.ppl_current_day >= 150;
+  const activeDaysRemaining = activePlan
+    ? Math.max(0, activePlan.ppl_statutory_ceiling_days - activePlan.ppl_current_day)
+    : 0;
+
   return (
     <section
       id="probation-panel"
       aria-labelledby="probation-heading"
       className="scroll-mt-24 space-y-6"
     >
-      {/* Header */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6 lg:flex-row lg:items-center lg:justify-between">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge
-              variant="outline"
-              className="border-brand-indigo/30 bg-primary-subtle px-2.5 py-0.5 text-xs font-semibold text-brand-indigo"
-            >
-              Labor Code Art. 296 · Day-180 Ceiling Guard
-            </Badge>
-            <span className="font-mono text-xs text-muted-foreground">
-              Scope: {viewerScope.mgs_ou_materialized_path}
-            </span>
-          </div>
+      {/* Clean Header + Compact Cadence Filter */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="space-y-1">
           <h1
             id="probation-heading"
             className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
           >
-            Unified Probation Tracker &amp; Locked Day-1 Standards
+            Probation Tracker
           </h1>
-          <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-            Tracks PH 1-5-6, PH 3-5, and Global 30-60-90 cadences anchored to{" "}
-            <code className="font-mono text-foreground">
-              emp_actual_start_date
-            </code>
-            , freezes Day-1 regularization criteria with SHA-256 tamper guards,
-            and flags Day-150 anti-inaction alerts ahead of automatic
-            regularization.
+          <p className="text-sm text-muted-foreground">
+            Track statutory cadences, immutable Day-1 standards, and Day-150
+            anti-inaction alerts before auto-regularization.
           </p>
         </div>
 
         <div
           role="group"
           aria-label="Filter probation plans by cadence track"
-          className="flex flex-wrap gap-2"
+          className="flex flex-wrap gap-1.5"
         >
           {TRACK_FILTER_OPTIONS.map((opt) => {
             const selected = trackFilter === opt.key;
@@ -208,11 +222,21 @@ export function ProbationPanel({
                   );
                 }}
                 className={cn(
-                  "min-h-11 min-w-11 px-3 text-xs font-semibold",
-                  !selected && "border-border-strong text-foreground"
+                  "min-h-11 rounded-lg px-3.5 text-xs font-semibold",
+                  !selected && "border-border-strong bg-card text-foreground"
                 )}
               >
-                {opt.label} ({count})
+                <span>{opt.label}</span>
+                <span
+                  className={cn(
+                    "ml-1.5 font-mono text-[11px] tabular-nums",
+                    selected
+                      ? "text-primary-foreground/85"
+                      : "text-muted-foreground"
+                  )}
+                >
+                  {count}
+                </span>
               </Button>
             );
           })}
@@ -220,405 +244,408 @@ export function ProbationPanel({
       </div>
 
       {filteredPlans.length === 0 ? (
-        <Card className="border border-border bg-card shadow-xs ring-0">
-          <CardContent className="p-8 text-center text-sm text-muted-foreground">
-            No probation plans match this track filter under your current scope.
-          </CardContent>
-        </Card>
+        <div className="rounded-xl border border-border/70 bg-card px-6 py-12 text-center text-sm text-muted-foreground">
+          No probation plans match this cadence filter under your current role
+          scope.
+        </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-          {/* Probationer List & Cadence Timelines */}
-          <div className="space-y-4 xl:col-span-7">
-            {filteredPlans.map((plan) => {
-              const emp = employeeMap.get(plan.ppl_emp_id);
-              if (!emp) return null;
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+          {/* LEFT MASTER LIST: Scannable Probationer Rows */}
+          <div className="overflow-hidden rounded-xl border border-border/70 bg-card lg:col-span-5">
+            <div className="flex items-center justify-between border-b border-border/60 bg-muted/30 px-5 py-3.5">
+              <h2 className="text-xs font-semibold text-foreground">
+                Active Probationers
+              </h2>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {filteredPlans.length} in view
+              </span>
+            </div>
 
-              const milestones = SANDBOX_PROBATION_MILESTONES.filter(
-                (evl) => evl.evl_ppl_id === plan.ppl_id
-              );
-              const isDay150Alert =
-                plan.ppl_statutory_ceiling_days === 180 &&
-                plan.ppl_current_day >= 150;
-              const daysRemaining = Math.max(
-                0,
-                plan.ppl_statutory_ceiling_days - plan.ppl_current_day
-              );
-              const progressPct = Math.min(
-                100,
-                Math.round(
-                  (plan.ppl_current_day / plan.ppl_statutory_ceiling_days) * 100
-                )
-              );
-              const isSelected = activePlan?.ppl_id === plan.ppl_id;
+            <ul
+              aria-label="Probationary employees"
+              className="divide-y divide-border/60"
+            >
+              {filteredPlans.map((plan) => {
+                const emp = employeeMap.get(plan.ppl_emp_id);
+                if (!emp) return null;
 
-              return (
-                <Card
-                  key={plan.ppl_id}
-                  className={cn(
-                    "border transition-colors shadow-xs ring-0",
-                    isSelected
-                      ? "border-2 border-brand-indigo bg-card"
-                      : isDay150Alert
-                        ? "border-status-overbreak-border bg-status-overbreak-bg/20"
-                        : "border-border bg-card"
-                  )}
-                >
-                  <CardHeader className="space-y-3 p-5 pb-3">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-base font-semibold text-foreground">
-                            {emp.emp_full_name}
-                          </span>
-                          <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">
-                            {emp.emp_code}
-                          </span>
-                          <Badge
-                            variant="outline"
-                            className="border-brand-indigo/30 bg-primary-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo"
-                          >
-                            {plan.ppl_track_code}
-                          </Badge>
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          Start Date ({" "}
-                          <code className="font-mono text-foreground">
-                            emp_actual_start_date
-                          </code>
-                          ):{" "}
-                          <strong className="font-mono text-foreground">
-                            {plan.ppl_start_date}
-                          </strong>{" "}
-                          · Ceiling:{" "}
-                          <strong className="font-mono text-foreground">
-                            {plan.ppl_statutory_ceiling_date}
-                          </strong>{" "}
-                          (Day {plan.ppl_statutory_ceiling_days})
-                        </p>
-                      </div>
+                const isDay150Alert =
+                  plan.ppl_statutory_ceiling_days === 180 &&
+                  plan.ppl_current_day >= 150;
+                const daysRemaining = Math.max(
+                  0,
+                  plan.ppl_statutory_ceiling_days - plan.ppl_current_day
+                );
+                const progressPct = Math.min(
+                  100,
+                  Math.round(
+                    (plan.ppl_current_day / plan.ppl_statutory_ceiling_days) *
+                      100
+                  )
+                );
+                const isSelected = activePlan?.ppl_id === plan.ppl_id;
 
-                      <Button
-                        type="button"
-                        variant={isSelected ? "default" : "outline"}
-                        aria-pressed={isSelected}
-                        onClick={() => handleSelectPlan(plan)}
-                        className={cn(
-                          "min-h-11 min-w-11 shrink-0 px-3.5 text-xs font-semibold",
-                          !isSelected && "border-border-strong text-foreground"
-                        )}
-                      >
-                        {isSelected ? "Inspecting Rubric" : "Inspect Day-1 Lock"}
-                      </Button>
-                    </div>
-
-                    {/* Day-150 Anti-Inaction Alert Banner */}
-                    {isDay150Alert && (
-                      <div
-                        role="alert"
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-overbreak-border bg-status-overbreak-bg px-3.5 py-2.5 text-xs font-semibold text-status-overbreak-fg"
-                      >
-                        <span className="flex items-center gap-2">
-                          <AlertTriangle
-                            className="size-4 shrink-0"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            Day-150 Anti-Inaction Alert: Day{" "}
-                            {plan.ppl_current_day} of 180 ({daysRemaining} days
-                            before statutory auto-regularization ceiling)
-                          </span>
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Progress Bar */}
-                    <Progress
-                      value={progressPct}
-                      aria-label={`Probation progress for ${emp.emp_full_name}: Day ${plan.ppl_current_day} of ${plan.ppl_statutory_ceiling_days}`}
-                      className="gap-1.5 [&_[data-slot=progress-track]]:h-2"
+                return (
+                  <li key={plan.ppl_id}>
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => handleSelectPlan(plan)}
+                      className={cn(
+                        "relative flex w-full flex-col gap-3 p-5 text-left transition-colors hover:bg-muted/30",
+                        isSelected && "bg-primary-subtle/40"
+                      )}
                     >
-                      <ProgressLabel className="text-xs text-muted-foreground">
-                        Day {plan.ppl_current_day} of{" "}
-                        {plan.ppl_statutory_ceiling_days} ({daysRemaining}d
-                        remaining)
-                      </ProgressLabel>
-                      <ProgressValue className="font-mono text-xs font-semibold text-foreground" />
-                    </Progress>
-                  </CardHeader>
+                      {isSelected && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-0 bottom-0 left-0 w-1 bg-brand-indigo"
+                        />
+                      )}
 
-                  <CardContent className="space-y-2.5 px-5 pt-1 pb-5">
-                    <p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                      Milestone Cadence (CHECK_IN vs. FORMAL_EVALUATION)
-                    </p>
-                    <ol className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      {milestones.map((evl) => {
-                        const isFormal = evl.evl_kind === "FORMAL_EVALUATION";
-                        return (
-                          <li
-                            key={evl.evl_id}
-                            className={cn(
-                              "rounded-xl border p-3 text-xs",
-                              evl.evl_status === "ACTION_REQUIRED"
-                                ? "border-status-overbreak-border bg-status-overbreak-bg/40"
-                                : evl.evl_status === "COMPLETED"
-                                  ? "border-status-working-border bg-status-working-bg/30"
-                                  : "border-border bg-background"
-                            )}
-                          >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="font-mono font-bold text-foreground">
-                                Day {evl.evl_day_offset}
-                              </span>
-                              <span
-                                className={cn(
-                                  "inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold",
-                                  isFormal
-                                    ? "bg-primary-subtle text-brand-indigo"
-                                    : "bg-brand-teal-subtle text-accent-foreground"
-                                )}
-                              >
-                                {isFormal ? (
-                                  <ClipboardCheck
-                                    className="size-3"
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <MessageSquare
-                                    className="size-3"
-                                    aria-hidden="true"
-                                  />
-                                )}
-                                <span>{evl.evl_kind}</span>
-                              </span>
-                            </div>
-                            <p className="mt-1.5 font-semibold text-foreground">
-                              {evl.evl_title}
-                            </p>
-                            <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                              Due {evl.evl_due_date} · {evl.evl_status}
-                            </p>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  </CardContent>
-                </Card>
-              );
-            })}
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {emp.emp_full_name}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {TRACK_SHORT_LABELS[plan.ppl_track_code]} ·{" "}
+                            <span className="font-mono">{emp.emp_code}</span>
+                          </p>
+                        </div>
+
+                        {isDay150Alert && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-status-overbreak-border bg-status-overbreak-bg px-2.5 py-0.5 text-xs font-semibold text-status-overbreak-fg">
+                            <AlertTriangle
+                              className="size-3"
+                              aria-hidden="true"
+                            />
+                            <span>Day-150 Alert</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <Progress
+                        value={progressPct}
+                        aria-label={`Probation progress for ${emp.emp_full_name}: Day ${plan.ppl_current_day} of ${plan.ppl_statutory_ceiling_days}`}
+                        className="gap-1.5 [&_[data-slot=progress-track]]:h-1.5"
+                      >
+                        <ProgressLabel className="text-xs text-muted-foreground">
+                          Day {plan.ppl_current_day} of{" "}
+                          {plan.ppl_statutory_ceiling_days} ({daysRemaining}d
+                          left)
+                        </ProgressLabel>
+                        <ProgressValue className="font-mono text-xs font-medium text-foreground" />
+                      </Progress>
+
+                      <p className="text-xs text-muted-foreground">
+                        Start{" "}
+                        <span className="font-mono text-foreground">
+                          {plan.ppl_start_date}
+                        </span>{" "}
+                        · Ceiling{" "}
+                        <span className="font-mono text-foreground">
+                          {plan.ppl_statutory_ceiling_date}
+                        </span>
+                      </p>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
 
-          {/* Locked Day-1 Regularization Criteria Preview + Pre-Expiry Bilateral Extension Guard */}
+          {/* RIGHT DETAIL VIEW: Timeline + Locked Day-1 Criteria + Extension Guard */}
           {activePlan && activeEmployee && (
-            <div className="space-y-5 xl:col-span-5">
-              <Card className="border-2 border-brand-indigo/40 bg-card shadow-xs ring-0">
-                <CardHeader className="space-y-2.5 border-b border-border bg-surface-subtle/60 p-5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-indigo/30 bg-primary-subtle px-2.5 py-1 text-xs font-bold text-brand-indigo">
-                      <FileLock2 className="size-3.5" aria-hidden="true" />
-                      <span>
-                        Day-1 Standards Locked — 409 Conflict on post-signing
-                        edit
-                      </span>
+            <div className="space-y-6 lg:col-span-7">
+              {/* 1. Selected Probationer Summary & Milestone Timeline */}
+              <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
+                <div className="space-y-4 border-b border-border/60 p-5 sm:p-6">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <h2 className="font-heading text-lg font-semibold text-foreground">
+                        {activeEmployee.emp_full_name}
+                      </h2>
+                      <p className="text-xs text-muted-foreground">
+                        {activePlan.ppl_track_label} · Start{" "}
+                        <span className="font-mono text-foreground">
+                          {activePlan.ppl_start_date}
+                        </span>{" "}
+                        · Ceiling{" "}
+                        <span className="font-mono text-foreground">
+                          {activePlan.ppl_statutory_ceiling_date}
+                        </span>
+                      </p>
+                    </div>
+                    <span className="rounded-md bg-muted px-2.5 py-1 font-mono text-xs font-semibold text-foreground tabular-nums">
+                      Day {activePlan.ppl_current_day} /{" "}
+                      {activePlan.ppl_statutory_ceiling_days}
                     </span>
                   </div>
-                  <CardTitle className="text-base font-semibold text-foreground">
-                    {activeEmployee.emp_full_name} — Frozen{" "}
-                    <code className="font-mono text-sm">
-                      ppl_locked_criteria_json
-                    </code>
-                  </CardTitle>
-                  <CardDescription className="text-xs leading-relaxed text-muted-foreground">
-                    {activePlan.ppl_locked_criteria_json.statutoryBasis}
-                  </CardDescription>
-                </CardHeader>
 
-                <CardContent className="space-y-4 p-5">
-                  <dl className="grid grid-cols-1 gap-2 rounded-xl border border-border bg-background p-3.5 text-xs sm:grid-cols-2">
+                  {activeIsDay150Alert && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2.5 rounded-lg border border-status-overbreak-border bg-status-overbreak-bg/60 p-3.5 text-xs text-status-overbreak-fg"
+                    >
+                      <AlertTriangle
+                        className="mt-0.5 size-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <p className="leading-relaxed">
+                        <strong>Day-150 Anti-Inaction Alert:</strong>{" "}
+                        {activeDaysRemaining} days left before the 180-day
+                        statutory auto-regularization ceiling (
+                        <span className="font-mono">
+                          {activePlan.ppl_statutory_ceiling_date}
+                        </span>
+                        ). Complete formal review and written decision notice.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Calm Milestone Timeline */}
+                <div className="p-5 sm:p-6">
+                  <h3 className="mb-3 text-xs font-semibold text-muted-foreground">
+                    Milestone Timeline
+                  </h3>
+                  <ol className="divide-y divide-border/50">
+                    {activeMilestones.map((evl) => {
+                      const isFormal = evl.evl_kind === "FORMAL_EVALUATION";
+                      const statusMeta = MILESTONE_STATUS_META[evl.evl_status];
+                      return (
+                        <li
+                          key={evl.evl_id}
+                          className="flex flex-col gap-2 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
+                        >
+                          <div className="flex items-start gap-3">
+                            <span
+                              className={cn(
+                                "mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md",
+                                isFormal
+                                  ? "bg-primary-subtle text-brand-indigo"
+                                  : "bg-brand-teal-subtle text-brand-teal"
+                              )}
+                            >
+                              {isFormal ? (
+                                <ClipboardCheck
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <MessageSquare
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </span>
+                            <div className="space-y-0.5">
+                              <p className="text-sm font-medium text-foreground">
+                                Day {evl.evl_day_offset} · {evl.evl_title}
+                              </p>
+                              <p className="text-xs leading-relaxed text-muted-foreground">
+                                {evl.evl_summary}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground">
+                                {isFormal ? "Formal Evaluation" : "Check-In"} ·
+                                Reviewer: {evl.evl_reviewer_label} · Due{" "}
+                                <span className="font-mono">
+                                  {evl.evl_due_date}
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+
+                          <span
+                            className={cn(
+                              "inline-flex w-fit shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+                              statusMeta.className
+                            )}
+                          >
+                            {evl.evl_status === "COMPLETED" ? (
+                              <CheckCircle2
+                                className="size-3"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Clock className="size-3" aria-hidden="true" />
+                            )}
+                            <span>{statusMeta.label}</span>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              </div>
+
+              {/* 2. Locked Day-1 Regularization Criteria Card */}
+              <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
+                <div className="flex flex-col gap-3 border-b border-border/60 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6">
+                  <div className="space-y-1">
+                    <h3 className="text-base font-semibold text-foreground">
+                      Locked Day-1 Regularization Criteria
+                    </h3>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {activePlan.ppl_locked_criteria_json.statutoryBasis}
+                    </p>
+                  </div>
+
+                  <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full border border-brand-indigo/30 bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-brand-indigo">
+                    <FileLock2 className="size-3.5" aria-hidden="true" />
+                    <span>Locked · 409 Guard</span>
+                  </span>
+                </div>
+
+                {/* Hairline-Divided Criteria List */}
+                <ul
+                  aria-label="Locked Day-1 regularization criteria items"
+                  className="divide-y divide-border/50 px-5 sm:px-6"
+                >
+                  {activePlan.ppl_locked_criteria_json.items.map((item) => (
+                    <li
+                      key={item.criterionCode}
+                      className="flex items-start justify-between gap-4 py-4"
+                    >
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-medium text-foreground">
+                          {item.domain}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {item.targetMetric}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums">
+                        {item.weightPercent}%
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+
+                {/* Audit Hash Footnote + 409 Conflict Test */}
+                <div className="space-y-4 border-t border-border/60 bg-muted/30 p-5 sm:p-6">
+                  <dl className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
                     <div>
-                      <dt className="text-[11px] font-semibold text-muted-foreground uppercase">
-                        Locked At
+                      <dt className="text-muted-foreground">
+                        Sealed At &amp; Threshold
                       </dt>
-                      <dd className="mt-0.5 font-mono font-semibold text-foreground">
-                        {activePlan.ppl_locked_at}
+                      <dd className="mt-0.5 font-medium text-foreground">
+                        <span className="font-mono">
+                          {activePlan.ppl_locked_at}
+                        </span>{" "}
+                        · Pass &ge;{" "}
+                        {activePlan.ppl_locked_criteria_json.passingScorePercent}
+                        %
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-[11px] font-semibold text-muted-foreground uppercase">
-                        Passing Threshold
-                      </dt>
-                      <dd className="mt-0.5 font-mono font-semibold text-brand-teal">
-                        &gt;= {activePlan.ppl_locked_criteria_json.passingScorePercent}% (
-                        {activePlan.ppl_locked_criteria_json.rubricVersion})
-                      </dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt className="text-[11px] font-semibold text-muted-foreground uppercase">
-                        Snapshot SHA-256 Hash
-                      </dt>
+                      <dt className="text-muted-foreground">Snapshot SHA-256</dt>
                       <dd className="mt-0.5 break-all font-mono text-[11px] text-foreground">
                         {activePlan.ppl_locked_sha256}
                       </dd>
                     </div>
                   </dl>
 
-                  <ul
-                    aria-label="Locked Day-1 regularization criteria items"
-                    className="space-y-2"
-                  >
-                    {activePlan.ppl_locked_criteria_json.items.map((item) => (
-                      <li
-                        key={item.criterionCode}
-                        className="rounded-xl border border-border bg-background p-3.5 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-foreground">
-                            {item.domain}
-                          </span>
-                          <span className="rounded bg-primary-subtle px-2 py-0.5 font-mono text-[11px] font-bold text-brand-indigo">
-                            {item.weightPercent}%
-                          </span>
-                        </div>
-                        <p className="mt-1 text-muted-foreground">
-                          {item.targetMetric}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-
                   <Button
                     type="button"
                     variant="outline"
                     onClick={handleTestPostSigningEdit}
-                    className="min-h-11 w-full justify-center gap-2 border-border-strong text-xs font-semibold text-foreground"
+                    className="min-h-11 w-full justify-center gap-2 rounded-lg border-border-strong bg-card text-xs font-semibold text-foreground sm:w-auto sm:px-4"
                   >
-                    <Lock className="size-4 text-brand-indigo" aria-hidden="true" />
-                    <span>Test Post-Signing Criteria Edit (409 Guard)</span>
+                    <Lock
+                      className="size-3.5 text-brand-indigo"
+                      aria-hidden="true"
+                    />
+                    <span>Test Post-Signing Edit (409 Conflict Guard)</span>
                   </Button>
 
                   {conflict409TriggeredForId === activePlan.ppl_id && (
                     <div
                       role="alert"
-                      className="rounded-xl border border-status-overbreak-border bg-status-overbreak-bg p-3.5 text-xs text-status-overbreak-fg"
+                      className="rounded-lg border border-status-overbreak-border bg-status-overbreak-bg p-3.5 text-xs"
                     >
-                      <p className="flex items-center gap-1.5 font-bold">
+                      <p className="flex items-center gap-1.5 font-semibold text-status-overbreak-fg">
                         <ShieldAlert
                           className="size-4 shrink-0"
                           aria-hidden="true"
                         />
-                        <span>HTTP 409 Conflict — Criteria Immutable</span>
+                        <span>409 Conflict — Day-1 Criteria Immutable</span>
                       </p>
                       <p className="mt-1 leading-relaxed text-foreground">
-                        Post-signing modification of{" "}
-                        <code className="font-mono">
-                          ppl_locked_criteria_json
-                        </code>{" "}
-                        is blocked under Labor Code Art. 296. Probationary
-                        standards must be made known at engagement and cannot be
-                        retroactively altered.
+                        Post-signing edits to regularization criteria are
+                        blocked under Labor Code Art. 296. Probationary
+                        standards must remain unchanged from engagement.
                       </p>
                     </div>
                   )}
+                </div>
+              </div>
 
-                  {activeMilestones.length > 0 && (
-                    <>
-                      <Separator />
-                      <div className="space-y-1.5 text-xs">
-                        <p className="font-semibold text-foreground">
-                          Upcoming Reviewer Assignment
-                        </p>
-                        {activeMilestones.map((evl) => (
-                          <p
-                            key={evl.evl_id}
-                            className="text-muted-foreground"
-                          >
-                            <strong className="font-mono text-foreground">
-                              Day {evl.evl_day_offset}
-                            </strong>{" "}
-                            ({evl.evl_kind}): {evl.evl_reviewer_label} —{" "}
-                            {evl.evl_summary}
-                          </p>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </CardContent>
-              </Card>
+              {/* 3. Pre-Expiry Bilateral Extension Guard */}
+              <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5 sm:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <h3 className="text-base font-semibold text-foreground">
+                      Pre-Expiry Bilateral Extension Guard
+                    </h3>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Extensions must be filed before Day-
+                      {activePlan.ppl_statutory_ceiling_days} expiry with
+                      written employee consent. Unilateral or post-expiry
+                      extensions are blocked.
+                    </p>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-status-working-border bg-status-working-bg px-2.5 py-0.5 text-xs font-semibold text-status-working-fg">
+                    <CalendarClock className="size-3.5" aria-hidden="true" />
+                    <span>
+                      Window Open (Day {activePlan.ppl_current_day} &lt;{" "}
+                      {activePlan.ppl_statutory_ceiling_days})
+                    </span>
+                  </span>
+                </div>
 
-              {/* Pre-Expiry Bilateral Extension Consent Guard */}
-              <Card className="border border-border bg-card shadow-xs ring-0">
-                <CardHeader className="space-y-1.5 border-b border-border bg-surface-subtle/50 p-5">
-                  <div className="flex items-center gap-2 text-brand-teal">
-                    <Scale className="size-4" aria-hidden="true" />
-                    <span className="font-mono text-xs font-semibold uppercase">
-                      Pre-Expiry Bilateral Extension Consent Guard
+                {activePlan.ppl_bilateral_consent_signed ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-status-working-border bg-status-working-bg px-4 py-3 text-xs font-semibold text-status-working-fg">
+                    <CheckCircle2
+                      className="size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Pre-expiry bilateral extension agreement logged with
+                      written employee consent.
                     </span>
                   </div>
-                  <CardTitle className="text-base font-semibold text-foreground">
-                    180-Day Ceiling &amp; Bilateral Extension Gate
-                  </CardTitle>
-                  <CardDescription className="text-xs leading-relaxed text-muted-foreground">
-                    Any probationary extension requires filing{" "}
-                    <strong>before Day-{activePlan.ppl_statutory_ceiling_days} expiry</strong>{" "}
-                    plus affirmative bilateral written employee consent as a
-                    bona fide second chance. Unilateral or post-expiry
-                    extensions are hard-blocked.
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent className="space-y-4 p-5">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-status-working-border bg-status-working-bg px-2.5 py-0.5 font-semibold text-status-working-fg">
-                      <CalendarClock className="size-3.5" aria-hidden="true" />
-                      <span>
-                        Pre-Expiry Window Open (Day {activePlan.ppl_current_day}{" "}
-                        &lt; {activePlan.ppl_statutory_ceiling_days})
-                      </span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-subtle px-2.5 py-0.5 font-mono text-[11px] text-foreground">
-                      Deadline: {activePlan.ppl_statutory_ceiling_date}
-                    </span>
-                  </div>
-
-                  {activePlan.ppl_bilateral_consent_signed ? (
-                    <div className="flex items-center gap-2 rounded-xl border border-status-working-border bg-status-working-bg px-3.5 py-3 text-xs font-semibold text-status-working-fg">
-                      <CheckCircle2
-                        className="size-4 shrink-0"
-                        aria-hidden="true"
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex items-start gap-3 rounded-lg bg-muted/40 p-3.5">
+                      <Checkbox
+                        id="bilateral-extension-consent"
+                        checked={bilateralConsentChecked}
+                        disabled={!canManageExtension}
+                        onCheckedChange={(checked) => {
+                          setBilateralConsentChecked(checked);
+                          onAnnounce(
+                            checked
+                              ? "Bilateral extension employee consent verification checked."
+                              : "Bilateral extension employee consent verification unchecked."
+                          );
+                        }}
+                        className="mt-0.5"
                       />
-                      <span>
-                        Pre-expiry bilateral extension agreement logged with
-                        employee written consent.
-                      </span>
+                      <label
+                        htmlFor="bilateral-extension-consent"
+                        className="cursor-pointer text-xs leading-relaxed text-foreground"
+                      >
+                        Confirm written <strong>bilateral consent</strong>{" "}
+                        signed before Day-
+                        {activePlan.ppl_statutory_ceiling_days} expiry for{" "}
+                        <strong>{activeEmployee.emp_full_name}</strong>{" "}
+                        (employer offer + voluntary employee acceptance).
+                      </label>
                     </div>
-                  ) : (
-                    <>
-                      <div className="flex items-start gap-3 rounded-xl border border-border bg-background p-3.5">
-                        <Checkbox
-                          id="bilateral-extension-consent"
-                          checked={bilateralConsentChecked}
-                          disabled={!canManageExtension}
-                          onCheckedChange={(checked) => {
-                            setBilateralConsentChecked(checked);
-                            onAnnounce(
-                              checked
-                                ? "Bilateral extension employee consent verification checked."
-                                : "Bilateral extension employee consent verification unchecked."
-                            );
-                          }}
-                          className="mt-0.5"
-                        />
-                        <label
-                          htmlFor="bilateral-extension-consent"
-                          className="cursor-pointer text-xs leading-relaxed text-foreground"
-                        >
-                          Confirm written <strong>bilateral consent</strong>{" "}
-                          executed prior to Day-
-                          {activePlan.ppl_statutory_ceiling_days} expiry for{" "}
-                          <strong>{activeEmployee.emp_full_name}</strong>{" "}
-                          (employer offer + voluntary employee acceptance).
-                        </label>
-                      </div>
 
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <Button
                         type="button"
                         disabled={
@@ -627,24 +654,21 @@ export function ProbationPanel({
                         onClick={() =>
                           onRecordBilateralExtension(activePlan.ppl_id)
                         }
-                        className="min-h-11 w-full justify-center gap-2 text-xs font-semibold"
+                        className="min-h-11 justify-center gap-2 rounded-lg px-4 text-xs font-semibold"
                       >
                         <ShieldCheck className="size-4" aria-hidden="true" />
-                        <span>
-                          Log Pre-Expiry Bilateral Extension Consent
-                        </span>
+                        <span>Log Pre-Expiry Bilateral Extension</span>
                       </Button>
 
                       {!canManageExtension && (
                         <p className="text-xs text-muted-foreground">
-                          Requires ORG_OWNER or scoped PEOPLE_ADMIN capability
-                          to record a bilateral extension.
+                          Requires Org Owner or Scoped HRBP capability.
                         </p>
                       )}
-                    </>
-                  )}
-                </CardContent>
-              </Card>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

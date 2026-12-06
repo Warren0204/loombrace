@@ -20,8 +20,8 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
   const externalSupport = isExternalHttpUrl(supportUrl);
 
   return (
-    <footer className="border-t border-border bg-card text-card-foreground">
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+    <footer className="border-t border-border/60 bg-card text-card-foreground">
+      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-4">
             <Link
@@ -29,17 +29,17 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
               aria-label="Loombrace home"
               className="inline-flex min-h-11 items-center rounded-lg"
             >
-              <LoombraceLogo size="md" subtitle="HR &amp; Shift Operations Backbone" />
+              <LoombraceLogo size="md" subtitle="HR & Shift Operations Backbone" />
             </Link>
             <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
               {SITE_FOOTER_COPY.tagline}
             </p>
-            <ul className="flex flex-wrap gap-2 pt-1" aria-label="Security and compliance posture">
+            <ul
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs font-medium text-muted-foreground"
+              aria-label="Security and compliance posture"
+            >
               {SITE_FOOTER_COPY.postureBadges.map((badgeLabel) => (
-                <li
-                  key={badgeLabel}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-subtle px-2.5 py-1 text-xs font-medium text-foreground"
-                >
+                <li key={badgeLabel} className="inline-flex items-center gap-1.5">
                   <ShieldCheck className="size-3.5 text-brand-teal" aria-hidden="true" />
                   <span>{badgeLabel}</span>
                 </li>
@@ -48,9 +48,7 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
           </div>
 
           <div className="space-y-3 lg:col-span-2">
-            <h2 className="text-xs font-semibold tracking-wider text-foreground uppercase">
-              Platform
-            </h2>
+            <h2 className="text-sm font-semibold text-foreground">Platform</h2>
             <ul className="space-y-1">
               {PRIMARY_NAV_LINKS.map((item) => (
                 <li key={item.href}>
@@ -82,8 +80,8 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
           </div>
 
           <div className="space-y-3 lg:col-span-3">
-            <h2 className="text-xs font-semibold tracking-wider text-foreground uppercase">
-              Compliance Architecture
+            <h2 className="text-sm font-semibold text-foreground">
+              Compliance Controls
             </h2>
             <ul className="space-y-1">
               {COMPLIANCE_PILLARS.slice(0, 5).map((pillar) => (
@@ -92,7 +90,7 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
                     href="/#compliance"
                     className="inline-flex min-h-10 items-center text-sm text-muted-foreground transition-colors hover:text-foreground"
                   >
-                    {pillar.code}
+                    {pillar.title}
                   </Link>
                 </li>
               ))}
@@ -100,13 +98,13 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
           </div>
 
           <div className="space-y-3 lg:col-span-3">
-            <h2 className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-foreground uppercase">
-              <LifeBuoy className="size-3.5 text-brand-teal" aria-hidden="true" />
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+              <LifeBuoy className="size-4 text-brand-teal" aria-hidden="true" />
               <span>Consistent Help</span>
             </h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Need help evaluating 4-tier retention, RA 10173 PEME vaulting, or HitPay vs.
-              Paddle MoR billing? Use the top-bar Help drawer anytime or open our rollout guide.
+              Evaluating 4-tier retention, RA 10173 PEME isolation, or regional
+              billing? Open the top-right Help drawer from any page.
             </p>
             <ul className="space-y-1">
               <li>
@@ -141,13 +139,13 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
           </div>
         </div>
 
-        <Separator className="my-8" />
+        <Separator className="my-8 bg-border/60" />
 
         <div className="flex flex-col gap-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
           <p>{SITE_FOOTER_COPY.copyrightNotice}</p>
           <p>
-            Synthetic PH SME &amp; BPO mock fixtures only · Zero real PII · In-memory
-            evaluation build
+            Synthetic PH SME &amp; BPO evaluation data · Zero real PII ·
+            In-memory preview
           </p>
         </div>
       </div>
