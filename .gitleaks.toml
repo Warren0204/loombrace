@@ -1,0 +1,24 @@
+# =============================================================================
+# Loombrace Gitleaks Configuration
+# Extends Gitleaks' default secret ruleset with a tightly scoped path+pattern
+# allowlist (condition = "AND") for verified non-secret Sprint 0 identifiers.
+# Never disable rules globally or allowlist entire directories.
+# =============================================================================
+
+title = "Loombrace Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Non-secret Sprint 0 sandbox audit eventKey and marketing entitlement key identifiers flagged by generic-api-key entropy check"
+condition = "AND"
+paths = [
+  '''^src/components/sandbox/workspace-shell\.tsx$''',
+  '''^src/lib/fixtures/marketing\.ts$''',
+]
+regexTarget = "line"
+regexes = [
+  '''eventKey:\s*"esign\.tier1_ra8792\.executed"''',
+  '''key:\s*"(retention_4tier_legal_hold|esign_ra8792_enf_handoff)"''',
+]
