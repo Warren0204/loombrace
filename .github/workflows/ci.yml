@@ -1,0 +1,170 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  quality:
+    name: Quality (Typecheck, Lint, Build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        # Uses packageManager (pnpm@12.26.0) from package.json
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Next.js route types
+        run: pnpm exec next typegen
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Build Next.js UI
+        env:
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+          NEXT_PUBLIC_MARKETING_URL: http://localhost:3000
+          NEXT_PUBLIC_SUPPORT_URL: http://localhost:3000/support
+        run: pnpm build
+
+  secrets-and-sast:
+    name: Secrets & SAST
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan (Gitleaks)
+        env:
+          GITLEAKS_VERSION: "8.24.2"
+        run: |
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o gitleaks.tar.gz
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks detect --source . --redact --verbose --no-banner
+          rm -f gitleaks gitleaks.tar.gz
+
+      - name: Static analysis (Semgrep OSS)
+        run: |
+          pipx run semgrep scan \
+            --config p/owasp-top-ten \
+            --config p/typescript \
+            --config p/react \
+            --error \
+            --metrics=off \
+            src/
+
+  sca-and-sbom:
+    name: SCA & SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        # Uses packageManager (pnpm@12.26.0) from package.json
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Dependency audit (SCA)
+        run: pnpm audit --audit-level=high
+
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          upload-artifact: false
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: loombrace-sbom-cyclonedx
+          path: sbom.cdx.json
+          retention-days: 30
+
+  # ===========================================================================
+  # Sprint 1+ Gate (Inactive in Sprint 0 — No Docker or Database Yet)
+  # Uncomment once PostgreSQL, Drizzle migrations, and rls_* policies exist.
+  # ===========================================================================
+  # security-rls-tests:
+  #   name: Security RLS Tests
+  #   runs-on: ubuntu-latest
+  #   needs: [quality]
+  #   services:
+  #     postgres:
+  #       image: postgres:17-alpine
+  #       env:
+  #         POSTGRES_DB: loombrace_test
+  #         POSTGRES_USER: loombrace_migrator
+  #         POSTGRES_PASSWORD: ci_test_password
+  #       ports:
+  #         - 5432:5432
+  #       options: >-
+  #         --health-cmd pg_isready
+  #         --health-interval 10s
+  #         --health-timeout 5s
+  #         --health-retries 5
+  #   steps:
+  #     - name: Checkout repository
+  #       uses: actions/checkout@v4
+  #
+  #     - name: Setup pnpm
+  #       uses: pnpm/action-setup@v4
+  #
+  #     - name: Setup Node.js 26
+  #       uses: actions/setup-node@v4
+  #       with:
+  #         node-version-file: ".nvmrc"
+  #         cache: "pnpm"
+  #
+  #     - name: Install dependencies
+  #       run: pnpm install --frozen-lockfile
+  #
+  #     - name: Apply Drizzle migrations
+  #       env:
+  #         DATABASE_MIGRATION_URL: postgresql://loombrace_migrator:ci_test_password@localhost:5432/loombrace_test
+  #       run: pnpm db:migrate
+  #
+  #     - name: Run PostgreSQL RLS isolation tests
+  #       env:
+  #         DATABASE_URL: postgresql://loombrace_app:ci_test_password@localhost:5432/loombrace_test
+  #         DATABASE_MIGRATION_URL: postgresql://loombrace_migrator:ci_test_password@localhost:5432/loombrace_test
+  #       run: pnpm test:rls
