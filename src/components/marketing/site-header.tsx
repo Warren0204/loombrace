@@ -28,8 +28,8 @@ export function SiteHeader({ supportUrl }: SiteHeaderProps) {
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-card/95 backdrop-blur-md">
-      <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-6 px-4 py-2.5 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-8">
+      <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6 lg:px-8">
+        <div className="flex items-center gap-6">
           <Link
             href="/"
             aria-label="Loombrace home"
@@ -40,13 +40,13 @@ export function SiteHeader({ supportUrl }: SiteHeaderProps) {
 
           <nav
             aria-label="Primary"
-            className="hidden items-center gap-2 lg:flex"
+            className="hidden items-center gap-1.5 lg:flex"
           >
             {PRIMARY_NAV_LINKS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className="inline-flex min-h-11 items-center rounded-lg px-3.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
               >
                 {item.label}
               </Link>
@@ -54,22 +54,32 @@ export function SiteHeader({ supportUrl }: SiteHeaderProps) {
           </nav>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          <Link
+            href="/login"
+            className={cn(
+              buttonVariants({ variant: "ghost" }),
+              "hidden min-h-11 min-w-11 rounded-lg px-3.5 text-sm font-medium text-foreground hover:bg-muted/60 sm:inline-flex"
+            )}
+          >
+            Sign In
+          </Link>
+
           <Link
             href="/sandbox"
             className={cn(
               buttonVariants({ variant: "outline" }),
-              "hidden min-h-11 min-w-11 rounded-lg border-border-strong bg-card px-4 text-sm font-medium text-foreground sm:inline-flex"
+              "hidden min-h-11 min-w-11 rounded-lg border-border-strong bg-card px-3.5 text-sm font-medium text-foreground sm:inline-flex"
             )}
           >
             Try Live Demo
           </Link>
 
           <Link
-            href="/sandbox#trial"
+            href="/signup"
             className={cn(
               buttonVariants({ variant: "default" }),
-              "hidden min-h-11 min-w-11 rounded-lg px-4 text-sm font-semibold md:inline-flex"
+              "hidden min-h-11 min-w-11 rounded-lg px-3.5 text-sm font-semibold md:inline-flex"
             )}
           >
             Start 7+7 Free Trial
@@ -131,7 +141,7 @@ export function SiteHeader({ supportUrl }: SiteHeaderProps) {
 
               <div className="flex flex-col gap-2.5 px-5 py-5">
                 <Link
-                  href="/sandbox#trial"
+                  href="/signup"
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
                     buttonVariants({ variant: "default" }),
@@ -139,6 +149,16 @@ export function SiteHeader({ supportUrl }: SiteHeaderProps) {
                   )}
                 >
                   Start 7+7 Free Trial
+                </Link>
+                <Link
+                  href="/login"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    "min-h-11 min-w-11 w-full justify-center rounded-lg border-border-strong px-4 text-sm font-medium"
+                  )}
+                >
+                  Sign In
                 </Link>
                 <Link
                   href="/sandbox"
