@@ -1,7 +1,7 @@
 # =============================================================================
 # Loombrace Gitleaks Configuration
-# Extends Gitleaks' default secret ruleset with a tightly scoped path+pattern
-# allowlist (condition = "AND") for verified non-secret Sprint 0 identifiers.
+# Extends Gitleaks' default secret ruleset with tightly scoped path+pattern
+# allowlists (condition = "AND") for verified non-secret Sprint 0 identifiers.
 # Never disable rules globally or allowlist entire directories.
 # =============================================================================
 
@@ -10,7 +10,7 @@ title = "Loombrace Gitleaks Configuration"
 [extend]
 useDefault = true
 
-[allowlist]
+[[allowlists]]
 description = "Non-secret Sprint 0 sandbox audit eventKey and marketing entitlement key identifiers flagged by generic-api-key entropy check"
 condition = "AND"
 paths = [
@@ -21,4 +21,14 @@ regexTarget = "line"
 regexes = [
   '''eventKey:\s*"esign\.tier1_ra8792\.executed"''',
   '''key:\s*"(retention_4tier_legal_hold|esign_ra8792_enf_handoff)"''',
+]
+
+[[allowlists]]
+description = "Synthetic NIST SP 800-63B-4 breached-password blocklist entries in password-policy.ts (including commit 49078f3) flagged by generic-api-key"
+condition = "AND"
+paths = [
+  '''^src/lib/auth/password-policy\.ts$''',
+]
+regexes = [
+  '''^(password123|qwerty123456|admin12345|welcome12345678|loombrace2026)$''',
 ]

@@ -14,11 +14,11 @@ export const MIN_PASSWORD_LENGTH_SINGLE_FACTOR = 15;
 export const MAX_PASSWORD_LENGTH = 128;
 
 export const SYNTHETIC_BREACHED_PASSWORDS: readonly string[] = [
-  "password123",
   "qwerty123456",
   "admin12345",
   "welcome12345678",
   "loombrace2026",
+  "password123",
 ] as const;
 
 export const SHARED_MAILBOX_PREFIXES: readonly string[] = [
