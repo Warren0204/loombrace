@@ -1,7 +1,10 @@
 "use client";
 
 import * as React from "react";
-import type { Sec7ExceptionCode } from "@/lib/attendance/break-validator";
+import {
+  formatMinutesToLocalTime,
+  type Sec7ExceptionCode,
+} from "@/lib/attendance/break-validator";
 import {
   isSharedMailboxEmail,
   isValidEmailSyntax,
@@ -14,8 +17,22 @@ import type {
   SetupTimezoneId,
 } from "@/lib/fixtures/org-setup";
 import {
+  createInitialWorkspaceOperationsState,
+  type PayrollPayPeriod,
+  type RealtimeConnectionMode,
+  type WebhookProvider,
+  type WebhookSubscribedEvent,
+  type WorkspaceAttendancePresence,
+  type WorkspaceDtrException,
+  type WorkspaceDtrSummaryRow,
+  type WorkspaceOperationsState,
+  type WorkspaceOutboxJob,
+  type WorkspaceWebhookConfig,
+} from "@/lib/fixtures/workspace-operations";
+import {
   createInitialWorkspaceOrgSnapshot,
   type EmploymentType,
+  type ShiftPromptMode,
   type WorkspaceCapabilityKey,
   type WorkspaceDomainRecord,
   type WorkspaceEmailPolicy,
@@ -34,6 +51,14 @@ import {
   validateCorporateDomain,
   type SetupOrgUnit,
 } from "@/lib/org-setup/org-unit-tree";
+import {
+  buildSpiStrippedPresenceDto,
+  canResolveDtrException,
+  evaluateWorkspaceShiftGuardrails,
+  validateWebhookEndpoint,
+  type OperationalPresenceStatus,
+  type WebhookPresenceEventType,
+} from "@/lib/workspace/operations-engine";
 import {
   canArchiveOrgUnit,
   canRemoveOrDemoteOwner,
@@ -109,6 +134,38 @@ export interface BulkCsvCommitResult extends WorkspaceActionResult {
   readonly validation: BulkCsvValidationResult;
 }
 
+export type PresenceTransitionAction =
+  | "START_SHORT_BREAK"
+  | "START_MEAL_BREAK"
+  | "BACK_TO_WORK"
+  | "FLAG_OVERBREAK";
+
+export interface UpdateShiftPolicyInput {
+  readonly shf_name: string;
+  readonly shf_start_local: string;
+  readonly shf_end_local: string;
+  readonly pol_prompt_mode: ShiftPromptMode;
+  readonly shf_meal_duration_mins: number;
+  readonly shf_meal_start_offset_mins: number;
+  readonly shf_short_break_duration_mins: number;
+  readonly sec7Authorized: boolean;
+  readonly shf_sec7_exception_reason: Sec7ExceptionCode;
+}
+
+export interface UpdateWebhookConfigInput {
+  readonly pol_webhook_provider: WebhookProvider;
+  readonly pol_webhook_url: string;
+  readonly pol_webhook_enabled: boolean;
+  readonly pol_webhook_events: Readonly<Record<WebhookSubscribedEvent, boolean>>;
+}
+
+export interface ResolveDtrExceptionInput {
+  readonly excId: string;
+  readonly decision: "APPROVED" | "REJECTED";
+  readonly resolutionNote: string;
+  readonly actingMemId?: string;
+}
+
 export interface WorkspaceStateContextValue {
   readonly organization: WorkspaceOrganizationProfile;
   readonly emailPolicy: WorkspaceEmailPolicy;
@@ -123,6 +180,13 @@ export interface WorkspaceStateContextValue {
   readonly actorMemId: string;
   readonly actorRank: number;
   readonly sessionRevocationCount: number;
+  readonly presenceRecords: readonly WorkspaceAttendancePresence[];
+  readonly realtimeMode: RealtimeConnectionMode;
+  readonly webhookConfig: WorkspaceWebhookConfig;
+  readonly outboxJobs: readonly WorkspaceOutboxJob[];
+  readonly dtrExceptions: readonly WorkspaceDtrException[];
+  readonly payPeriods: readonly PayrollPayPeriod[];
+  readonly dtrSummaryRows: readonly WorkspaceDtrSummaryRow[];
   readonly applySetupConfiguration: (
     payload: SetupConfigurationPayload
   ) => WorkspaceActionResult;
@@ -162,6 +226,24 @@ export interface WorkspaceStateContextValue {
   readonly offboardEmployee: (
     empId: string,
     replacementManagerEmpId: string | null
+  ) => WorkspaceActionResult;
+  readonly updateShiftPolicy: (
+    input: UpdateShiftPolicyInput
+  ) => WorkspaceActionResult;
+  readonly simulatePresenceTransition: (
+    empId: string,
+    action: PresenceTransitionAction
+  ) => WorkspaceActionResult;
+  readonly toggleRealtimeMode: () => WorkspaceActionResult;
+  readonly updateWebhookConfig: (
+    input: UpdateWebhookConfigInput
+  ) => WorkspaceActionResult;
+  readonly dispatchTestWebhook: (override?: {
+    readonly pol_webhook_url?: string;
+    readonly pol_webhook_provider?: WebhookProvider;
+  }) => WorkspaceActionResult;
+  readonly resolveDtrException: (
+    input: ResolveDtrExceptionInput
   ) => WorkspaceActionResult;
   readonly resetWorkspaceState: () => void;
 }
@@ -211,6 +293,9 @@ export function WorkspaceStateProvider({
 }) {
   const [snapshot, setSnapshot] = React.useState<WorkspaceOrgSnapshot>(() =>
     createInitialWorkspaceOrgSnapshot()
+  );
+  const [operations, setOperations] = React.useState<WorkspaceOperationsState>(
+    () => createInitialWorkspaceOperationsState()
   );
 
   const actorRank = React.useMemo(
@@ -296,6 +381,7 @@ export function WorkspaceStateProvider({
           shf_short_break_duration_mins: payload.shf_short_break_duration_mins,
           shf_meal_is_paid: payload.shf_meal_is_paid,
           shf_sec7_exception_reason: payload.shf_sec7_exception_reason,
+          pol_prompt_mode: prev.shiftPolicy.pol_prompt_mode,
         },
         orgUnits: nextUnits.map((unit) => ({
           ...unit,
@@ -1292,8 +1378,501 @@ export function WorkspaceStateProvider({
     [snapshot.employees, snapshot.memberGroupScopes, snapshot.memberships]
   );
 
+  const updateShiftPolicy = React.useCallback(
+    (input: UpdateShiftPolicyInput): WorkspaceActionResult => {
+      const cleanedName = input.shf_name.trim();
+      if (cleanedName.length < 2) {
+        return {
+          ok: false,
+          code: "INVALID_SHIFT_NAME",
+          message: "Enter a shift template name of at least 2 characters.",
+        };
+      }
+
+      const evaluation = evaluateWorkspaceShiftGuardrails({
+        shiftStartLocal: input.shf_start_local,
+        shiftEndLocal: input.shf_end_local,
+        ianaTimezone: snapshot.organization.org_default_timezone,
+        mealDurationMins: input.shf_meal_duration_mins,
+        mealStartOffsetMins: input.shf_meal_start_offset_mins,
+        shortBreakDurationMins: input.shf_short_break_duration_mins,
+        sec7Authorized: input.sec7Authorized,
+        sec7ExceptionReason: input.shf_sec7_exception_reason,
+        actorGroup: "ORG_OWNER",
+      });
+
+      if (!evaluation.mealValidation.allowed) {
+        return {
+          ok: false,
+          code: evaluation.mealValidation.code,
+          message: evaluation.mealValidation.summary,
+        };
+      }
+
+      if (!evaluation.shortBreakValidation.allowed) {
+        return {
+          ok: false,
+          code: evaluation.shortBreakValidation.code,
+          message: evaluation.shortBreakValidation.summary,
+        };
+      }
+
+      const resolvedMealIsPaid = evaluation.mealValidation.isPaid === true;
+
+      setSnapshot((prev) => ({
+        ...prev,
+        shiftPolicy: {
+          shf_name: cleanedName,
+          shf_start_local: input.shf_start_local,
+          shf_end_local: input.shf_end_local,
+          shf_meal_duration_mins: input.shf_meal_duration_mins,
+          shf_meal_start_offset_mins: input.shf_meal_start_offset_mins,
+          shf_short_break_duration_mins: input.shf_short_break_duration_mins,
+          shf_meal_is_paid: resolvedMealIsPaid,
+          shf_sec7_exception_reason: input.sec7Authorized
+            ? input.shf_sec7_exception_reason
+            : "NONE",
+          pol_prompt_mode: input.pol_prompt_mode,
+        },
+      }));
+
+      return {
+        ok: true,
+        message: `Saved active shift policy "${cleanedName}" (${evaluation.nsd.shiftWindowLocal}, ${input.pol_prompt_mode} mode, ${evaluation.nsd.netPayableNsdMins}m payable NSD). Dashboard shift metrics synced.`,
+      };
+    },
+    [snapshot.organization.org_default_timezone]
+  );
+
+  const simulatePresenceTransition = React.useCallback(
+    (
+      empId: string,
+      action: PresenceTransitionAction
+    ): WorkspaceActionResult => {
+      const targetEmp = snapshot.employees.find(
+        (e) => e.emp_id === empId && e.emp_lifecycle_status === "ACTIVE"
+      );
+      if (!targetEmp) {
+        return {
+          ok: false,
+          code: "404_EMPLOYEE_NOT_FOUND",
+          message: "Active employee record could not be found.",
+        };
+      }
+
+      if (!targetEmp.is_attendance_tracked) {
+        return {
+          ok: false,
+          code: "EMPLOYEE_ATTENDANCE_EXEMPT",
+          message: `${targetEmp.emp_legal_full_name} is marked exempt from attendance tracking (is_attendance_tracked: false).`,
+        };
+      }
+
+      const existingRecord = operations.presenceRecords.find(
+        (rec) => rec.att_emp_id === empId
+      );
+      const unitName =
+        snapshot.orgUnits.find((u) => u.ou_id === targetEmp.emp_ou_id)
+          ?.ou_name ?? "Headquarters";
+
+      const nowUtc = new Date().toISOString();
+      const baseMinutes = 570; // Deterministic 09:30 local anchor for return projection
+      const shortBreakMins = snapshot.shiftPolicy.shf_short_break_duration_mins;
+      const mealMins = snapshot.shiftPolicy.shf_meal_duration_mins;
+
+      let nextStatus: OperationalPresenceStatus = "WORKING";
+      let expectedReturnLocal: string | null = null;
+      let overbreakMins = 0;
+      let nextBreakType: WorkspaceAttendancePresence["brk_type"] = null;
+      let nextPlannedMins: number | null = null;
+      let nextBreakId: string | null = null;
+      let webhookEventType: WebhookSubscribedEvent = "BACK_TO_WORK";
+      let transitionLabel = "Back to Work";
+
+      const existingBreakIds = operations.presenceRecords
+        .map((r) => r.brk_active_id)
+        .filter((id): id is string => id !== null);
+
+      if (action === "START_SHORT_BREAK") {
+        nextStatus = "ON_SHORT_BREAK";
+        expectedReturnLocal = formatMinutesToLocalTime(
+          baseMinutes + shortBreakMins
+        );
+        nextBreakType = "SHORT_BREAK_PAID";
+        nextPlannedMins = shortBreakMins;
+        nextBreakId = nextSequentialId("brk", existingBreakIds);
+        webhookEventType = "BREAK_STARTED";
+        transitionLabel = `Started ${shortBreakMins}m Paid Short Break (Back ${expectedReturnLocal})`;
+      } else if (action === "START_MEAL_BREAK") {
+        nextStatus = "ON_MEAL_BREAK";
+        expectedReturnLocal = formatMinutesToLocalTime(baseMinutes + mealMins);
+        nextBreakType = snapshot.shiftPolicy.shf_meal_is_paid
+          ? "MEAL_SHORTENED_PAID"
+          : "MEAL_REGULAR_UNPAID";
+        nextPlannedMins = mealMins;
+        nextBreakId = nextSequentialId("brk", existingBreakIds);
+        webhookEventType = "BREAK_STARTED";
+        transitionLabel = `Started ${mealMins}m Meal Break (Back ${expectedReturnLocal})`;
+      } else if (action === "FLAG_OVERBREAK") {
+        nextStatus = "OVERBREAK";
+        expectedReturnLocal =
+          existingRecord?.att_expected_return_local ??
+          formatMinutesToLocalTime(baseMinutes + shortBreakMins);
+        overbreakMins = (existingRecord?.att_overbreak_mins ?? 0) > 0
+          ? (existingRecord?.att_overbreak_mins ?? 0) + 5
+          : 6;
+        nextBreakType = existingRecord?.brk_type ?? "SHORT_BREAK_PAID";
+        nextPlannedMins = existingRecord?.brk_planned_mins ?? shortBreakMins;
+        nextBreakId =
+          existingRecord?.brk_active_id ??
+          nextSequentialId("brk", existingBreakIds);
+        webhookEventType = "OVERBREAK_ALERT";
+        transitionLabel = `Flagged Overbreak (+${overbreakMins}m, coaching alert only — non-deductible)`;
+      } else {
+        nextStatus = "WORKING";
+        expectedReturnLocal = null;
+        overbreakMins = 0;
+        nextBreakType = null;
+        nextPlannedMins = null;
+        nextBreakId = null;
+        webhookEventType = "BACK_TO_WORK";
+        transitionLabel = "Returned to Working status";
+      }
+
+      const nextRecord: WorkspaceAttendancePresence = existingRecord
+        ? {
+            ...existingRecord,
+            att_presence_status: nextStatus,
+            att_expected_return_local: expectedReturnLocal,
+            att_overbreak_mins: overbreakMins,
+            brk_active_id: nextBreakId,
+            brk_type: nextBreakType,
+            brk_planned_mins: nextPlannedMins,
+            att_last_updated_utc: nowUtc,
+          }
+        : {
+            att_id: nextSequentialId(
+              "att",
+              operations.presenceRecords.map((r) => r.att_id)
+            ),
+            att_org_id: snapshot.organization.org_id,
+            att_emp_id: empId,
+            shf_id: "shf-active-001",
+            shf_label: `${snapshot.shiftPolicy.shf_name} (${snapshot.shiftPolicy.shf_start_local}–${snapshot.shiftPolicy.shf_end_local})`,
+            att_shift_date: "2026-12-12",
+            att_iana_timezone: snapshot.organization.org_default_timezone,
+            att_presence_status: nextStatus,
+            att_expected_return_local: expectedReturnLocal,
+            att_overbreak_mins: overbreakMins,
+            brk_active_id: nextBreakId,
+            brk_type: nextBreakType,
+            brk_planned_mins: nextPlannedMins,
+            att_last_updated_utc: nowUtc,
+          };
+
+      const endpointCheck = validateWebhookEndpoint(
+        operations.webhookConfig.pol_webhook_url
+      );
+      const shouldDispatchWebhook =
+        snapshot.entitlements.ent_can_use_webhooks &&
+        operations.webhookConfig.pol_webhook_enabled &&
+        operations.webhookConfig.pol_webhook_events[webhookEventType] &&
+        endpointCheck.ok;
+
+      let createdOutboxJob: WorkspaceOutboxJob | null = null;
+      if (shouldDispatchWebhook && endpointCheck.ok) {
+        const dto = buildSpiStrippedPresenceDto(
+          {
+            eventType: webhookEventType,
+            displayName: targetEmp.emp_legal_full_name,
+            presenceStatus: nextStatus,
+            expectedReturnTime: expectedReturnLocal,
+            shiftDate: nextRecord.att_shift_date,
+            emittedAtUtc: nowUtc,
+          },
+          unitName
+        );
+
+        const nextObxId = nextSequentialId(
+          "obx",
+          operations.outboxJobs.map((job) => job.obx_id)
+        );
+        createdOutboxJob = {
+          obx_id: nextObxId,
+          obx_org_id: snapshot.organization.org_id,
+          obx_provider: operations.webhookConfig.pol_webhook_provider,
+          obx_endpoint_host: endpointCheck.hostname,
+          obx_event_type: webhookEventType,
+          obx_status: "DELIVERED",
+          obx_payload_json: JSON.stringify(dto, null, 2),
+          obx_created_at: nowUtc,
+        };
+      }
+
+      setOperations((prev) => ({
+        ...prev,
+        presenceRecords: existingRecord
+          ? prev.presenceRecords.map((rec) =>
+              rec.att_emp_id === empId ? nextRecord : rec
+            )
+          : [...prev.presenceRecords, nextRecord],
+        outboxJobs: createdOutboxJob
+          ? [createdOutboxJob, ...prev.outboxJobs]
+          : prev.outboxJobs,
+      }));
+
+      const webhookSuffix = createdOutboxJob
+        ? ` Dispatched SPI-stripped ${createdOutboxJob.obx_event_type} event (${createdOutboxJob.obx_id}).`
+        : "";
+
+      return {
+        ok: true,
+        message: `${targetEmp.emp_legal_full_name}: ${transitionLabel}.${webhookSuffix}`,
+      };
+    },
+    [
+      operations.outboxJobs,
+      operations.presenceRecords,
+      operations.webhookConfig,
+      snapshot.employees,
+      snapshot.entitlements.ent_can_use_webhooks,
+      snapshot.orgUnits,
+      snapshot.organization.org_default_timezone,
+      snapshot.organization.org_id,
+      snapshot.shiftPolicy.shf_end_local,
+      snapshot.shiftPolicy.shf_meal_duration_mins,
+      snapshot.shiftPolicy.shf_meal_is_paid,
+      snapshot.shiftPolicy.shf_name,
+      snapshot.shiftPolicy.shf_short_break_duration_mins,
+      snapshot.shiftPolicy.shf_start_local,
+    ]
+  );
+
+  const toggleRealtimeMode = React.useCallback((): WorkspaceActionResult => {
+    const nextMode: RealtimeConnectionMode =
+      operations.realtimeMode === "ABLY_WSS" ? "DB_POLLING_30S" : "ABLY_WSS";
+
+    setOperations((prev) => ({
+      ...prev,
+      realtimeMode: nextMode,
+    }));
+
+    return {
+      ok: true,
+      message:
+        nextMode === "ABLY_WSS"
+          ? "Presence transport switched to Realtime: Ably WSS."
+          : "Presence transport switched to 30s DB Polling Fallback for resilience.",
+    };
+  }, [operations.realtimeMode]);
+
+  const updateWebhookConfig = React.useCallback(
+    (input: UpdateWebhookConfigInput): WorkspaceActionResult => {
+      if (!snapshot.entitlements.ent_can_use_webhooks) {
+        return {
+          ok: false,
+          code: "ENTITLEMENT_WEBHOOKS_DISABLED",
+          message:
+            "Outbound chat webhooks are not enabled on your current organization entitlements.",
+        };
+      }
+
+      const check = validateWebhookEndpoint(input.pol_webhook_url);
+      if (!check.ok) {
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      setOperations((prev) => ({
+        ...prev,
+        webhookConfig: {
+          ...prev.webhookConfig,
+          pol_webhook_provider: input.pol_webhook_provider,
+          pol_webhook_url: check.normalizedUrl,
+          pol_webhook_enabled: input.pol_webhook_enabled,
+          pol_webhook_events: {
+            BREAK_STARTED: input.pol_webhook_events.BREAK_STARTED,
+            BACK_TO_WORK: input.pol_webhook_events.BACK_TO_WORK,
+            OVERBREAK_ALERT: input.pol_webhook_events.OVERBREAK_ALERT,
+          },
+        },
+      }));
+
+      const providerLabel =
+        input.pol_webhook_provider === "MS_TEAMS" ? "MS Teams" : "Slack";
+
+      return {
+        ok: true,
+        message: `Saved ${providerLabel} webhook policy (${check.hostname}, ${input.pol_webhook_enabled ? "enabled" : "paused"}).`,
+      };
+    },
+    [snapshot.entitlements.ent_can_use_webhooks]
+  );
+
+  const dispatchTestWebhook = React.useCallback(
+    (override?: {
+      readonly pol_webhook_url?: string;
+      readonly pol_webhook_provider?: WebhookProvider;
+    }): WorkspaceActionResult => {
+      if (!snapshot.entitlements.ent_can_use_webhooks) {
+        return {
+          ok: false,
+          code: "ENTITLEMENT_WEBHOOKS_DISABLED",
+          message:
+            "Outbound chat webhooks are not enabled on your current organization entitlements.",
+        };
+      }
+
+      const targetUrl =
+        override?.pol_webhook_url ?? operations.webhookConfig.pol_webhook_url;
+      const targetProvider =
+        override?.pol_webhook_provider ??
+        operations.webhookConfig.pol_webhook_provider;
+
+      const check = validateWebhookEndpoint(targetUrl);
+      if (!check.ok) {
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      const nowUtc = new Date().toISOString();
+      const eventType: WebhookPresenceEventType = "WEBHOOK_TEST_PING";
+      const dto = buildSpiStrippedPresenceDto(
+        {
+          eventType,
+          displayName: "Operations Floor Test Ping",
+          presenceStatus: "WORKING",
+          expectedReturnTime: null,
+          shiftDate: "2026-12-12",
+          emittedAtUtc: nowUtc,
+        },
+        "Operations Division"
+      );
+
+      const nextObxId = nextSequentialId(
+        "obx",
+        operations.outboxJobs.map((job) => job.obx_id)
+      );
+
+      const testJob: WorkspaceOutboxJob = {
+        obx_id: nextObxId,
+        obx_org_id: snapshot.organization.org_id,
+        obx_provider: targetProvider,
+        obx_endpoint_host: check.hostname,
+        obx_event_type: eventType,
+        obx_status: "DELIVERED",
+        obx_payload_json: JSON.stringify(dto, null, 2),
+        obx_created_at: nowUtc,
+      };
+
+      setOperations((prev) => ({
+        ...prev,
+        outboxJobs: [testJob, ...prev.outboxJobs],
+      }));
+
+      return {
+        ok: true,
+        message: `Dispatched SPI-stripped test webhook (${nextObxId}) to ${check.hostname}. Zero PII included in payload.`,
+      };
+    },
+    [
+      operations.outboxJobs,
+      operations.webhookConfig.pol_webhook_provider,
+      operations.webhookConfig.pol_webhook_url,
+      snapshot.entitlements.ent_can_use_webhooks,
+      snapshot.organization.org_id,
+    ]
+  );
+
+  const resolveDtrException = React.useCallback(
+    (input: ResolveDtrExceptionInput): WorkspaceActionResult => {
+      const target = operations.dtrExceptions.find(
+        (exc) => exc.exc_id === input.excId
+      );
+      if (!target) {
+        return {
+          ok: false,
+          code: "404_EXCEPTION_NOT_FOUND",
+          message: "DTR exception record could not be found.",
+        };
+      }
+
+      if (target.exc_status !== "PENDING") {
+        return {
+          ok: false,
+          code: "409_ALREADY_RESOLVED",
+          message: `Exception ${target.exc_id} is already marked ${target.exc_status}.`,
+        };
+      }
+
+      const actingMemId = input.actingMemId ?? snapshot.actorMemId;
+      const guard = canResolveDtrException({
+        actorMemId: actingMemId,
+        targetMemId: target.exc_mem_id,
+      });
+
+      if (!guard.ok) {
+        return {
+          ok: false,
+          code: guard.code,
+          message: guard.message,
+        };
+      }
+
+      const cleanedNote =
+        input.resolutionNote.trim() ||
+        (input.decision === "APPROVED"
+          ? "Verified against shift handoff log and approved."
+          : "Correction rejected pending supporting attendance record.");
+      const nowUtc = new Date().toISOString();
+
+      const targetEmp = snapshot.employees.find(
+        (e) => e.emp_id === target.exc_emp_id
+      );
+
+      setOperations((prev) => ({
+        ...prev,
+        dtrExceptions: prev.dtrExceptions.map((exc) =>
+          exc.exc_id === input.excId
+            ? {
+                ...exc,
+                exc_status: input.decision,
+                exc_resolution_note: cleanedNote,
+                exc_resolved_by_mem_id: actingMemId,
+                exc_resolved_at_utc: nowUtc,
+              }
+            : exc
+        ),
+        dtrSummaryRows: prev.dtrSummaryRows.map((row) =>
+          row.linked_exc_id === input.excId
+            ? {
+                ...row,
+                exception_status:
+                  input.decision === "APPROVED"
+                    ? "RESOLVED_APPROVED"
+                    : "RESOLVED_REJECTED",
+              }
+            : row
+        ),
+      }));
+
+      return {
+        ok: true,
+        message: `${input.decision === "APPROVED" ? "Approved" : "Rejected"} ${target.exc_type_label} (${target.exc_id}) for ${targetEmp?.emp_legal_full_name ?? target.exc_emp_id}. Audit note recorded.`,
+      };
+    },
+    [operations.dtrExceptions, snapshot.actorMemId, snapshot.employees]
+  );
+
   const resetWorkspaceState = React.useCallback(() => {
     setSnapshot(createInitialWorkspaceOrgSnapshot());
+    setOperations(createInitialWorkspaceOperationsState());
   }, []);
 
   const value = React.useMemo<WorkspaceStateContextValue>(
@@ -1311,6 +1890,13 @@ export function WorkspaceStateProvider({
       actorMemId: snapshot.actorMemId,
       actorRank,
       sessionRevocationCount: snapshot.sessionRevocationCount,
+      presenceRecords: operations.presenceRecords,
+      realtimeMode: operations.realtimeMode,
+      webhookConfig: operations.webhookConfig,
+      outboxJobs: operations.outboxJobs,
+      dtrExceptions: operations.dtrExceptions,
+      payPeriods: operations.payPeriods,
+      dtrSummaryRows: operations.dtrSummaryRows,
       applySetupConfiguration,
       addOrgUnit,
       renameOrgUnitById,
@@ -1326,10 +1912,17 @@ export function WorkspaceStateProvider({
       reassignEmployeeManager,
       toggleEmployeeAttendanceTracked,
       offboardEmployee,
+      updateShiftPolicy,
+      simulatePresenceTransition,
+      toggleRealtimeMode,
+      updateWebhookConfig,
+      dispatchTestWebhook,
+      resolveDtrException,
       resetWorkspaceState,
     }),
     [
       snapshot,
+      operations,
       actorRank,
       applySetupConfiguration,
       addOrgUnit,
@@ -1346,6 +1939,12 @@ export function WorkspaceStateProvider({
       reassignEmployeeManager,
       toggleEmployeeAttendanceTracked,
       offboardEmployee,
+      updateShiftPolicy,
+      simulatePresenceTransition,
+      toggleRealtimeMode,
+      updateWebhookConfig,
+      dispatchTestWebhook,
+      resolveDtrException,
       resetWorkspaceState,
     ]
   );

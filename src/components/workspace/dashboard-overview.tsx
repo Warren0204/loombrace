@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   Building2,
@@ -53,11 +54,38 @@ export function DashboardOverview() {
     memberGroupScopes,
     employees,
     sessionRevocationCount,
+    presenceRecords,
+    dtrExceptions,
   } = useWorkspaceState();
 
   const activeEmployees = React.useMemo(
     () => employees.filter((emp) => emp.emp_lifecycle_status === "ACTIVE"),
     [employees]
+  );
+
+  const activeTrackedEmpIds = React.useMemo(
+    () =>
+      new Set(
+        activeEmployees
+          .filter((emp) => emp.is_attendance_tracked)
+          .map((emp) => emp.emp_id)
+      ),
+    [activeEmployees]
+  );
+
+  const activeOverbreakCount = React.useMemo(
+    () =>
+      presenceRecords.filter(
+        (rec) =>
+          activeTrackedEmpIds.has(rec.att_emp_id) &&
+          rec.att_presence_status === "OVERBREAK"
+      ).length,
+    [activeTrackedEmpIds, presenceRecords]
+  );
+
+  const pendingDtrExceptionCount = React.useMemo(
+    () => dtrExceptions.filter((exc) => exc.exc_status === "PENDING").length,
+    [dtrExceptions]
   );
 
   const separatedCount = employees.length - activeEmployees.length;
@@ -417,6 +445,36 @@ export function DashboardOverview() {
                 Art. 86 NSD: {nsdSummary.netPayableNsdMins}m payable (
                 {nsdSummary.grossNsdOverlapMins}m gross)
               </p>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <Badge
+                  variant="secondary"
+                  className={cn(
+                    "gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums",
+                    activeOverbreakCount > 0
+                      ? "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg"
+                      : "border-status-working-border bg-status-working-bg text-status-working-fg"
+                  )}
+                >
+                  {activeOverbreakCount > 0 ? (
+                    <AlertTriangle className="size-3" aria-hidden="true" />
+                  ) : (
+                    <CheckCircle2 className="size-3" aria-hidden="true" />
+                  )}
+                  <span>{activeOverbreakCount} overbreak</span>
+                </Badge>
+                <Badge
+                  variant="secondary"
+                  className={cn(
+                    "gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums",
+                    pendingDtrExceptionCount > 0
+                      ? "border-status-break-border bg-status-break-bg text-status-break-fg"
+                      : "border-status-working-border bg-status-working-bg text-status-working-fg"
+                  )}
+                >
+                  <Clock className="size-3" aria-hidden="true" />
+                  <span>{pendingDtrExceptionCount} pending DTR</span>
+                </Badge>
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -554,7 +612,66 @@ export function DashboardOverview() {
           Quick Actions
         </h2>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <Card className="flex flex-col justify-between border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+            <CardHeader className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex size-10 items-center justify-center rounded-xl bg-brand-indigo-subtle text-brand-indigo">
+                  <Activity className="size-5" aria-hidden="true" />
+                </div>
+                <div className="flex flex-wrap justify-end gap-1">
+                  <Badge
+                    variant="secondary"
+                    className={cn(
+                      "gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums",
+                      activeOverbreakCount > 0
+                        ? "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg"
+                        : "border-status-working-border bg-status-working-bg text-status-working-fg"
+                    )}
+                  >
+                    {activeOverbreakCount > 0 ? (
+                      <AlertTriangle className="size-3" aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2 className="size-3" aria-hidden="true" />
+                    )}
+                    <span>{activeOverbreakCount} overbreak</span>
+                  </Badge>
+                  <Badge
+                    variant="secondary"
+                    className={cn(
+                      "gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums",
+                      pendingDtrExceptionCount > 0
+                        ? "border-status-break-border bg-status-break-bg text-status-break-fg"
+                        : "border-status-working-border bg-status-working-bg text-status-working-fg"
+                    )}
+                  >
+                    <Clock className="size-3" aria-hidden="true" />
+                    <span>{pendingDtrExceptionCount} DTR</span>
+                  </Badge>
+                </div>
+              </div>
+              <CardTitle className="text-base font-semibold text-foreground">
+                Monitor Live Presence &amp; DTR Exports
+              </CardTitle>
+              <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                Track live floor breaks and chat webhooks, tune statutory shift
+                guardrails, review DTR exceptions, and export payroll NSD CSVs.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-2">
+              <Link
+                href="/operations"
+                className={cn(
+                  buttonVariants({ variant: "default" }),
+                  "min-h-11 min-w-11 w-full scroll-mt-24 justify-between rounded-lg px-4 text-xs font-semibold"
+                )}
+              >
+                <span>Open Operations &amp; Presence</span>
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+            </CardContent>
+          </Card>
+
           <Card className="flex flex-col justify-between border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
             <CardHeader className="space-y-2">
               <div className="flex size-10 items-center justify-center rounded-xl bg-brand-indigo-subtle text-brand-indigo">
@@ -572,8 +689,8 @@ export function DashboardOverview() {
               <Link
                 href="/governance"
                 className={cn(
-                  buttonVariants({ variant: "default" }),
-                  "min-h-11 min-w-11 w-full scroll-mt-24 justify-between rounded-lg px-4 text-xs font-semibold"
+                  buttonVariants({ variant: "outline" }),
+                  "min-h-11 min-w-11 w-full scroll-mt-24 justify-between rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
                 )}
               >
                 <span>Open Org &amp; Governance</span>

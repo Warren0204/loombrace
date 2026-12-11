@@ -39,7 +39,12 @@ export interface ProductionWorkspaceShellProps {
 }
 
 interface PrimaryNavItem {
-  readonly href: "/dashboard" | "/governance" | "/roster" | "/setup";
+  readonly href:
+    | "/dashboard"
+    | "/governance"
+    | "/roster"
+    | "/operations"
+    | "/setup";
   readonly label: string;
   readonly description: string;
   readonly icon: React.ComponentType<{ className?: string }>;
@@ -63,6 +68,12 @@ const PRIMARY_NAV_ITEMS: readonly PrimaryNavItem[] = [
     label: "Staff Roster",
     description: "Directory & reporting tree",
     icon: Users,
+  },
+  {
+    href: "/operations",
+    label: "Operations & Presence",
+    description: "Live breaks, shifts & DTR",
+    icon: Clock,
   },
   {
     href: "/setup",
@@ -146,27 +157,6 @@ function SidebarNavigationContent({
                 </li>
               );
             })}
-
-            {/* Upcoming Operations & Presence indicator (non-link, accessible disabled state) */}
-            <li className="pt-1">
-              <div
-                aria-disabled="true"
-                className="flex min-h-11 items-center justify-between gap-2 rounded-lg border border-dashed border-border/80 bg-muted/30 px-3 py-2 text-sm text-muted-foreground select-none"
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  <Clock className="size-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate font-medium">
-                    Operations &amp; Presence
-                  </span>
-                </span>
-                <Badge
-                  variant="secondary"
-                  className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
-                >
-                  Upcoming
-                </Badge>
-              </div>
-            </li>
           </ul>
         </nav>
       </div>
@@ -219,8 +209,8 @@ function SidebarNavigationContent({
 
 /**
  * Production `ORG_OWNER` Workspace Shell wrapping `/dashboard`, `/governance`,
- * and `/roster`. Preserves a single sticky header with `<HelpSheet />` in the
- * exact top-right slot (WCAG 3.2.6 Consistent Help).
+ * `/roster`, and `/operations`. Preserves a single sticky header with
+ * `<HelpSheet />` in the exact top-right slot (WCAG 3.2.6 Consistent Help).
  */
 export function ProductionWorkspaceShell({
   supportUrl,

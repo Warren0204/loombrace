@@ -32,6 +32,7 @@ import type {
 
 export type EmploymentType = "REGULAR" | "PROBATIONARY";
 export type EntitlementStatus = "TRIAL_ACTIVE" | "ACTIVE" | "PAST_DUE";
+export type ShiftPromptMode = "GUIDED" | "STRICT";
 
 export type WorkspaceCapabilityKey =
   | "org.units.manage"
@@ -144,6 +145,7 @@ export interface WorkspaceShiftPolicy {
   readonly shf_short_break_duration_mins: number;
   readonly shf_meal_is_paid: boolean;
   readonly shf_sec7_exception_reason: Sec7ExceptionCode;
+  readonly pol_prompt_mode: ShiftPromptMode;
 }
 
 export interface WorkspaceEntitlementCapabilities {
@@ -160,6 +162,7 @@ export interface WorkspaceEntitlements {
   readonly ent_status: EntitlementStatus;
   readonly ent_seat_cap: number;
   readonly ent_max_org_units: number;
+  readonly ent_can_use_webhooks: boolean;
   readonly ent_capabilities: WorkspaceEntitlementCapabilities;
 }
 
@@ -583,6 +586,7 @@ export function createInitialWorkspaceOrgSnapshot(): WorkspaceOrgSnapshot {
       shf_short_break_duration_mins: 15,
       shf_meal_is_paid: false,
       shf_sec7_exception_reason: "NONE",
+      pol_prompt_mode: "GUIDED",
     },
     entitlements: {
       ent_id: "ent-cebuwave",
@@ -590,6 +594,7 @@ export function createInitialWorkspaceOrgSnapshot(): WorkspaceOrgSnapshot {
       ent_status: "TRIAL_ACTIVE",
       ent_seat_cap: 50,
       ent_max_org_units: 25,
+      ent_can_use_webhooks: true,
       ent_capabilities: {
         custom_permission_groups: true,
         delegated_hrbp_scopes: true,
