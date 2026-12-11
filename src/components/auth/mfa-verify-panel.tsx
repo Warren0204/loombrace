@@ -242,7 +242,7 @@ export function MfaVerifyPanel() {
     setLiveAnnouncement("Authentication flow reset.");
   };
 
-  // Verified AAL2 Handoff State (No 404s to /setup or /dashboard yet)
+  // Verified AAL2 Handoff State (Mode A hands off directly to /setup; Mode B stays safely non-404)
   if (verifiedSession) {
     const isNewOwner = verifiedSession.ses_flow_origin === "ENROLL_OWNER";
     const factorLabel =
@@ -358,28 +358,53 @@ export function MfaVerifyPanel() {
             </dl>
 
             <div className="rounded-lg border border-border/70 bg-brand-teal-subtle/60 p-3.5 text-xs leading-relaxed text-accent-foreground">
-              <p>
-                <strong className="font-semibold">Handoff preview:</strong> In
-                production, verified sessions redirect automatically to{" "}
-                <code className="font-mono font-semibold">
-                  {verifiedSession.ses_next_destination}
-                </code>
-                . Explore the interactive workspace sandbox now or run another
-                AAL2 challenge to verify single-use code replay protection.
-              </p>
+              {isNewOwner ? (
+                <p>
+                  <strong className="font-semibold">Next step ready:</strong>{" "}
+                  Continue directly to Organization Setup (
+                  <code className="font-mono font-semibold">/setup</code>) to
+                  configure your organization structure, email security policy,
+                  and default shift break guardrails, or run another AAL2
+                  challenge to verify single-use code replay protection.
+                </p>
+              ) : (
+                <p>
+                  <strong className="font-semibold">Handoff preview:</strong> In
+                  production, verified returning sessions redirect automatically
+                  to{" "}
+                  <code className="font-mono font-semibold">
+                    {verifiedSession.ses_next_destination}
+                  </code>
+                  . Explore the interactive workspace sandbox now or run another
+                  AAL2 challenge to verify single-use code replay protection.
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col gap-2.5 sm:flex-row">
-              <Link
-                href="/sandbox"
-                className={cn(
-                  buttonVariants({ variant: "default" }),
-                  "min-h-11 min-w-11 flex-1 scroll-mt-24 justify-center gap-2 rounded-lg px-4 text-sm font-semibold"
-                )}
-              >
-                <span>Open Interactive Sandbox</span>
-                <ArrowRight className="size-4" aria-hidden="true" />
-              </Link>
+              {isNewOwner ? (
+                <Link
+                  href="/setup"
+                  className={cn(
+                    buttonVariants({ variant: "default" }),
+                    "min-h-11 min-w-11 flex-1 scroll-mt-24 justify-center gap-2 rounded-lg px-4 text-sm font-semibold"
+                  )}
+                >
+                  <span>Continue to Organization Setup</span>
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Link>
+              ) : (
+                <Link
+                  href="/sandbox"
+                  className={cn(
+                    buttonVariants({ variant: "default" }),
+                    "min-h-11 min-w-11 flex-1 scroll-mt-24 justify-center gap-2 rounded-lg px-4 text-sm font-semibold"
+                  )}
+                >
+                  <span>Open Interactive Sandbox</span>
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Link>
+              )}
 
               <Button
                 type="button"
