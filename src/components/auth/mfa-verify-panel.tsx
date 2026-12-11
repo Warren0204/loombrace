@@ -242,7 +242,7 @@ export function MfaVerifyPanel() {
     setLiveAnnouncement("Authentication flow reset.");
   };
 
-  // Verified AAL2 Handoff State (Mode A hands off directly to /setup; Mode B stays safely non-404)
+  // Verified AAL2 Handoff State (Mode A -> /setup, Mode B -> /dashboard)
   if (verifiedSession) {
     const isNewOwner = verifiedSession.ses_flow_origin === "ENROLL_OWNER";
     const factorLabel =
@@ -369,14 +369,14 @@ export function MfaVerifyPanel() {
                 </p>
               ) : (
                 <p>
-                  <strong className="font-semibold">Handoff preview:</strong> In
-                  production, verified returning sessions redirect automatically
-                  to{" "}
+                  <strong className="font-semibold">Dashboard ready:</strong>{" "}
+                  Your verified returning session is cleared for{" "}
                   <code className="font-mono font-semibold">
                     {verifiedSession.ses_next_destination}
                   </code>
-                  . Explore the interactive workspace sandbox now or run another
-                  AAL2 challenge to verify single-use code replay protection.
+                  . Continue directly to your Owner Workspace dashboard or run
+                  another AAL2 challenge to verify single-use code replay
+                  protection.
                 </p>
               )}
             </div>
@@ -395,13 +395,13 @@ export function MfaVerifyPanel() {
                 </Link>
               ) : (
                 <Link
-                  href="/sandbox"
+                  href="/dashboard"
                   className={cn(
                     buttonVariants({ variant: "default" }),
                     "min-h-11 min-w-11 flex-1 scroll-mt-24 justify-center gap-2 rounded-lg px-4 text-sm font-semibold"
                   )}
                 >
-                  <span>Open Interactive Sandbox</span>
+                  <span>Continue to Dashboard</span>
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
               )}

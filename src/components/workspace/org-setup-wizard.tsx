@@ -44,6 +44,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
 import {
   computeNsdOverlap,
   SEC7_EXCEPTION_OPTIONS,
@@ -161,27 +162,36 @@ async function copyTextSafely(text: string): Promise<boolean> {
  * zero localStorage, sessionStorage, cookies, or URL query parameters.
  */
 export function OrgSetupWizard() {
+  const {
+    organization,
+    emailPolicy,
+    domainRecord,
+    shiftPolicy,
+    orgUnits: workspaceOrgUnits,
+    applySetupConfiguration,
+  } = useWorkspaceState();
+
   const [currentStep, setCurrentStep] = React.useState<WizardStep>(1);
   const [maxReachedStep, setMaxReachedStep] = React.useState<WizardStep>(1);
   const [setupCompleted, setSetupCompleted] = React.useState(false);
 
   // Step 1 — Organization Profile & Structure Scale
   const [orgName, setOrgName] = React.useState<string>(
-    ORG_SETUP_DEFAULTS.org_name
+    organization.org_name || ORG_SETUP_DEFAULTS.org_name
   );
   const [orgTimezone, setOrgTimezone] = React.useState<SetupTimezoneId>(
-    ORG_SETUP_DEFAULTS.org_default_timezone
+    organization.org_default_timezone
   );
   const [complianceProfile, setComplianceProfile] =
-    React.useState<ComplianceProfileCode>(
-      ORG_SETUP_DEFAULTS.org_compliance_profile
-    );
+    React.useState<ComplianceProfileCode>(organization.org_compliance_profile);
   const [scalePresetCode, setScalePresetCode] =
-    React.useState<OrgScalePresetCode>(ORG_SETUP_DEFAULTS.org_scale_preset);
+    React.useState<OrgScalePresetCode>(organization.org_scale_preset);
 
   // Step 2 — Organization Structure (`org_units`)
   const [orgUnits, setOrgUnits] = React.useState<readonly SetupOrgUnit[]>(() =>
-    getOrgScalePreset(ORG_SETUP_DEFAULTS.org_scale_preset).ou_seed_units
+    workspaceOrgUnits.length > 0
+      ? workspaceOrgUnits
+      : getOrgScalePreset(ORG_SETUP_DEFAULTS.org_scale_preset).ou_seed_units
   );
   const [treeEditor, setTreeEditor] = React.useState<TreeInlineEditor>(null);
   const [treeDraftName, setTreeDraftName] = React.useState<string>("");
@@ -192,15 +202,15 @@ export function OrgSetupWizard() {
 
   // Step 3 — Dual Org Email Security Policy
   const [emailPolicyMode, setEmailPolicyMode] =
-    React.useState<OrgEmailPolicyMode>(ORG_SETUP_DEFAULTS.pol_email_mode);
+    React.useState<OrgEmailPolicyMode>(emailPolicy.pol_email_mode);
   const [idleTimeoutMins, setIdleTimeoutMins] = React.useState<number>(
-    ORG_SETUP_DEFAULTS.pol_idle_timeout_minutes
+    emailPolicy.pol_idle_timeout_minutes
   );
   const [corporateHostname, setCorporateHostname] = React.useState<string>(
-    ORG_SETUP_DEFAULTS.dmn_hostname
+    domainRecord.dmn_hostname
   );
   const [dnsStatus, setDnsStatus] = React.useState<DnsVerificationStatus>(
-    "PENDING_VERIFICATION"
+    domainRecord.dmn_status
   );
   const [dnsFeedback, setDnsFeedback] = React.useState<string>("");
   const [copiedField, setCopiedField] = React.useState<
@@ -209,26 +219,30 @@ export function OrgSetupWizard() {
 
   // Step 4 — Default Shift & Legal Break Guardrails
   const [shiftName, setShiftName] = React.useState<string>(
-    ORG_SETUP_DEFAULTS.shf_name
+    shiftPolicy.shf_name
   );
   const [shiftStartLocal, setShiftStartLocal] = React.useState<string>(
-    ORG_SETUP_DEFAULTS.shf_start_local
+    shiftPolicy.shf_start_local
   );
   const [shiftEndLocal, setShiftEndLocal] = React.useState<string>(
-    ORG_SETUP_DEFAULTS.shf_end_local
+    shiftPolicy.shf_end_local
   );
   const [mealDurationMins, setMealDurationMins] = React.useState<number>(
-    ORG_SETUP_DEFAULTS.shf_meal_duration_mins
+    shiftPolicy.shf_meal_duration_mins
   );
   const [mealStartOffsetMins, setMealStartOffsetMins] = React.useState<number>(
-    ORG_SETUP_DEFAULTS.shf_meal_start_offset_mins
+    shiftPolicy.shf_meal_start_offset_mins
   );
   const [shortBreakDurationMins, setShortBreakDurationMins] =
-    React.useState<number>(ORG_SETUP_DEFAULTS.shf_short_break_duration_mins);
+    React.useState<number>(shiftPolicy.shf_short_break_duration_mins);
   // Pre-unchecked statutory toggles (checked={false} by default)
   const [sec7Authorized, setSec7Authorized] = React.useState<boolean>(false);
   const [sec7ExceptionReason, setSec7ExceptionReason] =
-    React.useState<Sec7SelectableCode>("CONTINUOUS_16H_OPS");
+    React.useState<Sec7SelectableCode>(
+      shiftPolicy.shf_sec7_exception_reason !== "NONE"
+        ? shiftPolicy.shf_sec7_exception_reason
+        : "CONTINUOUS_16H_OPS"
+    );
   const [ownerAttestationChecked, setOwnerAttestationChecked] =
     React.useState<boolean>(false);
 
@@ -588,10 +602,33 @@ export function OrgSetupWizard() {
       return;
     }
 
-    // Step 4 complete
+    // Step 4 complete — persist validated setup configuration into in-memory workspace state
+    applySetupConfiguration({
+      org_name: orgName.trim(),
+      org_default_timezone: orgTimezone,
+      org_compliance_profile: complianceProfile,
+      org_scale_preset: scalePresetCode,
+      org_units: orgUnits,
+      pol_email_mode: emailPolicyMode,
+      pol_idle_timeout_minutes: idleTimeoutMins,
+      dmn_hostname: domainValidation.valid
+        ? domainValidation.normalizedHostname
+        : corporateHostname,
+      dmn_status: dnsStatus,
+      shf_name: shiftName.trim(),
+      shf_start_local: shiftStartLocal,
+      shf_end_local: shiftEndLocal,
+      shf_meal_duration_mins: mealDurationMins,
+      shf_meal_start_offset_mins: mealStartOffsetMins,
+      shf_short_break_duration_mins: shortBreakDurationMins,
+      shf_meal_is_paid: mealValidation.isPaid === true,
+      shf_sec7_exception_reason:
+        isShortenedMealWindow && sec7Authorized ? sec7ExceptionReason : "NONE",
+    });
+
     setSetupCompleted(true);
     setLiveAnnouncement(
-      `Organization setup completed for ${orgName.trim()}. Review your initialized configuration summary.`
+      `Organization setup completed for ${orgName.trim()}. Configuration applied to your Owner Workspace.`
     );
     window.requestAnimationFrame(() => {
       summaryHeadingRef.current?.focus();
@@ -636,7 +673,7 @@ export function OrgSetupWizard() {
                 <span>Organization Initialized · Ready</span>
               </Badge>
               <span className="font-mono text-xs text-muted-foreground">
-                {ORG_SETUP_DEFAULTS.org_id}
+                {organization.org_id}
               </span>
             </div>
 
@@ -888,27 +925,27 @@ export function OrgSetupWizard() {
 
             <div className="rounded-xl border border-border/70 bg-brand-teal-subtle/60 p-4 text-xs leading-relaxed text-accent-foreground">
               <p>
-                <strong className="font-semibold">Next destination:</strong>{" "}
-                Once workspace operations launch, organization owners land
-                directly on{" "}
+                <strong className="font-semibold">Workspace ready:</strong> Your
+                organization profile, unit hierarchy, email security policy, and
+                default shift break guardrails are now live in{" "}
                 <code className="rounded bg-card px-1.5 py-0.5 font-mono font-semibold text-foreground">
                   /dashboard
                 </code>
-                . In this interactive preview, open the Interactive Demo to
-                explore 201 vault verification, live shift presence, and
-                probation workflows, or edit any setup step below.
+                . Continue to the Owner Workspace to manage governance, security
+                groups, and your active staff roster, or adjust any setup step
+                below.
               </p>
             </div>
 
             <div className="flex flex-col gap-3 sm:flex-row">
               <Link
-                href="/sandbox"
+                href="/dashboard"
                 className={cn(
                   buttonVariants({ variant: "default" }),
                   "min-h-11 min-w-11 flex-1 scroll-mt-24 justify-center gap-2 rounded-lg px-5 text-sm font-semibold"
                 )}
               >
-                <span>Open Interactive Demo</span>
+                <span>Open Owner Workspace</span>
                 <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
 
