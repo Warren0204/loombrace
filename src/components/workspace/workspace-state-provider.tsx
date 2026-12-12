@@ -19,6 +19,7 @@ import type {
 import {
   createInitialWorkspaceHrOpsState,
   WORKSPACE_REFERENCE_DATE_ISO,
+  type AuditActorType,
   type WorkspaceChecklistTemplate,
   type WorkspaceDisposalCertificate,
   type WorkspaceDolePacketSummary,
@@ -29,6 +30,15 @@ import {
   type WorkspacePreBoardingHire,
   type VaultPresignGetEvent,
 } from "@/lib/fixtures/workspace-hr-ops";
+import {
+  createInitialWorkspaceProbationComplianceState,
+  type SecurityIncidentStatus,
+  type WorkspaceComplianceOutboxAlert,
+  type WorkspaceDbnmsAsirPacket,
+  type WorkspaceProbationComplianceState,
+  type WorkspaceProbationTemplate,
+  type WorkspaceSecurityIncident,
+} from "@/lib/fixtures/workspace-probation-compliance";
 import {
   createInitialWorkspaceOperationsState,
   type DtrExceptionType,
@@ -88,7 +98,6 @@ import {
   type WorkspaceTeamShiftSchedule,
 } from "@/lib/fixtures/workspace-team";
 import {
-  evaluateProbationFinalOutcomeAuth,
   evaluateProbationRecommendationAuth,
   evaluateTeamDtrResolution,
   evaluateTeamShiftSchedule,
@@ -100,6 +109,19 @@ import {
   type ActiveMemberContext,
   type SwitchableWorkspaceMember,
 } from "@/lib/workspace/team-access";
+import {
+  attemptAuditLogTamper,
+  attemptMutateLockedDay1Criteria,
+  buildDbnmsAsirPacket,
+  evaluatePresignGetAnomaly,
+  validateAiGovernanceToggle,
+  validateFinalProbationOutcome,
+  validateProbationTemplate,
+  validateSecurityIncidentMutation,
+  type AuditLogTamperGuardResult,
+  type ProbationTemplateDraftInput,
+  type SecurityIncidentMutationInput,
+} from "@/lib/workspace/probation-compliance";
 import {
   buildDisposalCertificate,
   buildDoleInspectionPacket,
@@ -263,6 +285,43 @@ export interface SubmitProbationRecommendationInput {
 export interface FinalizeProbationOutcomeInput {
   readonly pplId: string;
   readonly finalOutcome: ProbationFinalOutcome;
+  readonly extendedEndDate?: string | null;
+  readonly extensionDocId?: string | null;
+  readonly outcomeNotes?: string;
+  readonly confirmationChecked?: boolean;
+}
+
+export interface CommitProbationOutcomeResult extends WorkspaceActionResult {
+  readonly icmcPostCeilingWarning?: string | null;
+}
+
+export interface SaveProbationTemplateInput extends ProbationTemplateDraftInput {
+  readonly editingPrbId?: string | null;
+}
+
+export interface CreateSecurityIncidentResult extends WorkspaceActionResult {
+  readonly incident?: WorkspaceSecurityIncident;
+}
+
+export interface UpdateSecurityIncidentInput {
+  readonly incId: string;
+  readonly inc_status: SecurityIncidentStatus;
+  readonly inc_dbnms_ticket_ref?: string | null;
+  readonly inc_remediation_summary: string;
+}
+
+export interface GenerateAsirPacketResult extends WorkspaceActionResult {
+  readonly packet?: WorkspaceDbnmsAsirPacket;
+}
+
+export interface ToggleAiGovernanceInput {
+  readonly nextEnabled: boolean;
+  readonly piaAttested: boolean;
+}
+
+export interface SimulatePresignBurstResult extends WorkspaceActionResult {
+  readonly rolling10MinCount: number;
+  readonly incident?: WorkspaceSecurityIncident | null;
 }
 
 export interface SubmitSelfDtrExceptionInput {
@@ -404,6 +463,11 @@ export interface WorkspaceStateContextValue {
   readonly disposalCertificates: readonly WorkspaceDisposalCertificate[];
   readonly dolePackets: readonly WorkspaceDolePacketSummary[];
   readonly hrAuditEvents: readonly WorkspaceHrAuditEvent[];
+  readonly auditLogs: readonly WorkspaceHrAuditEvent[];
+  readonly probationTemplates: readonly WorkspaceProbationTemplate[];
+  readonly securityIncidents: readonly WorkspaceSecurityIncident[];
+  readonly complianceOutboxAlerts: readonly WorkspaceComplianceOutboxAlert[];
+  readonly asirPackets: readonly WorkspaceDbnmsAsirPacket[];
   readonly switchActiveMember: (memId: string) => WorkspaceActionResult;
   readonly applySetupConfiguration: (
     payload: SetupConfigurationPayload
@@ -471,6 +535,30 @@ export interface WorkspaceStateContextValue {
   ) => WorkspaceActionResult;
   readonly finalizeProbationOutcome: (
     input: FinalizeProbationOutcomeInput
+  ) => CommitProbationOutcomeResult;
+  readonly commitProbationOutcome: (
+    input: FinalizeProbationOutcomeInput
+  ) => CommitProbationOutcomeResult;
+  readonly saveProbationTemplate: (
+    input: SaveProbationTemplateInput
+  ) => WorkspaceActionResult;
+  readonly attemptLockedCriteriaMutation: (
+    pplId: string
+  ) => WorkspaceActionResult;
+  readonly attemptAuditLogTamperAction: (
+    operation: "UPDATE" | "DELETE",
+    audId: string
+  ) => AuditLogTamperGuardResult;
+  readonly simulatePresignGetBurst: () => SimulatePresignBurstResult;
+  readonly createSecurityIncident: (
+    input: SecurityIncidentMutationInput
+  ) => CreateSecurityIncidentResult;
+  readonly updateSecurityIncident: (
+    input: UpdateSecurityIncidentInput
+  ) => CreateSecurityIncidentResult;
+  readonly generateDbnmsAsirPacket: (year: number) => GenerateAsirPacketResult;
+  readonly toggleAiGovernanceFeature: (
+    input: ToggleAiGovernanceInput
   ) => WorkspaceActionResult;
   readonly submitSelfPresencePunch: (
     action: SelfPresencePunchAction
@@ -581,6 +669,10 @@ export function WorkspaceStateProvider({
   const [hrOps, setHrOps] = React.useState<WorkspaceHrOpsState>(() =>
     createInitialWorkspaceHrOpsState()
   );
+  const [probationCompliance, setProbationCompliance] =
+    React.useState<WorkspaceProbationComplianceState>(() =>
+      createInitialWorkspaceProbationComplianceState()
+    );
 
   const actorRank = React.useMemo(
     () =>
@@ -620,6 +712,79 @@ export function WorkspaceStateProvider({
         permissionGroups: snapshot.permissionGroups,
       }),
     [snapshot.employees, snapshot.memberships, snapshot.permissionGroups]
+  );
+
+  const appendHrAuditEvent = React.useCallback(
+    (entry: {
+      readonly action: string;
+      readonly targetId: string;
+      readonly ouId: string | null;
+      readonly outcome: "ALLOWED" | "BLOCKED" | "ALERT";
+      readonly summary: string;
+      readonly createdAtUtc?: string;
+      readonly entityTable?: string;
+      readonly actorType?: AuditActorType;
+      readonly actorMemIdOverride?: string;
+      readonly actorNameOverride?: string;
+    }) => {
+      const nowUtc = entry.createdAtUtc ?? new Date().toISOString();
+      const inferredTable =
+        entry.entityTable ??
+        (entry.action.startsWith("VAULT_") || entry.action.startsWith("DOC_")
+          ? "employee_documents"
+          : entry.action.startsWith("ONBOARDING_") ||
+              entry.action.startsWith("PREBOARDING_") ||
+              entry.action.startsWith("IT_PROVISIONING_")
+            ? "preboarding_hires"
+            : entry.action.startsWith("PROBATION_TEMPLATE")
+              ? "probation_templates"
+              : entry.action.startsWith("PROBATION_")
+                ? "probation_plans"
+                : entry.action.startsWith("SECURITY_INCIDENT") ||
+                    entry.action.startsWith("ASIR_")
+                  ? "security_incidents"
+                  : entry.action.startsWith("AUDIT_LOG_")
+                    ? "audit_logs"
+                    : entry.action.startsWith("ORG_") ||
+                        entry.action.startsWith("AI_GOVERNANCE")
+                      ? "organizations"
+                      : entry.action.startsWith("OPS_") ||
+                          entry.action.startsWith("DTR_")
+                        ? "dtr_exceptions"
+                        : "workspace_events");
+
+      setHrOps((prev) => {
+        const nextAudId = nextSequentialId(
+          "aud-hr",
+          prev.auditEvents.map((a) => a.aud_id)
+        );
+        const created: WorkspaceHrAuditEvent = {
+          aud_id: nextAudId,
+          aud_org_id: snapshot.organization.org_id,
+          aud_actor_mem_id: entry.actorMemIdOverride ?? activeMember.mem_id,
+          aud_actor_name:
+            entry.actorNameOverride ?? activeMember.emp_legal_full_name,
+          aud_actor_type: entry.actorType ?? "HUMAN",
+          aud_entity_table: inferredTable,
+          aud_action: entry.action,
+          aud_target_id: entry.targetId,
+          aud_ou_id: entry.ouId,
+          aud_outcome: entry.outcome,
+          aud_retention_months: 24,
+          aud_summary: entry.summary,
+          aud_created_at_utc: nowUtc,
+        };
+        return {
+          ...prev,
+          auditEvents: [created, ...prev.auditEvents],
+        };
+      });
+    },
+    [
+      activeMember.emp_legal_full_name,
+      activeMember.mem_id,
+      snapshot.organization.org_id,
+    ]
   );
 
   const switchActiveMember = React.useCallback(
@@ -781,6 +946,15 @@ export function WorkspaceStateProvider({
         orgUnits: result.units,
       }));
 
+      appendHrAuditEvent({
+        action: "ORG_UNIT_CREATED",
+        targetId: parentOuId,
+        ouId: parentOuId,
+        outcome: "ALLOWED",
+        entityTable: "org_units",
+        summary: result.message,
+      });
+
       return {
         ok: true,
         message: result.message,
@@ -789,6 +963,7 @@ export function WorkspaceStateProvider({
     [
       activeMember.capabilities,
       activeMember.grp_code,
+      appendHrAuditEvent,
       snapshot.entitlements.ent_max_org_units,
       snapshot.orgUnits,
     ]
@@ -2598,6 +2773,16 @@ export function WorkspaceStateProvider({
         ),
       }));
 
+      appendHrAuditEvent({
+        action: `DTR_EXCEPTION_${input.decision}`,
+        targetId: target.exc_id,
+        ouId: target.exc_ou_id,
+        outcome: "ALLOWED",
+        entityTable: "dtr_exceptions",
+        summary: `${input.decision === "APPROVED" ? "Approved" : "Rejected"} ${target.exc_type_label} (${target.exc_id}) for ${targetEmp?.emp_legal_full_name ?? target.exc_emp_id}.`,
+        createdAtUtc: nowUtc,
+      });
+
       return {
         ok: true,
         message: `${input.decision === "APPROVED" ? "Approved" : "Rejected"} ${target.exc_type_label} (${target.exc_id}) for ${targetEmp?.emp_legal_full_name ?? target.exc_emp_id}. Audit note recorded.`,
@@ -2605,6 +2790,7 @@ export function WorkspaceStateProvider({
     },
     [
       activeMember,
+      appendHrAuditEvent,
       operations.dtrExceptions,
       snapshot.actorMemId,
       snapshot.employees,
@@ -2803,6 +2989,16 @@ export function WorkspaceStateProvider({
         ),
       }));
 
+      appendHrAuditEvent({
+        action: "PROBATION_RECOMMENDATION_SUBMITTED",
+        targetId: targetPlan.ppl_id,
+        ouId: targetPlan.ppl_ou_id,
+        outcome: "ALLOWED",
+        entityTable: "probation_plans",
+        summary: `Submitted ${input.recommendation} supervisor recommendation for ${targetEmp?.emp_legal_full_name ?? targetPlan.ppl_emp_id}.`,
+        createdAtUtc: nowUtc,
+      });
+
       return {
         ok: true,
         message: `Submitted ${input.recommendation} recommendation and supervisor notes for ${targetEmp?.emp_legal_full_name ?? targetPlan.ppl_emp_id}. Queued for HR/Owner final statutory sign-off.`,
@@ -2810,6 +3006,7 @@ export function WorkspaceStateProvider({
     },
     [
       activeMember,
+      appendHrAuditEvent,
       snapshot.employees,
       snapshot.orgUnits,
       teamFloor.probationPlans,
@@ -2817,7 +3014,7 @@ export function WorkspaceStateProvider({
   );
 
   const finalizeProbationOutcome = React.useCallback(
-    (input: FinalizeProbationOutcomeInput): WorkspaceActionResult => {
+    (input: FinalizeProbationOutcomeInput): CommitProbationOutcomeResult => {
       const targetPlan = teamFloor.probationPlans.find(
         (plan) => plan.ppl_id === input.pplId
       );
@@ -2829,24 +3026,55 @@ export function WorkspaceStateProvider({
         };
       }
 
-      const auth = evaluateProbationFinalOutcomeAuth({
-        actor: activeMember,
-        targetEmpId: targetPlan.ppl_emp_id,
-        employees: snapshot.employees,
-        orgUnits: snapshot.orgUnits,
-      });
-      if (!auth.ok) {
-        return {
-          ok: false,
-          code: auth.code,
-          message: auth.message,
-        };
-      }
-
-      const nowUtc = new Date().toISOString();
       const targetEmp = snapshot.employees.find(
         (e) => e.emp_id === targetPlan.ppl_emp_id
       );
+      if (!targetEmp) {
+        return {
+          ok: false,
+          code: "404_EMPLOYEE_NOT_FOUND",
+          message: "Probationary employee record could not be found.",
+        };
+      }
+
+      const validation = validateFinalProbationOutcome({
+        actor: activeMember,
+        plan: targetPlan,
+        employee: targetEmp,
+        outcome: input.finalOutcome,
+        extendedEndDate: input.extendedEndDate ?? null,
+        extensionDocId: input.extensionDocId ?? null,
+        documents: selfService.documents,
+        orgUnits: snapshot.orgUnits,
+        referenceDateIso: WORKSPACE_REFERENCE_DATE_ISO,
+        confirmationChecked: input.confirmationChecked ?? true,
+      });
+
+      const nowUtc = new Date().toISOString();
+      if (!validation.ok) {
+        appendHrAuditEvent({
+          action: "PROBATION_OUTCOME_BLOCKED",
+          targetId: targetPlan.ppl_id,
+          ouId: isOuWithinActorScope(
+            activeMember,
+            targetPlan.ppl_ou_id,
+            snapshot.orgUnits
+          )
+            ? targetPlan.ppl_ou_id
+            : null,
+          outcome: "BLOCKED",
+          entityTable: "probation_plans",
+          summary: `${validation.code}: ${validation.message}`,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: validation.code,
+          message: validation.message,
+        };
+      }
+
+      const cleanedOutcomeNotes = input.outcomeNotes?.trim() || null;
 
       setTeamFloor((prev) => ({
         ...prev,
@@ -2854,25 +3082,658 @@ export function WorkspaceStateProvider({
           plan.ppl_id === input.pplId
             ? {
                 ...plan,
-                evl_final_outcome: input.finalOutcome,
+                evl_final_outcome: validation.outcome,
+                evl_outcome_notes: cleanedOutcomeNotes,
                 evl_finalized_by_mem_id: activeMember.mem_id,
                 evl_finalized_at_utc: nowUtc,
+                ppl_extended_end_date:
+                  validation.outcome === "EXTEND_PROBATION"
+                    ? validation.extendedEndDate
+                    : plan.ppl_extended_end_date ?? null,
+                ppl_extension_doc_id:
+                  validation.outcome === "EXTEND_PROBATION"
+                    ? validation.extensionDocId
+                    : plan.ppl_extension_doc_id ?? null,
               }
             : plan
         ),
       }));
 
+      if (validation.outcome === "REGULARIZE") {
+        setSnapshot((prev) => ({
+          ...prev,
+          employees: prev.employees.map((emp) =>
+            emp.emp_id === targetEmp.emp_id
+              ? {
+                  ...emp,
+                  emp_employment_type: "REGULAR",
+                }
+              : emp
+          ),
+        }));
+      }
+
+      appendHrAuditEvent({
+        action: `PROBATION_OUTCOME_${validation.outcome}`,
+        targetId: targetPlan.ppl_id,
+        ouId: targetPlan.ppl_ou_id,
+        outcome: validation.icmcPostCeilingWarning ? "ALERT" : "ALLOWED",
+        entityTable: "probation_plans",
+        summary: validation.message,
+        createdAtUtc: nowUtc,
+      });
+
       return {
         ok: true,
-        message: `Recorded final statutory outcome (${input.finalOutcome}) for ${targetEmp?.emp_legal_full_name ?? targetPlan.ppl_emp_id}.`,
+        icmcPostCeilingWarning: validation.icmcPostCeilingWarning,
+        message: validation.message,
       };
     },
     [
       activeMember,
+      appendHrAuditEvent,
+      selfService.documents,
       snapshot.employees,
       snapshot.orgUnits,
       teamFloor.probationPlans,
     ]
+  );
+
+  const saveProbationTemplate = React.useCallback(
+    (input: SaveProbationTemplateInput): WorkspaceActionResult => {
+      const validation = validateProbationTemplate({
+        actor: activeMember,
+        input,
+        existingTemplates: probationCompliance.probationTemplates,
+        editingPrbId: input.editingPrbId ?? null,
+      });
+
+      const nowUtc = new Date().toISOString();
+      if (!validation.ok) {
+        appendHrAuditEvent({
+          action: "PROBATION_TEMPLATE_BLOCKED",
+          targetId: input.editingPrbId ?? (input.prb_code || "template"),
+          ouId: null,
+          outcome: "BLOCKED",
+          entityTable: "probation_templates",
+          summary: `${validation.code}: ${validation.message}`,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: validation.code,
+          message: validation.message,
+        };
+      }
+
+      const isEditing = Boolean(input.editingPrbId);
+      const nextPrbId =
+        input.editingPrbId ??
+        nextSequentialId(
+          "prb-custom",
+          probationCompliance.probationTemplates.map((t) => t.prb_id)
+        );
+
+      const savedTemplate: WorkspaceProbationTemplate = {
+        prb_id: nextPrbId,
+        prb_org_id: snapshot.organization.org_id,
+        prb_code: validation.normalizedCode,
+        prb_name: validation.cleanedName,
+        prb_jurisdiction: input.prb_jurisdiction,
+        prb_max_duration_days: Math.round(input.prb_max_duration_days),
+        prb_is_system: false,
+        prb_description: validation.cleanedDescription,
+        prb_milestones: validation.sortedMilestones,
+        prb_rubric_criteria: validation.normalizedCriteria,
+        prb_updated_at_utc: nowUtc,
+      };
+
+      setProbationCompliance((prev) => ({
+        ...prev,
+        probationTemplates: isEditing
+          ? prev.probationTemplates.map((tpl) =>
+              tpl.prb_id === nextPrbId ? savedTemplate : tpl
+            )
+          : [...prev.probationTemplates, savedTemplate],
+      }));
+
+      appendHrAuditEvent({
+        action: isEditing
+          ? "PROBATION_TEMPLATE_UPDATED"
+          : "PROBATION_TEMPLATE_CREATED",
+        targetId: nextPrbId,
+        ouId: null,
+        outcome: "ALLOWED",
+        entityTable: "probation_templates",
+        summary: validation.message,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        message: validation.message,
+      };
+    },
+    [
+      activeMember,
+      appendHrAuditEvent,
+      probationCompliance.probationTemplates,
+      snapshot.organization.org_id,
+    ]
+  );
+
+  const attemptLockedCriteriaMutation = React.useCallback(
+    (pplId: string): WorkspaceActionResult => {
+      const targetPlan = teamFloor.probationPlans.find(
+        (plan) => plan.ppl_id === pplId
+      );
+      if (!targetPlan) {
+        return {
+          ok: false,
+          code: "404_PROBATION_PLAN_NOT_FOUND",
+          message: "Probation plan could not be found.",
+        };
+      }
+
+      const guard = attemptMutateLockedDay1Criteria(targetPlan);
+      const nowUtc = new Date().toISOString();
+
+      if (!guard.ok) {
+        appendHrAuditEvent({
+          action: "PROBATION_DAY1_MUTATION_BLOCKED",
+          targetId: targetPlan.ppl_id,
+          ouId: isOuWithinActorScope(
+            activeMember,
+            targetPlan.ppl_ou_id,
+            snapshot.orgUnits
+          )
+            ? targetPlan.ppl_ou_id
+            : null,
+          outcome: "BLOCKED",
+          entityTable: "probation_plans",
+          summary: guard.message,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: guard.code,
+          message: guard.message,
+        };
+      }
+
+      return {
+        ok: true,
+        message: guard.message,
+      };
+    },
+    [
+      activeMember,
+      appendHrAuditEvent,
+      snapshot.orgUnits,
+      teamFloor.probationPlans,
+    ]
+  );
+
+  const attemptAuditLogTamperAction = React.useCallback(
+    (operation: "UPDATE" | "DELETE", audId: string): AuditLogTamperGuardResult => {
+      const guard = attemptAuditLogTamper({ operation, audId });
+      appendHrAuditEvent({
+        action: `AUDIT_LOG_${operation}_BLOCKED`,
+        targetId: audId,
+        ouId: null,
+        outcome: "BLOCKED",
+        entityTable: "audit_logs",
+        summary: guard.message,
+      });
+      return guard;
+    },
+    [appendHrAuditEvent]
+  );
+
+  const simulatePresignGetBurst = React.useCallback((): SimulatePresignBurstResult => {
+    const isAuthorized =
+      (activeMember.isOwner || activeMember.mem_is_dpo) &&
+      activeMember.capabilities.has("compliance.audit.view");
+    if (!isAuthorized) {
+      return {
+        ok: false,
+        code: "403_DPO_OR_OWNER_REQUIRED",
+        rolling10MinCount: 0,
+        message:
+          "403 Forbidden (403_DPO_OR_OWNER_REQUIRED): Simulating vault bulk-download anomaly triage requires ORG_OWNER or DPO access.",
+      };
+    }
+
+    const nowMs = Date.now();
+    const nowUtc = new Date(nowMs).toISOString();
+    const burstCount = 26;
+    const sampleDocId = selfService.documents[0]?.doc_id ?? "doc-me-001";
+    const rollingIds = hrOps.presignGetEvents.map((e) => e.evt_id);
+    const burstEvents: VaultPresignGetEvent[] = [];
+
+    for (let idx = 0; idx < burstCount; idx += 1) {
+      const evtId = nextSequentialId("psg", rollingIds);
+      rollingIds.push(evtId);
+      burstEvents.push({
+        evt_id: evtId,
+        actor_mem_id: activeMember.mem_id,
+        doc_id: sampleDocId,
+        timestamp_ms: nowMs,
+        created_at_utc: nowUtc,
+      });
+    }
+
+    const combinedEvents = [...burstEvents, ...hrOps.presignGetEvents];
+    const anomalyEval = evaluatePresignGetAnomaly({
+      presignEvents: combinedEvents,
+      actorUserId: activeMember.mem_id,
+      referenceTimestampMs: nowMs,
+      actorDisplayName: activeMember.emp_legal_full_name,
+      orgId: snapshot.organization.org_id,
+      existingIncidents: probationCompliance.securityIncidents,
+    });
+
+    setHrOps((prev) => {
+      const nextAudIds = prev.auditEvents.map((a) => a.aud_id);
+      const aud1 = nextSequentialId("aud-hr", nextAudIds);
+      nextAudIds.push(aud1);
+      const aud2 = nextSequentialId("aud-hr", nextAudIds);
+      return {
+        ...prev,
+        presignGetEvents: [...burstEvents, ...prev.presignGetEvents],
+        auditEvents: [
+          {
+            aud_id: aud2,
+            aud_org_id: snapshot.organization.org_id,
+            aud_actor_mem_id: "system-anomaly-detector",
+            aud_actor_name: "Vault Anomaly Monitor",
+            aud_actor_type: "SYSTEM",
+            aud_entity_table: "security_incidents",
+            aud_action: "VAULT_PRESIGN_BURST_ANOMALY",
+            aud_target_id: anomalyEval.proposedIncident?.inc_id ?? sampleDocId,
+            aud_ou_id: null,
+            aud_outcome: "ALERT",
+            aud_retention_months: 24,
+            aud_summary: anomalyEval.summary,
+            aud_created_at_utc: nowUtc,
+          },
+          {
+            aud_id: aud1,
+            aud_org_id: snapshot.organization.org_id,
+            aud_actor_mem_id: activeMember.mem_id,
+            aud_actor_name: activeMember.emp_legal_full_name,
+            aud_actor_type: "HUMAN",
+            aud_entity_table: "employee_documents",
+            aud_action: "DOC_PRESIGN_GET",
+            aud_target_id: sampleDocId,
+            aud_ou_id: null,
+            aud_outcome: "ALLOWED",
+            aud_retention_months: 24,
+            aud_summary: `Simulated ${burstCount} DOC_PRESIGN_GET vault downloads (${anomalyEval.rolling10MinCount} in rolling 10-minute window).`,
+            aud_created_at_utc: nowUtc,
+          },
+          ...prev.auditEvents,
+        ],
+      };
+    });
+
+    if (anomalyEval.isAnomaly && anomalyEval.proposedIncident) {
+      const createdOrUpdatedIncident = anomalyEval.proposedIncident;
+      const outboxAlert = anomalyEval.proposedOutboxAlert;
+
+      setProbationCompliance((prev) => {
+        const exists = prev.securityIncidents.some(
+          (inc) => inc.inc_id === createdOrUpdatedIncident.inc_id
+        );
+        const nextIncidents = exists
+          ? prev.securityIncidents.map((inc) =>
+              inc.inc_id === createdOrUpdatedIncident.inc_id
+                ? createdOrUpdatedIncident
+                : inc
+            )
+          : [createdOrUpdatedIncident, ...prev.securityIncidents];
+
+        const nextAlertId = nextSequentialId(
+          "obx-sec",
+          prev.complianceOutboxAlerts.map((a) => a.obx_id)
+        );
+        const nextAlerts =
+          outboxAlert && !exists
+            ? [
+                { ...outboxAlert, obx_id: nextAlertId },
+                ...prev.complianceOutboxAlerts,
+              ]
+            : prev.complianceOutboxAlerts;
+
+        return {
+          ...prev,
+          securityIncidents: nextIncidents,
+          complianceOutboxAlerts: nextAlerts,
+        };
+      });
+    }
+
+    return {
+      ok: true,
+      rolling10MinCount: anomalyEval.rolling10MinCount,
+      incident: anomalyEval.proposedIncident,
+      message: anomalyEval.summary,
+    };
+  }, [
+    activeMember,
+    hrOps.presignGetEvents,
+    probationCompliance.securityIncidents,
+    selfService.documents,
+    snapshot.organization.org_id,
+  ]);
+
+  const createSecurityIncident = React.useCallback(
+    (input: SecurityIncidentMutationInput): CreateSecurityIncidentResult => {
+      const nowUtc = new Date().toISOString();
+      const validation = validateSecurityIncidentMutation({
+        actor: activeMember,
+        input,
+        referenceNowIsoUtc: nowUtc,
+      });
+
+      if (!validation.ok) {
+        appendHrAuditEvent({
+          action: "SECURITY_INCIDENT_BLOCKED",
+          targetId: "incident-draft",
+          ouId: null,
+          outcome: "BLOCKED",
+          entityTable: "security_incidents",
+          summary: `${validation.code}: ${validation.message}`,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: validation.code,
+          message: validation.message,
+        };
+      }
+
+      const year = validation.reportingYear;
+      const existingYearCount = probationCompliance.securityIncidents.filter(
+        (inc) => inc.inc_reporting_year === year
+      ).length;
+      const seq = String(existingYearCount + 1).padStart(3, "0");
+      const incId = nextSequentialId(
+        `inc-${year}`,
+        probationCompliance.securityIncidents.map((i) => i.inc_id)
+      );
+      const incRefCode = `INC-${year}-${seq}`;
+
+      const created: WorkspaceSecurityIncident = {
+        inc_id: incId,
+        inc_org_id: snapshot.organization.org_id,
+        inc_ref_code: incRefCode,
+        inc_title: validation.cleanedTitle,
+        inc_description: validation.cleanedDescription,
+        inc_status: input.inc_status ?? "TRIAGE",
+        inc_impact_confidentiality: input.inc_impact_confidentiality,
+        inc_impact_integrity: input.inc_impact_integrity,
+        inc_impact_availability: input.inc_impact_availability,
+        inc_involves_spi: input.inc_involves_spi,
+        inc_affected_subjects_count: input.inc_affected_subjects_count,
+        inc_is_notifiable_breach: validation.timers.inc_is_notifiable_breach,
+        inc_discovered_at: validation.timers.inc_discovered_at,
+        inc_npc_72h_due_at: validation.timers.inc_npc_72h_due_at,
+        inc_npc_5d_full_due_at: validation.timers.inc_npc_5d_full_due_at,
+        inc_npc_notified_at:
+          input.inc_status === "NPC_NOTIFIED" ? nowUtc : null,
+        inc_dbnms_ticket_ref: validation.cleanedDbnmsRef,
+        inc_remediation_summary: validation.cleanedRemediation,
+        inc_reporting_year: year,
+        inc_source: "MANUAL_LOG",
+        inc_anomaly_actor_mem_id: null,
+        inc_anomaly_window_start_ms: null,
+        inc_created_by_mem_id: activeMember.mem_id,
+        inc_updated_at_utc: nowUtc,
+      };
+
+      setProbationCompliance((prev) => ({
+        ...prev,
+        securityIncidents: [created, ...prev.securityIncidents],
+      }));
+
+      appendHrAuditEvent({
+        action: "SECURITY_INCIDENT_LOGGED",
+        targetId: created.inc_id,
+        ouId: null,
+        outcome: created.inc_is_notifiable_breach ? "ALERT" : "ALLOWED",
+        entityTable: "security_incidents",
+        summary: `Logged ${created.inc_ref_code}: ${validation.message}`,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        incident: created,
+        message: `Logged ${created.inc_ref_code}. ${validation.message}`,
+      };
+    },
+    [
+      activeMember,
+      appendHrAuditEvent,
+      probationCompliance.securityIncidents,
+      snapshot.organization.org_id,
+    ]
+  );
+
+  const updateSecurityIncident = React.useCallback(
+    (input: UpdateSecurityIncidentInput): CreateSecurityIncidentResult => {
+      const existing = probationCompliance.securityIncidents.find(
+        (inc) => inc.inc_id === input.incId
+      );
+      if (!existing) {
+        return {
+          ok: false,
+          code: "404_INCIDENT_NOT_FOUND",
+          message: "Security incident record could not be found.",
+        };
+      }
+
+      const nowUtc = new Date().toISOString();
+      const validation = validateSecurityIncidentMutation({
+        actor: activeMember,
+        input: {
+          inc_title: existing.inc_title,
+          inc_description: existing.inc_description,
+          inc_status: input.inc_status,
+          inc_impact_confidentiality: existing.inc_impact_confidentiality,
+          inc_impact_integrity: existing.inc_impact_integrity,
+          inc_impact_availability: existing.inc_impact_availability,
+          inc_involves_spi: existing.inc_involves_spi,
+          inc_affected_subjects_count: existing.inc_affected_subjects_count,
+          inc_discovered_at: existing.inc_discovered_at,
+          inc_npc_notified_at:
+            input.inc_status === "NPC_NOTIFIED"
+              ? existing.inc_npc_notified_at ?? nowUtc
+              : existing.inc_npc_notified_at,
+          inc_dbnms_ticket_ref:
+            input.inc_dbnms_ticket_ref ?? existing.inc_dbnms_ticket_ref,
+          inc_remediation_summary: input.inc_remediation_summary,
+        },
+        referenceNowIsoUtc: nowUtc,
+      });
+
+      if (!validation.ok) {
+        return {
+          ok: false,
+          code: validation.code,
+          message: validation.message,
+        };
+      }
+
+      const nextNotifiedAt =
+        input.inc_status === "NPC_NOTIFIED"
+          ? existing.inc_npc_notified_at ?? nowUtc
+          : existing.inc_npc_notified_at;
+
+      const updated: WorkspaceSecurityIncident = {
+        ...existing,
+        inc_status: input.inc_status,
+        inc_npc_notified_at: nextNotifiedAt,
+        inc_dbnms_ticket_ref: validation.cleanedDbnmsRef,
+        inc_remediation_summary: validation.cleanedRemediation,
+        inc_updated_at_utc: nowUtc,
+      };
+
+      setProbationCompliance((prev) => ({
+        ...prev,
+        securityIncidents: prev.securityIncidents.map((inc) =>
+          inc.inc_id === existing.inc_id ? updated : inc
+        ),
+      }));
+
+      appendHrAuditEvent({
+        action: `SECURITY_INCIDENT_${input.inc_status}`,
+        targetId: updated.inc_id,
+        ouId: null,
+        outcome: "ALLOWED",
+        entityTable: "security_incidents",
+        summary: `Updated ${updated.inc_ref_code} status to ${updated.inc_status}${updated.inc_npc_notified_at && input.inc_status === "NPC_NOTIFIED" ? ` (inc_npc_notified_at: ${updated.inc_npc_notified_at})` : ""}${updated.inc_dbnms_ticket_ref ? ` · DBNMS ${updated.inc_dbnms_ticket_ref}` : ""}.`,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        incident: updated,
+        message: `Updated ${updated.inc_ref_code} to ${updated.inc_status}${input.inc_status === "NPC_NOTIFIED" ? ` and stamped inc_npc_notified_at (${updated.inc_npc_notified_at})` : ""}.`,
+      };
+    },
+    [activeMember, appendHrAuditEvent, probationCompliance.securityIncidents]
+  );
+
+  const generateDbnmsAsirPacket = React.useCallback(
+    (year: number): GenerateAsirPacketResult => {
+      const isAuthorized =
+        (activeMember.isOwner || activeMember.mem_is_dpo) &&
+        activeMember.capabilities.has("compliance.asir.export");
+      if (!isAuthorized) {
+        return {
+          ok: false,
+          code: "403_DPO_OR_OWNER_REQUIRED",
+          message:
+            "403 Forbidden (403_DPO_OR_OWNER_REQUIRED): Generating DBNMS / ASIR annual security packets requires ORG_OWNER or designated DPO authorization.",
+        };
+      }
+
+      const dpoMembership = snapshot.memberships.find(
+        (m) => m.mem_status === "ACTIVE" && m.mem_is_dpo === true
+      );
+      const dpoEmployee = dpoMembership
+        ? snapshot.employees.find((e) => e.emp_id === dpoMembership.mem_emp_id)
+        : null;
+      const dpoName =
+        dpoEmployee?.emp_legal_full_name ?? activeMember.emp_legal_full_name;
+
+      const nowUtc = new Date().toISOString();
+      const packet = buildDbnmsAsirPacket({
+        year,
+        incidents: probationCompliance.securityIncidents,
+        orgName: snapshot.organization.org_name,
+        dpoName,
+        generatedAtIso: nowUtc,
+      });
+
+      const uniquePacket: WorkspaceDbnmsAsirPacket = {
+        ...packet,
+        asir_id: nextSequentialId(
+          `asir-${year}`,
+          probationCompliance.asirPackets.map((p) => p.asir_id)
+        ),
+      };
+
+      setProbationCompliance((prev) => ({
+        ...prev,
+        asirPackets: [uniquePacket, ...prev.asirPackets],
+      }));
+
+      appendHrAuditEvent({
+        action: uniquePacket.isZeroIncidentDeclaration
+          ? "ASIR_ZERO_INCIDENT_PACKET_GENERATED"
+          : "ASIR_PACKET_GENERATED",
+        targetId: uniquePacket.asir_id,
+        ouId: null,
+        outcome: "ALLOWED",
+        entityTable: "security_incidents",
+        summary: `Generated ${uniquePacket.year} ${uniquePacket.isZeroIncidentDeclaration ? "Zero-Incident ASIR Declaration Packet (NPC Advisory No. 2026-03)" : `DBNMS / ASIR Summary (${uniquePacket.totalIncidents} incidents)`} · ${uniquePacket.manifestSha256}.`,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        packet: uniquePacket,
+        message: uniquePacket.isZeroIncidentDeclaration
+          ? `Generated ${year} Zero-Incident ASIR Declaration Packet (${uniquePacket.asir_id} · ${uniquePacket.manifestSha256}) ready for DBNMS filing by ${uniquePacket.filing_deadline_iso}.`
+          : `Generated ${year} DBNMS / ASIR Summary Packet (${uniquePacket.asir_id} · ${uniquePacket.totalIncidents} incidents · ${uniquePacket.manifestSha256}).`,
+      };
+    },
+    [
+      activeMember,
+      appendHrAuditEvent,
+      probationCompliance.asirPackets,
+      probationCompliance.securityIncidents,
+      snapshot.employees,
+      snapshot.memberships,
+      snapshot.organization.org_name,
+    ]
+  );
+
+  const toggleAiGovernanceFeature = React.useCallback(
+    (input: ToggleAiGovernanceInput): WorkspaceActionResult => {
+      const validation = validateAiGovernanceToggle({
+        actor: activeMember,
+        nextEnabled: input.nextEnabled,
+        piaAttested: input.piaAttested,
+      });
+
+      const nowUtc = new Date().toISOString();
+      if (!validation.ok) {
+        appendHrAuditEvent({
+          action: "AI_GOVERNANCE_TOGGLE_BLOCKED",
+          targetId: snapshot.organization.org_id,
+          ouId: null,
+          outcome: "BLOCKED",
+          entityTable: "organizations",
+          summary: `${validation.code}: ${validation.message}`,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: validation.code,
+          message: validation.message,
+        };
+      }
+
+      setSnapshot((prev) => ({
+        ...prev,
+        organization: {
+          ...prev.organization,
+          org_ai_features_enabled: validation.nextEnabled,
+        },
+      }));
+
+      appendHrAuditEvent({
+        action: validation.nextEnabled
+          ? "AI_GOVERNANCE_ENABLED"
+          : "AI_GOVERNANCE_DISABLED",
+        targetId: snapshot.organization.org_id,
+        ouId: null,
+        outcome: "ALLOWED",
+        entityTable: "organizations",
+        summary: validation.message,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        message: validation.message,
+      };
+    },
+    [activeMember, appendHrAuditEvent, snapshot.organization.org_id]
   );
 
   const submitSelfPresencePunch = React.useCallback(
@@ -3418,6 +4279,16 @@ export function WorkspaceStateProvider({
         documents: [receiptDocument, ...prev.documents],
       }));
 
+      appendHrAuditEvent({
+        action: "PROBATION_EVALUATION_ACKNOWLEDGED",
+        targetId: targetPlan.ppl_id,
+        ouId: targetPlan.ppl_ou_id,
+        outcome: "ALLOWED",
+        entityTable: "probation_plans",
+        summary: `Employee ${activeMember.emp_legal_full_name} e-acknowledged probation evaluation (${certificate.esg_pdf_sha256_hash}); receipt ${receiptDocId} archived under CIVIL_CONTRACT_4Y.`,
+        createdAtUtc: nowUtc,
+      });
+
       return {
         ok: true,
         message: `Recorded probation evaluation e-acknowledgment (${certificate.esg_pdf_sha256_hash}) and appended receipt ${receiptDocId} to your 201 Vault under CIVIL_CONTRACT_4Y.`,
@@ -3425,50 +4296,11 @@ export function WorkspaceStateProvider({
     },
     [
       activeMember,
+      appendHrAuditEvent,
       selfService.documents,
       snapshot.employees,
       snapshot.organization.org_id,
       teamFloor.probationPlans,
-    ]
-  );
-
-  const appendHrAuditEvent = React.useCallback(
-    (entry: {
-      readonly action: string;
-      readonly targetId: string;
-      readonly ouId: string | null;
-      readonly outcome: "ALLOWED" | "BLOCKED" | "ALERT";
-      readonly summary: string;
-      readonly createdAtUtc?: string;
-    }) => {
-      const nowUtc = entry.createdAtUtc ?? new Date().toISOString();
-      setHrOps((prev) => {
-        const nextAudId = nextSequentialId(
-          "aud-hr",
-          prev.auditEvents.map((a) => a.aud_id)
-        );
-        const created: WorkspaceHrAuditEvent = {
-          aud_id: nextAudId,
-          aud_org_id: snapshot.organization.org_id,
-          aud_actor_mem_id: activeMember.mem_id,
-          aud_actor_name: activeMember.emp_legal_full_name,
-          aud_action: entry.action,
-          aud_target_id: entry.targetId,
-          aud_ou_id: entry.ouId,
-          aud_outcome: entry.outcome,
-          aud_summary: entry.summary,
-          aud_created_at_utc: nowUtc,
-        };
-        return {
-          ...prev,
-          auditEvents: [created, ...prev.auditEvents],
-        };
-      });
-    },
-    [
-      activeMember.emp_legal_full_name,
-      activeMember.mem_id,
-      snapshot.organization.org_id,
     ]
   );
 
@@ -3543,6 +4375,17 @@ export function WorkspaceStateProvider({
         referenceNowMs: nowMs,
       });
 
+      const complianceAnomaly = anomaly.isAnomaly
+        ? evaluatePresignGetAnomaly({
+            presignEvents: combinedEvents,
+            actorUserId: activeMember.mem_id,
+            referenceTimestampMs: nowMs,
+            actorDisplayName: activeMember.emp_legal_full_name,
+            orgId: snapshot.organization.org_id,
+            existingIncidents: probationCompliance.securityIncidents,
+          })
+        : null;
+
       setHrOps((prev) => {
         const nextAudIds = prev.auditEvents.map((a) => a.aud_id);
         const addedAudits: WorkspaceHrAuditEvent[] = [];
@@ -3554,10 +4397,13 @@ export function WorkspaceStateProvider({
           aud_org_id: snapshot.organization.org_id,
           aud_actor_mem_id: activeMember.mem_id,
           aud_actor_name: activeMember.emp_legal_full_name,
+          aud_actor_type: "HUMAN",
+          aud_entity_table: "employee_documents",
           aud_action: "DOC_PRESIGN_GET",
           aud_target_id: targetDoc.doc_id,
           aud_ou_id: targetDoc.doc_ou_id,
           aud_outcome: "ALLOWED",
+          aud_retention_months: 24,
           aud_summary:
             incrementCount > 1
               ? `Simulated ${incrementCount} DOC_PRESIGN_GET requests for ${targetDoc.doc_id} (${anomaly.rolling10MinCount} in 10m window).`
@@ -3571,13 +4417,17 @@ export function WorkspaceStateProvider({
           addedAudits.push({
             aud_id: anomalyAudId,
             aud_org_id: snapshot.organization.org_id,
-            aud_actor_mem_id: activeMember.mem_id,
-            aud_actor_name: activeMember.emp_legal_full_name,
+            aud_actor_mem_id: "system-anomaly-detector",
+            aud_actor_name: "Vault Anomaly Monitor",
+            aud_actor_type: "SYSTEM",
+            aud_entity_table: "security_incidents",
             aud_action: "VAULT_PRESIGN_BURST_ANOMALY",
-            aud_target_id: targetDoc.doc_id,
+            aud_target_id:
+              complianceAnomaly?.proposedIncident?.inc_id ?? targetDoc.doc_id,
             aud_ou_id: targetDoc.doc_ou_id,
             aud_outcome: "ALERT",
-            aud_summary: anomaly.summary,
+            aud_retention_months: 24,
+            aud_summary: complianceAnomaly?.summary ?? anomaly.summary,
             aud_created_at_utc: nowUtc,
           });
         }
@@ -3589,17 +4439,51 @@ export function WorkspaceStateProvider({
         };
       });
 
+      if (complianceAnomaly?.isAnomaly && complianceAnomaly.proposedIncident) {
+        const incidentRecord = complianceAnomaly.proposedIncident;
+        const alertRecord = complianceAnomaly.proposedOutboxAlert;
+        setProbationCompliance((prev) => {
+          const exists = prev.securityIncidents.some(
+            (inc) => inc.inc_id === incidentRecord.inc_id
+          );
+          const nextIncidents = exists
+            ? prev.securityIncidents.map((inc) =>
+                inc.inc_id === incidentRecord.inc_id ? incidentRecord : inc
+              )
+            : [incidentRecord, ...prev.securityIncidents];
+          const nextAlertId = nextSequentialId(
+            "obx-sec",
+            prev.complianceOutboxAlerts.map((a) => a.obx_id)
+          );
+          const nextAlerts =
+            alertRecord && !exists
+              ? [
+                  { ...alertRecord, obx_id: nextAlertId },
+                  ...prev.complianceOutboxAlerts,
+                ]
+              : prev.complianceOutboxAlerts;
+          return {
+            ...prev,
+            securityIncidents: nextIncidents,
+            complianceOutboxAlerts: nextAlerts,
+          };
+        });
+      }
+
       return {
         ok: true,
         descriptor: decision.descriptor,
         anomaly,
-        message: anomaly.isAnomaly ? anomaly.summary : decision.message,
+        message: anomaly.isAnomaly
+          ? complianceAnomaly?.summary ?? anomaly.summary
+          : decision.message,
       };
     },
     [
       activeMember,
       appendHrAuditEvent,
       hrOps.presignGetEvents,
+      probationCompliance.securityIncidents,
       selfService.documents,
       snapshot.orgUnits,
       snapshot.organization.org_id,
@@ -4837,6 +5721,7 @@ export function WorkspaceStateProvider({
     setTeamFloor(createInitialWorkspaceTeamFloorState());
     setSelfService(createInitialWorkspaceSelfServiceState());
     setHrOps(createInitialWorkspaceHrOpsState());
+    setProbationCompliance(createInitialWorkspaceProbationComplianceState());
   }, []);
 
   const value = React.useMemo<WorkspaceStateContextValue>(
@@ -4876,6 +5761,11 @@ export function WorkspaceStateProvider({
       disposalCertificates: hrOps.disposalCertificates,
       dolePackets: hrOps.dolePackets,
       hrAuditEvents: hrOps.auditEvents,
+      auditLogs: hrOps.auditEvents,
+      probationTemplates: probationCompliance.probationTemplates,
+      securityIncidents: probationCompliance.securityIncidents,
+      complianceOutboxAlerts: probationCompliance.complianceOutboxAlerts,
+      asirPackets: probationCompliance.asirPackets,
       switchActiveMember,
       applySetupConfiguration,
       addOrgUnit,
@@ -4901,6 +5791,15 @@ export function WorkspaceStateProvider({
       saveTeamShiftSchedule,
       submitProbationRecommendation,
       finalizeProbationOutcome,
+      commitProbationOutcome: finalizeProbationOutcome,
+      saveProbationTemplate,
+      attemptLockedCriteriaMutation,
+      attemptAuditLogTamperAction,
+      simulatePresignGetBurst,
+      createSecurityIncident,
+      updateSecurityIncident,
+      generateDbnmsAsirPacket,
+      toggleAiGovernanceFeature,
       submitSelfPresencePunch,
       submitSelfDtrException,
       uploadSelfDocumentMetadata,
@@ -4926,6 +5825,7 @@ export function WorkspaceStateProvider({
       teamFloor,
       selfService,
       hrOps,
+      probationCompliance,
       actorRank,
       activeMember,
       switchableMembers,
@@ -4954,6 +5854,14 @@ export function WorkspaceStateProvider({
       saveTeamShiftSchedule,
       submitProbationRecommendation,
       finalizeProbationOutcome,
+      saveProbationTemplate,
+      attemptLockedCriteriaMutation,
+      attemptAuditLogTamperAction,
+      simulatePresignGetBurst,
+      createSecurityIncident,
+      updateSecurityIncident,
+      generateDbnmsAsirPacket,
+      toggleAiGovernanceFeature,
       submitSelfPresencePunch,
       submitSelfDtrException,
       uploadSelfDocumentMetadata,

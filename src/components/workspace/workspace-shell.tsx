@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
+  ClipboardCheck,
   Clock,
   FileLock2,
   FlaskConical,
@@ -14,6 +15,7 @@ import {
   LogOut,
   Menu,
   RotateCcw,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   UserCheck,
@@ -66,6 +68,8 @@ const NAV_ICON_MAP: Record<
   dashboard: LayoutDashboard,
   vault: FileLock2,
   onboarding: UserPlus,
+  probation: ClipboardCheck,
+  compliance: ShieldAlert,
   governance: FolderTree,
   roster: Users,
   operations: Clock,

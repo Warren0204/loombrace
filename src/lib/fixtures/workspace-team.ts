@@ -26,7 +26,11 @@ export type OnboardingCohortKind =
   | "INCOMING_PREBOARDING"
   | "PROBATIONARY_ACTIVE";
 
-export type ProbationTrackCode = "PH_1_5_6" | "PH_3_5" | "GLOBAL_30_60_90";
+export type ProbationTrackCode =
+  | "PH_1_5_6"
+  | "PH_3_5"
+  | "GLOBAL_30_60_90"
+  | "CUSTOM";
 
 export type ProbationMilestoneKind = "CHECK_IN" | "FORMAL_EVALUATION";
 
@@ -42,10 +46,13 @@ export type ProbationManagerRecommendation =
   | "RECOMMEND_REGULARIZATION"
   | "RECOMMEND_NON_REGULARIZATION";
 
-export type ProbationFinalOutcome =
-  | "REGULARIZED"
-  | "EXTENDED"
-  | "NON_REGULARIZATION";
+export type ProbationOutcomeEnum =
+  | "REGULARIZE"
+  | "CONTINUE_PROBATION"
+  | "EXTEND_PROBATION"
+  | "NON_REGULARIZE";
+
+export type ProbationFinalOutcome = ProbationOutcomeEnum;
 
 export interface WorkspaceTeamShiftSchedule {
   readonly sch_id: string;
@@ -119,9 +126,13 @@ export interface WorkspaceProbationPlan {
   readonly ppl_track_code: ProbationTrackCode;
   readonly ppl_track_label: string;
   readonly ppl_start_date: string;
+  readonly ppl_actual_start_date: string;
   readonly ppl_ceiling_days: number;
   readonly ppl_ceiling_end_date: string;
+  readonly ppl_extended_end_date?: string | null;
+  readonly ppl_extension_doc_id?: string | null;
   readonly ppl_current_day: number;
+  readonly ppl_signed_esg_id: string | null;
   readonly ppl_locked_at: string;
   readonly ppl_locked_criteria_sha256: string;
   readonly ppl_locked_criteria_json: LockedDay1CriteriaSnapshot;
@@ -130,6 +141,7 @@ export interface WorkspaceProbationPlan {
   readonly evl_recommendation_by_mem_id: string | null;
   readonly evl_recommendation_at_utc: string | null;
   readonly evl_final_outcome: ProbationFinalOutcome | null;
+  readonly evl_outcome_notes?: string | null;
   readonly evl_finalized_by_mem_id: string | null;
   readonly evl_finalized_at_utc: string | null;
   readonly evl_acknowledged_at: string | null;
@@ -427,9 +439,13 @@ export function createInitialProbationPlans(): WorkspaceProbationPlan[] {
       ppl_track_code: "PH_1_5_6",
       ppl_track_label: "Philippines 1-5-6 Statutory Track",
       ppl_start_date: "2026-07-09",
+      ppl_actual_start_date: "2026-07-09",
       ppl_ceiling_days: 180,
       ppl_ceiling_end_date: "2027-01-05",
+      ppl_extended_end_date: null,
+      ppl_extension_doc_id: null,
       ppl_current_day: 156,
+      ppl_signed_esg_id: "esg-me-000",
       ppl_locked_at: "2026-07-09 08:15 PHT",
       ppl_locked_criteria_sha256: "sha256:c109a4e2…07b8",
       ppl_locked_criteria_json: {
@@ -480,9 +496,13 @@ export function createInitialProbationPlans(): WorkspaceProbationPlan[] {
       ppl_track_code: "PH_3_5",
       ppl_track_label: "Philippines 3-5 Statutory Track",
       ppl_start_date: "2026-06-12",
+      ppl_actual_start_date: "2026-06-12",
       ppl_ceiling_days: 180,
       ppl_ceiling_end_date: "2026-12-09",
+      ppl_extended_end_date: null,
+      ppl_extension_doc_id: null,
       ppl_current_day: 183,
+      ppl_signed_esg_id: "esg-ppl-002",
       ppl_locked_at: "2026-06-12 08:40 PHT",
       ppl_locked_criteria_sha256: "sha256:4e82b1d0…92f3",
       ppl_locked_criteria_json: {
@@ -517,6 +537,67 @@ export function createInitialProbationPlans(): WorkspaceProbationPlan[] {
       evl_recommendation_by_mem_id: null,
       evl_recommendation_at_utc: null,
       evl_final_outcome: null,
+      evl_finalized_by_mem_id: null,
+      evl_finalized_at_utc: null,
+      evl_acknowledged_at: null,
+      evl_acknowledged_by_mem_id: null,
+      evl_acknowledgment_signature: null,
+      evl_acknowledgment_sha256: null,
+      evl_acknowledgment_receipt_doc_id: null,
+    },
+    {
+      ppl_id: "ppl-003",
+      ppl_org_id: WORKSPACE_ORG_ID,
+      ppl_emp_id: "emp-012",
+      ppl_ou_id: "ou-finance",
+      ppl_track_code: "PH_1_5_6",
+      ppl_track_label: "Philippines 1-5-6 Statutory Track",
+      ppl_start_date: "2026-07-25",
+      ppl_actual_start_date: "2026-07-25",
+      ppl_ceiling_days: 180,
+      ppl_ceiling_end_date: "2027-01-21",
+      ppl_extended_end_date: null,
+      ppl_extension_doc_id: null,
+      ppl_current_day: 140,
+      ppl_signed_esg_id: "esg-ppl-003",
+      ppl_locked_at: "2026-07-25 09:00 PHT",
+      ppl_locked_criteria_sha256: "sha256:9b34f712…e20c",
+      ppl_locked_criteria_json: {
+        rubricVersion: "CW-RUBRIC-2026.1",
+        passingScorePercent: 85,
+        statutoryBasis:
+          "Labor Code Art. 296 — Reasonable regularization standards communicated and signed on Day 1.",
+        standardsCommunicatedOnDay1: true,
+        items: [
+          {
+            criterionCode: "FIN-REC",
+            domain: "Close Accuracy & Reconciliation Integrity",
+            targetMetric:
+              "Complete monthly GL reconciliations with >= 99% variance accuracy.",
+            weightPercent: 45,
+          },
+          {
+            criterionCode: "BIR-TIM",
+            domain: "Statutory Tax & Regulatory Timeliness",
+            targetMetric:
+              "100% on-time preparation of monthly BIR/SSS remittance workpapers.",
+            weightPercent: 35,
+          },
+          {
+            criterionCode: "AUD-DOC",
+            domain: "Audit Trail & Data Confidentiality",
+            targetMetric:
+              "Zero RA 10173 data exposure incidents and complete voucher sign-offs.",
+            weightPercent: 20,
+          },
+        ],
+      },
+      evl_manager_recommendation: null,
+      evl_supervisor_notes: null,
+      evl_recommendation_by_mem_id: null,
+      evl_recommendation_at_utc: null,
+      evl_final_outcome: null,
+      evl_outcome_notes: null,
       evl_finalized_by_mem_id: null,
       evl_finalized_at_utc: null,
       evl_acknowledged_at: null,
@@ -589,6 +670,42 @@ export function createInitialProbationMilestones(): WorkspaceProbationMilestone[
       evl_reviewer_label: "People Manager -> HR Final Sign-Off",
       evl_summary:
         "Overdue formal evaluation past Day-180 ceiling (2026-12-09). Escalate immediately to HR/Owner for statutory status confirmation.",
+    },
+    {
+      evl_id: "evl-006",
+      evl_ppl_id: "ppl-003",
+      evl_day_offset: 30,
+      evl_due_date: "2026-08-24",
+      evl_kind: "CHECK_IN",
+      evl_title: "Month-1 Finance Onboarding Check-In",
+      evl_status: "COMPLETED",
+      evl_reviewer_label: "Executive Sponsor (Finance & Executive)",
+      evl_summary:
+        "Month-1 reconciliation walkthrough completed against locked Day-1 standards.",
+    },
+    {
+      evl_id: "evl-007",
+      evl_ppl_id: "ppl-003",
+      evl_day_offset: 150,
+      evl_due_date: "2026-12-22",
+      evl_kind: "FORMAL_EVALUATION",
+      evl_title: "Month-5 Formal Regularization Review",
+      evl_status: "DUE_SOON",
+      evl_reviewer_label: "Executive Sponsor -> HR Final Sign-Off",
+      evl_summary:
+        "Approaching Day-150 formal review window (T-10 days; 40 days remaining before 2027-01-21 statutory ceiling).",
+    },
+    {
+      evl_id: "evl-008",
+      evl_ppl_id: "ppl-003",
+      evl_day_offset: 180,
+      evl_due_date: "2027-01-21",
+      evl_kind: "FORMAL_EVALUATION",
+      evl_title: "Statutory 180-Day Regularization Cutoff",
+      evl_status: "UPCOMING",
+      evl_reviewer_label: "Global People Admin / Org Owner",
+      evl_summary:
+        "Written statutory decision must be served prior to 2027-01-21 under Labor Code Art. 296.",
     },
   ];
 }

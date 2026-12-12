@@ -592,6 +592,25 @@ export function evaluatePresignedGetAccess(params: {
 }
 
 /**
+ * Shared deterministic rolling 10-minute reference timestamp across `/vault`
+ * and `/compliance` so both screens compute identical anomaly windows without
+ * calling `Date.now()` during render.
+ */
+export function resolvePresignAnomalyReferenceMs(
+  events: readonly VaultPresignGetEvent[],
+  actorMemId?: string
+): number {
+  let latest = 0;
+  for (const evt of events) {
+    if (actorMemId && evt.actor_mem_id !== actorMemId) continue;
+    if (evt.timestamp_ms > latest) {
+      latest = evt.timestamp_ms;
+    }
+  }
+  return latest;
+}
+
+/**
  * Evaluates rolling 10-minute `DOC_PRESIGN_GET` access volume per actor and
  * raises a preview anomaly alert when downloads exceed 25 (`> 25`).
  */

@@ -318,7 +318,10 @@ export function MeProbationTab({
               )}
               {ownPlan.evl_final_outcome && (
                 <p className="font-mono text-[11px] font-semibold text-status-working-fg">
-                  HR/Owner Final Statutory Outcome: {ownPlan.evl_final_outcome}{" "}
+                  HR/Owner Final Statutory Outcome: {ownPlan.evl_final_outcome}
+                  {ownPlan.ppl_extended_end_date
+                    ? ` · Extended Ceiling ${ownPlan.ppl_extended_end_date} (${ownPlan.ppl_extension_doc_id})`
+                    : ""}{" "}
                   ({ownPlan.evl_finalized_at_utc})
                 </p>
               )}

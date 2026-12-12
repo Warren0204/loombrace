@@ -40,7 +40,20 @@ export type VaultDocumentType =
   | "POLICY_ACK"
   | "HEALTH_PEME"
   | "NOTARIZED_ENF"
-  | "GLOBAL_COMPLIANCE";
+  | "GLOBAL_COMPLIANCE"
+  | "PROBATION_EXTENSION";
+
+export const VAULT_DOCUMENT_TYPE_LABELS: Record<VaultDocumentType, string> = {
+  CONTRACT: "Employment Contract",
+  GOV_ID: "Government ID / Statutory Record",
+  TAX_BIR: "BIR Tax Filing",
+  CLEARANCE: "Clearance",
+  POLICY_ACK: "Policy Acknowledgment",
+  HEALTH_PEME: "HEALTH_PEME · SPI",
+  NOTARIZED_ENF: "Tier-2 Notarized ENF",
+  GLOBAL_COMPLIANCE: "Global Compliance",
+  PROBATION_EXTENSION: "Probation Extension (Bilateral)",
+};
 
 export type VaultAvScanStatus =
   | "CLEAN"
@@ -494,6 +507,59 @@ export function createInitialSelfServiceDocuments(): WorkspaceSelfDocument[] {
       ],
       esg_certificate: null,
       esg_enf_accredited_providers: [...SC_ACCREDITED_ENF_PROVIDERS],
+    },
+    {
+      doc_id: "doc-prob-ext-007",
+      doc_org_id: WORKSPACE_ORG_ID,
+      doc_emp_id: "emp-007",
+      doc_ou_id: "ou-northstar",
+      doc_tpl_code: "TPL-PROB-EXT-BILATERAL",
+      doc_tpl_version: "v2026.1",
+      doc_title: "Bilateral Probation Extension Agreement (Mariwasa Consent)",
+      ...defaultVaultMeta({
+        docId: "doc-prob-ext-007",
+        empId: "emp-007",
+        fileName: "CW-007-bilateral-probation-extension-signed.pdf",
+        docType: "PROBATION_EXTENSION",
+        avStatus: "CLEAN",
+      }),
+      doc_status: "VERIFIED",
+      doc_retention_class: "CIVIL_CONTRACT_4Y",
+      doc_retention_until: "2030-12-10",
+      doc_waiver_days_remaining: null,
+      doc_waiver_window_days: null,
+      doc_rejection_reason: null,
+      doc_file_name: "CW-007-bilateral-probation-extension-signed.pdf",
+      doc_mime_type: "application/pdf",
+      doc_file_bytes: 412_800,
+      doc_submitted_at_utc: "2026-12-10T05:20:00Z",
+      doc_verified_by_name: "Camille Soriano (Employer Counter-Sign)",
+      doc_verified_at_utc: "2026-12-10T06:05:00Z",
+      doc_sha256_preview: "sha256:7f4c92a1…3d8e",
+      tpl_requires_esign: true,
+      tpl_requires_notarization: false,
+      esg_id: "esg-prob-ext-007",
+      esg_tier: "TIER_1_RA8792",
+      esg_body_clauses: [
+        "1. Voluntary Bilateral Request (Mariwasa Manufacturing v. Leogardo): Employee and employer mutually agree to a limited 30-day probationary extension prior to the 180-day ceiling (2027-01-05) to complete coaching remediation against locked Day-1 standards.",
+        "2. Immutable Day-1 Rubric Reference: Evaluates exclusively against CW-RUBRIC-2026.1 (sha256:c109a4e2…07b8) communicated on Day 1.",
+      ],
+      esg_certificate: {
+        esg_id: "esg-prob-ext-007",
+        esg_signer_usr_id: "usr-007",
+        esg_signer_email: "bea.navarro@cebuwave.example",
+        esg_typed_signature: "Bea Navarro",
+        esg_signed_at: "2026-12-10T05:20:00Z",
+        esg_signer_ip_address: SYNTHETIC_CLIENT_IP_PLACEHOLDER,
+        esg_signer_user_agent: SYNTHETIC_USER_AGENT_SUMMARY,
+        esg_tpl_code: "TPL-PROB-EXT-BILATERAL",
+        esg_tpl_version: "v2026.1",
+        esg_pdf_sha256_hash: "sha256:7f4c92a1…3d8e",
+        esg_consent_recorded: true,
+        esg_statutory_basis:
+          "Mariwasa Manufacturing v. Leogardo & RA 8792 Bilateral Electronic Consent",
+      },
+      esg_enf_accredited_providers: [],
     },
 
     // =========================================================================
@@ -1290,6 +1356,63 @@ export function createInitialSelfServiceDocuments(): WorkspaceSelfDocument[] {
       esg_tier: null,
       esg_body_clauses: [],
       esg_certificate: null,
+      esg_enf_accredited_providers: [],
+    },
+
+    // =========================================================================
+    // emp-012 (Hannah Ocampo · PROBATIONARY · Finance & Executive OU)
+    // Strictly hidden from Scoped HRBP (`ou-ops`)
+    // =========================================================================
+    {
+      doc_id: "doc-fin-prob-012",
+      doc_org_id: WORKSPACE_ORG_ID,
+      doc_emp_id: "emp-012",
+      doc_ou_id: "ou-finance",
+      doc_tpl_code: "TPL-EMP-PROB-DAY1",
+      doc_tpl_version: "v2026.1",
+      doc_title: "Finance Probationary Agreement & Day-1 Standards",
+      ...defaultVaultMeta({
+        docId: "doc-fin-prob-012",
+        empId: "emp-012",
+        fileName: "CW-012-day1-probation-standards.pdf",
+        docType: "CONTRACT",
+        avStatus: "CLEAN",
+      }),
+      doc_status: "VERIFIED",
+      doc_retention_class: "CIVIL_CONTRACT_4Y",
+      doc_retention_until: "2030-07-25",
+      doc_waiver_days_remaining: null,
+      doc_waiver_window_days: null,
+      doc_rejection_reason: null,
+      doc_file_name: "CW-012-day1-probation-standards.pdf",
+      doc_mime_type: "application/pdf",
+      doc_file_bytes: 1_104_200,
+      doc_submitted_at_utc: "2026-07-25T01:00:00Z",
+      doc_verified_by_name: "Camille Soriano",
+      doc_verified_at_utc: "2026-07-25T02:30:00Z",
+      doc_sha256_preview: "sha256:9b34f712…e20c",
+      tpl_requires_esign: true,
+      tpl_requires_notarization: false,
+      esg_id: "esg-ppl-003",
+      esg_tier: "TIER_1_RA8792",
+      esg_body_clauses: [
+        "Confirms probationary engagement under Philippine Labor Code Art. 296 with Finance & Executive regularization criteria communicated and sealed on Day 1.",
+      ],
+      esg_certificate: {
+        esg_id: "esg-ppl-003",
+        esg_signer_usr_id: "usr-012",
+        esg_signer_email: "hannah.ocampo@cebuwave.example",
+        esg_typed_signature: "Hannah Ocampo",
+        esg_signed_at: "2026-07-25T01:00:00Z",
+        esg_signer_ip_address: SYNTHETIC_CLIENT_IP_PLACEHOLDER,
+        esg_signer_user_agent: SYNTHETIC_USER_AGENT_SUMMARY,
+        esg_tpl_code: "TPL-EMP-PROB-DAY1",
+        esg_tpl_version: "v2026.1",
+        esg_pdf_sha256_hash: "sha256:9b34f712…e20c",
+        esg_consent_recorded: true,
+        esg_statutory_basis:
+          "RA 8792 Electronic Commerce Act & Labor Code Art. 296",
+      },
       esg_enf_accredited_providers: [],
     },
   ];

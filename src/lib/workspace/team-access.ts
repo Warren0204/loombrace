@@ -47,6 +47,8 @@ export type WorkspaceShellRoute =
   | "/dashboard"
   | "/vault"
   | "/onboarding"
+  | "/probation"
+  | "/compliance"
   | "/governance"
   | "/roster"
   | "/operations"
@@ -60,6 +62,8 @@ export type WorkspaceNavIconKey =
   | "dashboard"
   | "vault"
   | "onboarding"
+  | "probation"
+  | "compliance"
   | "governance"
   | "roster"
   | "operations"
@@ -874,6 +878,31 @@ export function getAuthorizedSidebarNav(
     });
   }
 
+  if (actor.capabilities.has("probation.oversight.view")) {
+    items.push({
+      href: "/probation",
+      label: "Probation Oversight",
+      description: actor.isGlobalScope
+        ? "180d triage, templates & outcomes"
+        : "OU probation triage & outcomes",
+      iconKey: "probation",
+      badgeText: actor.isOuScopedHr ? "OU" : undefined,
+    });
+  }
+
+  if (
+    actor.capabilities.has("compliance.audit.view") &&
+    (actor.isOwner || actor.mem_is_dpo)
+  ) {
+    items.push({
+      href: "/compliance",
+      label: "Compliance & Audit",
+      description: "Audit trail, incidents & ASIR",
+      iconKey: "compliance",
+      badgeText: !actor.isOwner && actor.mem_is_dpo ? "DPO" : undefined,
+    });
+  }
+
   if (!actor.isOwner && actor.capabilities.has("dashboard.overview.view")) {
     items.push({
       href: "/dashboard",
@@ -977,6 +1006,12 @@ function normalizeShellRoute(pathname: string): WorkspaceShellRoute | null {
   }
   if (clean === "/onboarding" || clean.startsWith("/onboarding/")) {
     return "/onboarding";
+  }
+  if (clean === "/probation" || clean.startsWith("/probation/")) {
+    return "/probation";
+  }
+  if (clean === "/compliance" || clean.startsWith("/compliance/")) {
+    return "/compliance";
   }
   if (clean === "/governance" || clean.startsWith("/governance/")) {
     return "/governance";
@@ -1107,6 +1142,45 @@ export function evaluateRouteAccess(
     }
     return deny(
       `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks onboarding.desk.manage capability for /onboarding.`
+    );
+  }
+
+  if (route === "/probation") {
+    if (actor.capabilities.has("probation.oversight.view")) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/probation",
+        mode: actor.isGlobalScope ? "STANDARD" : "ASSIGNED_OU_PREVIEW",
+        reason: actor.isGlobalScope
+          ? `${actor.grp_code} authorized for tenant-wide HR Probation Oversight (/probation).`
+          : `${actor.grp_code} authorized for OU-scoped HR Probation Oversight (${actor.primaryOuPath}; global cadence templates read-only).`,
+      };
+    }
+    return deny(
+      `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks probation.oversight.view capability for /probation.`
+    );
+  }
+
+  if (route === "/compliance") {
+    if (
+      actor.capabilities.has("compliance.audit.view") &&
+      (actor.isOwner || actor.mem_is_dpo)
+    ) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/compliance",
+        mode: "STANDARD",
+        reason: actor.isOwner
+          ? "ORG_OWNER authorized for Compliance, Audit Trail, Incident Register, ASIR export, and AI governance."
+          : "Global PEOPLE_ADMIN (DPO) authorized for Compliance, Audit Trail, Incident Register, and ASIR export (owner-only AI toggle remains guarded 403).",
+      };
+    }
+    return deny(
+      actor.isOuScopedHr
+        ? `403 Forbidden: Scoped HRBP (${actor.grp_code}, rank ${actor.grp_privilege_rank}, non-DPO) cannot access tenant-wide Compliance & Audit Register (/compliance).`
+        : `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks compliance.audit.view / DPO or Owner authorization for /compliance.`
     );
   }
 
@@ -1734,7 +1808,10 @@ export function evaluateProbationFinalOutcomeAuth(params: {
     };
   }
 
-  if (!actor.capabilities.has("probation.outcome.finalize")) {
+  if (
+    !actor.capabilities.has("probation.outcome.commit") &&
+    !actor.capabilities.has("probation.outcome.finalize")
+  ) {
     return {
       ok: false,
       httpStatus: 403,

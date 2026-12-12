@@ -58,10 +58,11 @@ import {
 } from "@/components/ui/table";
 import type { HrVaultNoticePayload } from "@/components/workspace/hr-vault-panel";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
-import type {
-  SelfDocumentStatus,
-  VaultAvScanStatus,
-  WorkspaceSelfDocument,
+import {
+  VAULT_DOCUMENT_TYPE_LABELS,
+  type SelfDocumentStatus,
+  type VaultAvScanStatus,
+  type WorkspaceSelfDocument,
 } from "@/lib/fixtures/workspace-self-service";
 import { cn } from "@/lib/utils";
 import {
@@ -70,6 +71,7 @@ import {
   isOuWithinActorScope,
   PRESIGN_ANOMALY_THRESHOLD,
   previewChecklistTemplateSwap,
+  resolvePresignAnomalyReferenceMs,
   type PresignAnomalySummary,
   type PresignedGetDescriptor,
 } from "@/lib/workspace/hr-ops";
@@ -273,23 +275,18 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     );
   }, [inspectedDocId, scopedQueueDocs]);
 
-  // Deterministic rolling 10-minute anomaly summary without calling Date.now() in render
-  const actorPresignEvents = React.useMemo(
-    () =>
-      presignGetEvents.filter(
-        (evt) => evt.actor_mem_id === activeMember.mem_id
-      ),
-    [activeMember.mem_id, presignGetEvents]
-  );
-
+  // Shared deterministic rolling 10-minute anomaly summary without calling Date.now() in render
   const presignAnomalySummary: PresignAnomalySummary = React.useMemo(() => {
-    const latestTimestampMs = actorPresignEvents[0]?.timestamp_ms ?? 0;
+    const latestTimestampMs = resolvePresignAnomalyReferenceMs(
+      presignGetEvents,
+      activeMember.mem_id
+    );
     return evaluatePresignAnomalyCounter({
       events: presignGetEvents,
       actorMemId: activeMember.mem_id,
       referenceNowMs: latestTimestampMs,
     });
-  }, [activeMember.mem_id, actorPresignEvents, presignGetEvents]);
+  }, [activeMember.mem_id, presignGetEvents]);
 
   // Active in-scope employees for Checklist Template Swap
   const scopedActiveEmployees = React.useMemo(
@@ -885,7 +882,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
 
                       <TableCell className="py-3.5 align-top">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {doc.doc_is_health_spi && (
+                          {doc.doc_is_health_spi ? (
                             <Badge
                               variant="secondary"
                               className="gap-1 rounded-full border border-status-overbreak-border bg-status-overbreak-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-status-overbreak-fg"
@@ -896,7 +893,19 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                               />
                               <span>HEALTH_PEME · SPI</span>
                             </Badge>
-                          )}
+                          ) : doc.doc_type ? (
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                                doc.doc_type === "PROBATION_EXTENSION"
+                                  ? "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                                  : "border-border bg-surface-subtle text-muted-foreground"
+                              )}
+                            >
+                              {VAULT_DOCUMENT_TYPE_LABELS[doc.doc_type]}
+                            </Badge>
+                          ) : null}
                           <Badge
                             variant="secondary"
                             className={cn(

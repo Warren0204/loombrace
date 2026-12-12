@@ -162,15 +162,20 @@ export interface WorkspaceDolePacketSummary {
   readonly manifest_sha256_digest: string;
 }
 
+export type AuditActorType = "HUMAN" | "SYSTEM" | "AI_ASSISTED";
+
 export interface WorkspaceHrAuditEvent {
   readonly aud_id: string;
   readonly aud_org_id: string;
   readonly aud_actor_mem_id: string;
   readonly aud_actor_name: string;
+  readonly aud_actor_type?: AuditActorType;
+  readonly aud_entity_table?: string;
   readonly aud_action: string;
   readonly aud_target_id: string;
   readonly aud_ou_id: string | null;
   readonly aud_outcome: "ALLOWED" | "BLOCKED" | "ALERT";
+  readonly aud_retention_months?: number;
   readonly aud_summary: string;
   readonly aud_created_at_utc: string;
 }
@@ -552,30 +557,84 @@ export function createInitialOnboardingOutboxJobs(): WorkspaceOnboardingOutboxJo
 export function createInitialHrAuditEvents(): WorkspaceHrAuditEvent[] {
   return [
     {
-      aud_id: "aud-hr-001",
+      aud_id: "aud-hr-005",
+      aud_org_id: WORKSPACE_ORG_ID,
+      aud_actor_mem_id: "system-scheduler",
+      aud_actor_name: "Statutory Escalation Worker",
+      aud_actor_type: "SYSTEM",
+      aud_entity_table: "probation_plans",
+      aud_action: "PROBATION_CEILING_BREACH_ALERT",
+      aud_target_id: "ppl-002",
+      aud_ou_id: "ou-ops",
+      aud_outcome: "ALERT",
+      aud_retention_months: 24,
+      aud_summary:
+        "Flagged ppl-002 (CW-008) as AUTO_REGULARIZED_RISK at Day 183 (+3d past 2026-12-09 statutory ceiling).",
+      aud_created_at_utc: "2026-12-12T00:05:00Z",
+    },
+    {
+      aud_id: "aud-hr-004",
       aud_org_id: WORKSPACE_ORG_ID,
       aud_actor_mem_id: "mem-002",
       aud_actor_name: "Camille Soriano",
-      aud_action: "VAULT_LEGAL_HOLD_ENABLED",
-      aud_target_id: "doc-ret-010-civil-hold",
-      aud_ou_id: "ou-ops",
-      aud_outcome: "ALLOWED",
+      aud_actor_type: "HUMAN",
+      aud_entity_table: "security_incidents",
+      aud_action: "SECURITY_INCIDENT_LOGGED",
+      aud_target_id: "inc-2026-001",
+      aud_ou_id: null,
+      aud_outcome: "ALERT",
+      aud_retention_months: 24,
       aud_summary:
-        "Enabled Legal Hold on CW-010 separation quitclaim under NLRC RAB-VII Docket Ref 2025-CEB-014.",
-      aud_created_at_utc: "2026-04-20T08:00:00Z",
+        "Opened notifiable breach INC-2026-001 (SPI involved, 14 data subjects). Armed 72h NPC initial and 5-day full report countdowns.",
+      aud_created_at_utc: "2026-12-10T10:15:00Z",
+    },
+    {
+      aud_id: "aud-hr-003",
+      aud_org_id: WORKSPACE_ORG_ID,
+      aud_actor_mem_id: "mem-002",
+      aud_actor_name: "Camille Soriano",
+      aud_actor_type: "HUMAN",
+      aud_entity_table: "employee_documents",
+      aud_action: "VAULT_DOC_VERIFIED",
+      aud_target_id: "doc-prob-ext-007",
+      aud_ou_id: "ou-northstar",
+      aud_outcome: "ALLOWED",
+      aud_retention_months: 24,
+      aud_summary:
+        "Counter-signed bilateral probation extension agreement doc-prob-ext-007 for CW-007 under CIVIL_CONTRACT_4Y retention.",
+      aud_created_at_utc: "2026-12-10T06:05:00Z",
     },
     {
       aud_id: "aud-hr-002",
       aud_org_id: WORKSPACE_ORG_ID,
       aud_actor_mem_id: "mem-003",
       aud_actor_name: "Marco Villanueva",
+      aud_actor_type: "HUMAN",
+      aud_entity_table: "preboarding_hires",
       aud_action: "IT_PROVISIONING_REQUESTED",
       aud_target_id: "emp-pre-001",
       aud_ou_id: "ou-northstar",
       aud_outcome: "ALLOWED",
+      aud_retention_months: 24,
       aud_summary:
         "Dispatched SPI-stripped IT seat request IT-CW-412 for Katrina Morales (6 operational fields only).",
       aud_created_at_utc: "2026-12-10T03:00:00Z",
+    },
+    {
+      aud_id: "aud-hr-001",
+      aud_org_id: WORKSPACE_ORG_ID,
+      aud_actor_mem_id: "mem-002",
+      aud_actor_name: "Camille Soriano",
+      aud_actor_type: "HUMAN",
+      aud_entity_table: "employee_documents",
+      aud_action: "VAULT_LEGAL_HOLD_ENABLED",
+      aud_target_id: "doc-ret-010-civil-hold",
+      aud_ou_id: "ou-ops",
+      aud_outcome: "ALLOWED",
+      aud_retention_months: 24,
+      aud_summary:
+        "Enabled Legal Hold on CW-010 separation quitclaim under NLRC RAB-VII Docket Ref 2025-CEB-014.",
+      aud_created_at_utc: "2026-04-20T08:00:00Z",
     },
   ];
 }

@@ -53,6 +53,13 @@ export type WorkspaceCapabilityKey =
   | "onboarding.readiness.view_reports"
   | "probation.recommendation.submit"
   | "probation.outcome.finalize"
+  | "probation.oversight.view"
+  | "probation.templates.manage"
+  | "probation.outcome.commit"
+  | "compliance.audit.view"
+  | "compliance.incidents.manage"
+  | "compliance.asir.export"
+  | "compliance.ai_governance.manage"
   | "vault.documents.verify"
   | "vault.health_peme.read"
   | "vault.retention.manage"
@@ -188,6 +195,41 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
       category: "Compliance",
     },
     {
+      key: "probation.oversight.view",
+      label: "Access HR Probation Oversight (/probation)",
+      category: "Compliance",
+    },
+    {
+      key: "probation.templates.manage",
+      label: "Manage Global Probation Cadence Templates",
+      category: "Compliance",
+    },
+    {
+      key: "probation.outcome.commit",
+      label: "Commit Final Statutory Probation Outcomes",
+      category: "Compliance",
+    },
+    {
+      key: "compliance.audit.view",
+      label: "View Append-Only Audit Trail (/compliance)",
+      category: "Compliance",
+    },
+    {
+      key: "compliance.incidents.manage",
+      label: "Manage Security Incident Register & NPC Timers",
+      category: "Compliance",
+    },
+    {
+      key: "compliance.asir.export",
+      label: "Export DBNMS / ASIR Annual Security Packets",
+      category: "Compliance",
+    },
+    {
+      key: "compliance.ai_governance.manage",
+      label: "Manage Organization AI Feature Governance (Owner Only)",
+      category: "Governance",
+    },
+    {
       key: "vault.documents.verify",
       label: "Verify 201 Documents",
       category: "Compliance",
@@ -256,6 +298,7 @@ export interface WorkspaceOrganizationProfile {
   readonly org_compliance_profile: ComplianceProfileCode;
   readonly org_scale_preset: OrgScalePresetCode;
   readonly org_setup_applied: boolean;
+  readonly org_ai_features_enabled: boolean;
 }
 
 export interface WorkspaceEmailPolicy {
@@ -446,6 +489,13 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
         "probation.outcome.finalize",
+        "probation.oversight.view",
+        "probation.templates.manage",
+        "probation.outcome.commit",
+        "compliance.audit.view",
+        "compliance.incidents.manage",
+        "compliance.asir.export",
+        "compliance.ai_governance.manage",
         "vault.documents.verify",
         "vault.health_peme.read",
         "vault.retention.manage",
@@ -483,6 +533,12 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
         "probation.outcome.finalize",
+        "probation.oversight.view",
+        "probation.templates.manage",
+        "probation.outcome.commit",
+        "compliance.audit.view",
+        "compliance.incidents.manage",
+        "compliance.asir.export",
         "vault.documents.verify",
         "vault.health_peme.read",
         "vault.retention.manage",
@@ -515,6 +571,8 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
         "probation.outcome.finalize",
+        "probation.oversight.view",
+        "probation.outcome.commit",
         "vault.documents.verify",
         "vault.health_peme.read",
         "vault.retention.manage",
@@ -732,6 +790,19 @@ export function createInitialEmployees(): WorkspaceEmployee[] {
       emp_separated_at: "2022-04-01",
       is_attendance_tracked: false,
     },
+    {
+      emp_id: "emp-012",
+      emp_org_id: WORKSPACE_ORG_ID,
+      emp_code: "CW-012",
+      emp_legal_full_name: "Hannah Ocampo",
+      emp_job_title: "Financial Reporting Analyst",
+      emp_email: `hannah.ocampo@${WORKSPACE_SYNTHETIC_DOMAIN}`,
+      emp_ou_id: "ou-finance",
+      emp_reports_to_emp_id: "emp-001",
+      emp_employment_type: "PROBATIONARY",
+      emp_lifecycle_status: "ACTIVE",
+      is_attendance_tracked: true,
+    },
   ];
 }
 
@@ -836,6 +907,15 @@ export function createInitialMemberships(): WorkspaceMembership[] {
       mem_aal2_verified: false,
       mem_is_dpo: false,
     },
+    {
+      mem_id: "mem-012",
+      mem_org_id: WORKSPACE_ORG_ID,
+      mem_emp_id: "emp-012",
+      mem_primary_grp_code: "EMPLOYEE",
+      mem_status: "ACTIVE",
+      mem_aal2_verified: false,
+      mem_is_dpo: false,
+    },
   ];
 }
 
@@ -893,6 +973,7 @@ export function createInitialWorkspaceOrgSnapshot(): WorkspaceOrgSnapshot {
       org_compliance_profile: "PH_DOLE_RA10173",
       org_scale_preset: "DEPARTMENTAL_SME",
       org_setup_applied: false,
+      org_ai_features_enabled: false,
     },
     emailPolicy: {
       pol_email_mode: "PERSONAL_EMAIL_MFA_REQUIRED",

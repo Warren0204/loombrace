@@ -76,9 +76,10 @@ const FINAL_OUTCOME_OPTIONS: readonly {
   readonly value: ProbationFinalOutcome;
   readonly label: string;
 }[] = [
-  { value: "REGULARIZED", label: "Confirm Regularization" },
-  { value: "EXTENDED", label: "Record Bilateral Extension" },
-  { value: "NON_REGULARIZATION", label: "Issue Non-Regularization Notice" },
+  { value: "REGULARIZE", label: "Confirm Regularization" },
+  { value: "CONTINUE_PROBATION", label: "Continue Probation" },
+  { value: "EXTEND_PROBATION", label: "Record Bilateral Extension" },
+  { value: "NON_REGULARIZE", label: "Issue Non-Regularization Notice" },
 ];
 
 const MILESTONE_STATUS_META: Record<
@@ -912,12 +913,12 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
                         Blocked for {activeMember.grp_code} (403):
                       </strong>{" "}
                       Final statutory notices (
-                      <code className="font-mono">REGULARIZED</code>,{" "}
-                      <code className="font-mono">EXTENDED</code>,{" "}
-                      <code className="font-mono">NON_REGULARIZATION</code>)
-                      require{" "}
+                      <code className="font-mono">REGULARIZE</code>,{" "}
+                      <code className="font-mono">CONTINUE_PROBATION</code>,{" "}
+                      <code className="font-mono">EXTEND_PROBATION</code>,{" "}
+                      <code className="font-mono">NON_REGULARIZE</code>) require{" "}
                       <code className="font-mono">
-                        probation.outcome.finalize
+                        probation.outcome.commit
                       </code>{" "}
                       capability held only by HR/Owner.
                     </p>
@@ -926,7 +927,7 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => handleAttemptFinalOutcome("REGULARIZED")}
+                    onClick={() => handleAttemptFinalOutcome("REGULARIZE")}
                     className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card px-4 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
                   >
                     <ShieldAlert className="size-4" aria-hidden="true" />
@@ -960,14 +961,15 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
                           key={opt.value}
                           type="button"
                           variant={
-                            opt.value === "REGULARIZED" ? "default" : "outline"
+                            opt.value === "REGULARIZE" ? "default" : "outline"
                           }
                           onClick={() => handleAttemptFinalOutcome(opt.value)}
                           className={cn(
                             "min-h-11 min-w-11 scroll-mt-24 rounded-lg px-4 text-xs font-semibold",
-                            opt.value === "NON_REGULARIZATION" &&
+                            opt.value === "NON_REGULARIZE" &&
                               "border-status-overbreak-border bg-card text-status-overbreak-fg hover:bg-status-overbreak-bg",
-                            opt.value === "EXTENDED" &&
+                            (opt.value === "EXTEND_PROBATION" ||
+                              opt.value === "CONTINUE_PROBATION") &&
                               "border-border-strong bg-card text-foreground"
                           )}
                         >

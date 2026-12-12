@@ -47,6 +47,7 @@ import { useWorkspaceState } from "@/components/workspace/workspace-state-provid
 import { PAID_MAX_FILE_BYTES } from "@/lib/fixtures/workspace-org";
 import {
   SELF_RETENTION_META,
+  VAULT_DOCUMENT_TYPE_LABELS,
   type SelfDocumentStatus,
   type WorkspaceSelfDocument,
 } from "@/lib/fixtures/workspace-self-service";
@@ -493,9 +494,24 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
                       className="border-border/50 hover:bg-muted/30"
                     >
                       <TableCell className="max-w-md px-5 py-4 whitespace-normal sm:px-6">
-                        <p className="text-sm font-medium text-foreground">
-                          {doc.doc_title}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-sm font-medium text-foreground">
+                            {doc.doc_title}
+                          </p>
+                          {doc.doc_type && (
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                "rounded-full px-2 py-0 text-[10px] font-semibold",
+                                doc.doc_type === "PROBATION_EXTENSION"
+                                  ? "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                                  : "border-border bg-surface-subtle text-muted-foreground"
+                              )}
+                            >
+                              {VAULT_DOCUMENT_TYPE_LABELS[doc.doc_type]}
+                            </Badge>
+                          )}
+                        </div>
                         <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                           {doc.doc_id} · {doc.doc_tpl_code} ({doc.doc_tpl_version})
                           {" · "}
