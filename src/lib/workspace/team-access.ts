@@ -179,8 +179,9 @@ export type WorkspaceRouteGuardDecision =
       readonly httpStatus: 403;
       readonly code:
         | "403_ROUTE_FORBIDDEN"
-        | "403_PRE_BOARDING_SANDBOX_ISOLATED";
-      readonly route: WorkspaceShellRoute;
+        | "403_PRE_BOARDING_SANDBOX_ISOLATED"
+        | "403_PLATFORM_SUPERADMIN_REQUIRED";
+      readonly route: WorkspaceShellRoute | "/superadmin";
       readonly actorGroupCode: string;
       readonly actorGroupName: string;
       readonly actorPrivilegeRank: number;
@@ -1021,6 +1022,19 @@ export function getAuthorizedSidebarNav(
   return items;
 }
 
+export function isSuperadminRoutePath(pathname: string): boolean {
+  const withoutQueryOrHash = (pathname.split(/[?#]/)[0] ?? "")
+    .trim()
+    .replace(/\\/g, "/")
+    .toLowerCase();
+  const normalized = withoutQueryOrHash.replace(/\/+$/, "") || "/";
+  return (
+    normalized === "/superadmin" ||
+    normalized.startsWith("/superadmin/") ||
+    normalized.startsWith("/superadmin%2f")
+  );
+}
+
 function normalizeShellRoute(pathname: string): WorkspaceShellRoute | null {
   const clean = pathname.split("?")[0]?.replace(/\/+$/, "") || "/";
   if (clean === "/dashboard" || clean.startsWith("/dashboard/")) {
@@ -1094,6 +1108,22 @@ export function evaluateRouteAccess(
   actor: ActiveMemberContext,
   pathname: string
 ): WorkspaceRouteGuardDecision {
+  if (isSuperadminRoutePath(pathname)) {
+    return {
+      allowed: false,
+      httpStatus: 403,
+      code: "403_PLATFORM_SUPERADMIN_REQUIRED",
+      route: "/superadmin",
+      actorGroupCode: actor.grp_code,
+      actorGroupName: actor.grp_name,
+      actorPrivilegeRank: actor.grp_privilege_rank,
+      scopeSummary: buildActorScopeSummary(actor),
+      fallbackRoute: actor.homeRoute,
+      fallbackLabel: resolveFallbackLabel(actor.homeRoute),
+      message: `403 Forbidden (403_PLATFORM_SUPERADMIN_REQUIRED): Tenant security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) cannot access the isolated Platform Superadmin Control Plane (/superadmin).`,
+    };
+  }
+
   const route = normalizeShellRoute(pathname);
   if (!route) {
     return {
