@@ -32,3 +32,13 @@ paths = [
 regexes = [
   '''^(password123|qwerty123456|admin12345|welcome12345678|loombrace2026)$''',
 ]
+
+[[allowlists]]
+description = "Historical synthetic obx_idempotency_key fixture strings in superadmin.ts at commit 747ce5b flagged by generic-api-key"
+condition = "AND"
+paths = [
+  '''^src/lib/fixtures/superadmin\.ts$''',
+]
+commits = [
+  "747ce5bca99f5e3a7d24c41e295c7ddff4f1ff5e",
+]

@@ -734,7 +734,7 @@ export function createInitialPlatformOutboxJobs(): PlatformOutboxJob[] {
       obx_status: "DEAD_LETTER",
       obx_attempt_count: 5,
       obx_max_attempts: 5,
-      obx_idempotency_key: "evt-hitpay-demo-9041",
+      obx_idempotency_key: "obx-demo-001",
       obx_last_error_code: "ERR_WEBHOOK_RECONCILE_TIMEOUT",
       obx_last_error_summary:
         "Upstream HitPay reconciliation endpoint timed out after 5 exponential backoff attempts.",
@@ -761,7 +761,7 @@ export function createInitialPlatformOutboxJobs(): PlatformOutboxJob[] {
       obx_status: "FAILED_RETRY",
       obx_attempt_count: 2,
       obx_max_attempts: 5,
-      obx_idempotency_key: "pilot-rem-mactanpeak-t14",
+      obx_idempotency_key: "obx-demo-002",
       obx_last_error_code: "ERR_SMTP_DEFERRED_421",
       obx_last_error_summary:
         "Mail relay temporarily deferred billing contact notice; eligible for manual requeue.",
@@ -788,7 +788,7 @@ export function createInitialPlatformOutboxJobs(): PlatformOutboxJob[] {
       obx_status: "QUOTA_EXCEEDED",
       obx_attempt_count: 1,
       obx_max_attempts: 5,
-      obx_idempotency_key: "mail-sugbofreight-20261212-01",
+      obx_idempotency_key: "obx-demo-003",
       obx_last_error_code: "ERR_ENT_MAX_OUTBOUND_EMAILS",
       obx_last_error_summary:
         "Tenant reached monthly ent_max_outbound_emails ceiling (500/500); increase entitlement cap or requeue after reset.",
@@ -814,7 +814,7 @@ export function createInitialPlatformOutboxJobs(): PlatformOutboxJob[] {
       obx_status: "COMPLETED",
       obx_attempt_count: 1,
       obx_max_attempts: 5,
-      obx_idempotency_key: "evt-hitpay-demo-8820",
+      obx_idempotency_key: "obx-demo-004",
       obx_last_error_code: null,
       obx_last_error_summary: null,
       obx_payload_summary_json: JSON.stringify(
