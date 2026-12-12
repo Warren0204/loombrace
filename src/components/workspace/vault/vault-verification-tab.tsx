@@ -170,6 +170,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     activeMember,
     orgUnits,
     employees,
+    preBoardingHires,
     selfServiceDocuments,
     checklistTemplates,
     presignGetEvents,
@@ -221,6 +222,10 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     () => new Map(employees.map((emp) => [emp.emp_id, emp])),
     [employees]
   );
+  const preHireById = React.useMemo(
+    () => new Map(preBoardingHires.map((hire) => [hire.pre_emp_id, hire])),
+    [preBoardingHires]
+  );
 
   // Strictly OU-scoped active verification documents (excludes DISPOSED & ARCHIVED_UNFULFILLED from main queue)
   const scopedQueueDocs = React.useMemo(() => {
@@ -253,12 +258,13 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
       }
       if (q.length > 0) {
         const emp = employeeById.get(doc.doc_emp_id);
+        const preHire = preHireById.get(doc.doc_emp_id);
         const haystack = [
           doc.doc_id,
           doc.doc_title,
           doc.doc_tpl_code,
-          emp?.emp_legal_full_name ?? "",
-          emp?.emp_code ?? "",
+          emp?.emp_legal_full_name ?? preHire?.emp_legal_full_name ?? "",
+          emp?.emp_code ?? (preHire ? "PRE-BOARDING" : ""),
         ]
           .join(" ")
           .toLowerCase();
@@ -266,7 +272,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
       }
       return true;
     });
-  }, [employeeById, pemeOnly, scopedQueueDocs, searchQuery, statusFilter]);
+  }, [employeeById, pemeOnly, preHireById, scopedQueueDocs, searchQuery, statusFilter]);
 
   const inspectedDoc: WorkspaceSelfDocument | null = React.useMemo(() => {
     if (!inspectedDocId) return null;
@@ -818,6 +824,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
               ) : (
                 filteredDocs.map((doc) => {
                   const emp = employeeById.get(doc.doc_emp_id);
+                  const preHire = preHireById.get(doc.doc_emp_id);
                   const unit = unitById.get(doc.doc_ou_id);
                   const statusMeta = STATUS_BADGE_META[doc.doc_status];
                   const StatusIcon = statusMeta.Icon;
@@ -834,13 +841,16 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-sm font-semibold text-foreground">
-                              {emp?.emp_legal_full_name ?? doc.doc_emp_id}
+                              {emp?.emp_legal_full_name ??
+                                preHire?.emp_legal_full_name ??
+                                doc.doc_emp_id}
                             </span>
                             <Badge
                               variant="outline"
                               className="rounded px-1.5 py-0 font-mono text-[10px]"
                             >
-                              {emp?.emp_code ?? doc.doc_emp_id}
+                              {emp?.emp_code ??
+                                (preHire ? "PRE-BOARDING" : doc.doc_emp_id)}
                             </Badge>
                             {isOwnDoc && (
                               <Badge
@@ -1001,7 +1011,10 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                   Owner:{" "}
                   <strong className="text-foreground">
                     {employeeById.get(inspectedDoc.doc_emp_id)
-                      ?.emp_legal_full_name ?? inspectedDoc.doc_emp_id}
+                      ?.emp_legal_full_name ??
+                      preHireById.get(inspectedDoc.doc_emp_id)
+                        ?.emp_legal_full_name ??
+                      inspectedDoc.doc_emp_id}
                   </strong>{" "}
                   ·{" "}
                   {unitById.get(inspectedDoc.doc_ou_id)?.ou_name ??

@@ -56,7 +56,12 @@ export type WorkspaceShellRoute =
   | "/me"
   | "/setup";
 
-export type WorkspaceHomeRoute = "/dashboard" | "/vault" | "/team" | "/me";
+export type WorkspaceHomeRoute =
+  | "/dashboard"
+  | "/vault"
+  | "/team"
+  | "/me"
+  | "/preboarding";
 
 export type WorkspaceNavIconKey =
   | "dashboard"
@@ -161,7 +166,7 @@ export type WorkspaceRouteGuardDecision =
   | {
       readonly allowed: true;
       readonly httpStatus: 200;
-      readonly route: WorkspaceShellRoute;
+      readonly route: WorkspaceShellRoute | WorkspaceHomeRoute;
       readonly mode:
         | "STANDARD"
         | "GLOBAL_PREVIEW"
@@ -172,7 +177,9 @@ export type WorkspaceRouteGuardDecision =
   | {
       readonly allowed: false;
       readonly httpStatus: 403;
-      readonly code: "403_ROUTE_FORBIDDEN";
+      readonly code:
+        | "403_ROUTE_FORBIDDEN"
+        | "403_PRE_BOARDING_SANDBOX_ISOLATED";
       readonly route: WorkspaceShellRoute;
       readonly actorGroupCode: string;
       readonly actorGroupName: string;
@@ -662,20 +669,30 @@ export function resolveActiveMemberContext(params: {
   const primaryUnit = employee ? unitById.get(employee.emp_ou_id) : undefined;
   const rootUnit = orgUnits.find((u) => u.ou_is_root) ?? orgUnits[0];
 
-  const isOwner = capabilities.has("governance.owners.manage");
-  const isVaultAuthorized = capabilities.has("vault.documents.verify");
+  const resolvedGrpCode =
+    primaryGroup?.grp_code ??
+    activeMembership?.mem_primary_grp_code ??
+    "EMPLOYEE";
+  const isPreBoarding = resolvedGrpCode === "PRE_BOARDING";
+
+  const isOwner = !isPreBoarding && capabilities.has("governance.owners.manage");
+  const isVaultAuthorized =
+    !isPreBoarding && capabilities.has("vault.documents.verify");
   const isGlobalScope =
-    isOwner ||
-    hasAllScopeGrant ||
-    (isVaultAuthorized && capabilities.has("dashboard.overview.view"));
-  const isOuScopedHr = isVaultAuthorized && !isGlobalScope;
+    !isPreBoarding &&
+    (isOwner ||
+      hasAllScopeGrant ||
+      (isVaultAuthorized && capabilities.has("dashboard.overview.view")));
+  const isOuScopedHr = !isPreBoarding && isVaultAuthorized && !isGlobalScope;
   const isGlobalPreview = isGlobalScope;
 
-  const mgsScopeType: "ALL" | "ASSIGNED" | "SELF" = isGlobalScope
-    ? "ALL"
-    : authorizedScopes.length > 0
-      ? "ASSIGNED"
-      : "SELF";
+  const mgsScopeType: "ALL" | "ASSIGNED" | "SELF" = isPreBoarding
+    ? "SELF"
+    : isGlobalScope
+      ? "ALL"
+      : authorizedScopes.length > 0
+        ? "ASSIGNED"
+        : "SELF";
 
   if (isGlobalScope) {
     scopedOuPathSet.add("/");
@@ -713,21 +730,25 @@ export function resolveActiveMemberContext(params: {
         allReportEmpIds: [],
       };
 
-  const teamScopeMode: TeamScopeMode = isGlobalScope
-    ? "GLOBAL_PREVIEW"
-    : isOuScopedHr
-      ? "ASSIGNED_OU_PREVIEW"
-      : capabilities.has("team.floor.view")
-        ? "REPORTING_TREE"
-        : "NONE";
+  const teamScopeMode: TeamScopeMode = isPreBoarding
+    ? "NONE"
+    : isGlobalScope
+      ? "GLOBAL_PREVIEW"
+      : isOuScopedHr
+        ? "ASSIGNED_OU_PREVIEW"
+        : capabilities.has("team.floor.view")
+          ? "REPORTING_TREE"
+          : "NONE";
 
-  const homeRoute: WorkspaceHomeRoute = isOwner
-    ? "/dashboard"
-    : isVaultAuthorized
-      ? "/vault"
-      : capabilities.has("team.floor.view")
-        ? "/team"
-        : "/me";
+  const homeRoute: WorkspaceHomeRoute = isPreBoarding
+    ? "/preboarding"
+    : isOwner
+      ? "/dashboard"
+      : isVaultAuthorized
+        ? "/vault"
+        : capabilities.has("team.floor.view")
+          ? "/team"
+          : "/me";
 
   return {
     mem_id: activeMembership?.mem_id ?? actorMemId,
@@ -843,6 +864,10 @@ export function getSwitchableWorkspaceMembers(params: {
 export function getAuthorizedSidebarNav(
   actor: ActiveMemberContext
 ): readonly AuthorizedNavItem[] {
+  if (actor.grp_code === "PRE_BOARDING") {
+    return [];
+  }
+
   const items: AuthorizedNavItem[] = [];
 
   if (actor.isOwner) {
@@ -1035,6 +1060,7 @@ function normalizeShellRoute(pathname: string): WorkspaceShellRoute | null {
 }
 
 export function resolveFallbackLabel(homeRoute: WorkspaceHomeRoute): string {
+  if (homeRoute === "/preboarding") return "Open Pre-Boarding Portal";
   if (homeRoute === "/vault") return "Open 201 Vault";
   if (homeRoute === "/me") return "Open My Workspace";
   if (homeRoute === "/team") return "Open Team Floor";
@@ -1042,6 +1068,9 @@ export function resolveFallbackLabel(homeRoute: WorkspaceHomeRoute): string {
 }
 
 function buildActorScopeSummary(actor: ActiveMemberContext): string {
+  if (actor.grp_code === "PRE_BOARDING") {
+    return "PRE_BOARDING Sandbox (/preboarding only · Zero Internal Workspace Access)";
+  }
   if (actor.isOwner) {
     return "Tenant Global Owner Scope (/) · Full Continuity & Governance";
   }
@@ -1073,6 +1102,23 @@ export function evaluateRouteAccess(
       route: actor.homeRoute,
       mode: actor.isGlobalPreview ? "GLOBAL_PREVIEW" : "STANDARD",
       reason: "Non-restricted route.",
+    };
+  }
+
+  if (actor.grp_code === "PRE_BOARDING") {
+    return {
+      allowed: false,
+      httpStatus: 403,
+      code: "403_PRE_BOARDING_SANDBOX_ISOLATED",
+      route,
+      actorGroupCode: actor.grp_code,
+      actorGroupName: actor.grp_name,
+      actorPrivilegeRank: actor.grp_privilege_rank,
+      scopeSummary:
+        "PRE_BOARDING Sandbox (/preboarding only · Zero Internal Workspace Access)",
+      fallbackRoute: "/preboarding",
+      fallbackLabel: "Open Pre-Boarding Portal",
+      message: `403 Forbidden (403_PRE_BOARDING_SANDBOX_ISOLATED): Pre-Boarding candidate accounts are isolated strictly to /preboarding and cannot access internal workspace route ${route}.`,
     };
   }
 

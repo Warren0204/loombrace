@@ -298,6 +298,16 @@ export function HrOnboardingPanel() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/preboarding"
+              className={cn(
+                buttonVariants({ variant: "outline" }),
+                "min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground hover:bg-surface-subtle sm:text-sm"
+              )}
+            >
+              <Eye className="size-4 text-brand-teal" aria-hidden="true" />
+              <span>Open Pre-Boarding Portal</span>
+            </Link>
             <Button
               type="button"
               onClick={() => setInviteSheetOpen(true)}

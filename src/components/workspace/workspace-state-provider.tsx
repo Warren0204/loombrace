@@ -59,6 +59,13 @@ import {
   type WorkspaceSelfServiceState,
 } from "@/lib/fixtures/workspace-self-service";
 import {
+  createInitialWorkspacePreBoardingPortalState,
+  createPreBoardingCandidateFromHire,
+  type PreBoardingCandidateProfile,
+  type PreBoardingCandidateRecord,
+  type WorkspacePreBoardingPortalState,
+} from "@/lib/fixtures/workspace-preboarding";
+import {
   createInitialWorkspaceOrgSnapshot,
   type EmploymentType,
   type ShiftPromptMode,
@@ -151,6 +158,15 @@ import {
   validateTier1EsignSubmission,
   type SelfPresencePunchAction,
 } from "@/lib/workspace/self-service";
+import {
+  computeCandidateReadinessSummary,
+  interpolateDay1Template,
+  isCandidateProfileComplete,
+  validateCandidateProfileUpdate,
+  validatePreBoardingEsign,
+  validatePreBoardingUpload,
+  type CandidateProfileFieldKey,
+} from "@/lib/workspace/preboarding";
 import {
   canArchiveOrgUnit,
   canRemoveOrDemoteOwner,
@@ -427,6 +443,26 @@ export interface AuthorizeOuShortenedMealInput {
   readonly sec7ExceptionReason: Sec7ExceptionCode;
 }
 
+export interface PreBoardingProfileUpdateResult extends WorkspaceActionResult {
+  readonly fieldErrors?: Partial<Record<CandidateProfileFieldKey, string>>;
+}
+
+export interface SubmitPreBoardingDocumentInput {
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly magicHeaderSignature: string;
+  readonly sizeBytes: number;
+}
+
+export interface SignPreBoardingEnvelopeInput {
+  readonly consentChecked: boolean;
+  readonly typedSignature: string;
+}
+
+export interface SignPreBoardingEnvelopeResult extends WorkspaceActionResult {
+  readonly esgPdfSha256Hash?: string;
+}
+
 export interface WorkspaceStateContextValue {
   readonly organization: WorkspaceOrganizationProfile;
   readonly emailPolicy: WorkspaceEmailPolicy;
@@ -468,6 +504,23 @@ export interface WorkspaceStateContextValue {
   readonly securityIncidents: readonly WorkspaceSecurityIncident[];
   readonly complianceOutboxAlerts: readonly WorkspaceComplianceOutboxAlert[];
   readonly asirPackets: readonly WorkspaceDbnmsAsirPacket[];
+  readonly preBoardingCandidates: readonly PreBoardingCandidateRecord[];
+  readonly selectedPreBoardingHireId: string;
+  readonly selectPreBoardingCandidate: (hireId: string) => void;
+  readonly updatePreBoardingProfile: (
+    hireId: string,
+    profileInput: PreBoardingCandidateProfile
+  ) => PreBoardingProfileUpdateResult;
+  readonly submitPreBoardingDocument: (
+    hireId: string,
+    slotId: string,
+    uploadMeta: SubmitPreBoardingDocumentInput
+  ) => WorkspaceActionResult;
+  readonly signPreBoardingEnvelope: (
+    hireId: string,
+    envelopeId: string,
+    payload: SignPreBoardingEnvelopeInput
+  ) => SignPreBoardingEnvelopeResult;
   readonly switchActiveMember: (memId: string) => WorkspaceActionResult;
   readonly applySetupConfiguration: (
     payload: SetupConfigurationPayload
@@ -672,6 +725,10 @@ export function WorkspaceStateProvider({
   const [probationCompliance, setProbationCompliance] =
     React.useState<WorkspaceProbationComplianceState>(() =>
       createInitialWorkspaceProbationComplianceState()
+    );
+  const [preBoardingPortal, setPreBoardingPortal] =
+    React.useState<WorkspacePreBoardingPortalState>(() =>
+      createInitialWorkspacePreBoardingPortalState()
     );
 
   const actorRank = React.useMemo(
@@ -4583,12 +4640,106 @@ export function WorkspaceStateProvider({
         createdAtUtc: nowUtc,
       });
 
+      // Mirror HR Vault verification decisions back onto active pre-boarding checklist slots
+      const matchingCandidate = preBoardingPortal.candidates.find(
+        (candidate) => candidate.pre_emp_id === targetDoc.doc_emp_id
+      );
+      if (matchingCandidate) {
+        const updatedSlots = matchingCandidate.checklistSlots.map((slot) => {
+          if (
+            slot.doc_id !== targetDoc.doc_id &&
+            slot.tpl_code !== targetDoc.doc_tpl_code
+          ) {
+            return slot;
+          }
+          if (check.nextStatus === "VERIFIED") {
+            return {
+              ...slot,
+              status: "VERIFIED" as const,
+              rejection_reason: null,
+              waiver_days_remaining: null,
+              waiver_window_days: null,
+              waiver_due_at: null,
+            };
+          }
+          if (check.nextStatus === "NEEDS_RESUBMISSION") {
+            return {
+              ...slot,
+              status: "NEEDS_RESUBMISSION" as const,
+              rejection_reason: check.cleanedReason,
+              waiver_days_remaining: null,
+              waiver_window_days: null,
+              waiver_due_at: null,
+            };
+          }
+          return {
+            ...slot,
+            status: "WAIVED" as const,
+            rejection_reason: null,
+            waiver_window_days: 15,
+            waiver_days_remaining: 15,
+            waiver_due_at: check.waiverDueAt,
+          };
+        });
+
+        const readiness = computeCandidateReadinessSummary({
+          checklistSlots: updatedSlots,
+          envelopes: matchingCandidate.envelopes,
+          profile: matchingCandidate.profile,
+        });
+
+        setPreBoardingPortal((prev) => ({
+          ...prev,
+          candidates: prev.candidates.map((candidate) =>
+            candidate.pre_emp_id === matchingCandidate.pre_emp_id
+              ? { ...candidate, checklistSlots: updatedSlots }
+              : candidate
+          ),
+        }));
+
+        setHrOps((prev) => ({
+          ...prev,
+          preBoardingHires: prev.preBoardingHires.map((hire) =>
+            hire.pre_emp_id === matchingCandidate.pre_emp_id
+              ? {
+                  ...hire,
+                  pre_checklist_completed: readiness.completedChecklistSlots,
+                  pre_checklist_total: readiness.totalChecklistSlots,
+                }
+              : hire
+          ),
+        }));
+
+        setTeamFloor((prev) => ({
+          ...prev,
+          onboardingReadiness: prev.onboardingReadiness.map((row) =>
+            row.onb_emp_id === matchingCandidate.pre_emp_id
+              ? {
+                  ...row,
+                  onb_readiness_percent: readiness.nonMedicalReadinessPercent,
+                  onb_completed_non_medical_items:
+                    readiness.completedNonMedicalSlots,
+                  onb_total_non_medical_items: readiness.totalNonMedicalSlots,
+                  onb_pending_non_medical_count:
+                    readiness.pendingNonMedicalSlots,
+                }
+              : row
+          ),
+        }));
+      }
+
       return {
         ok: true,
         message: check.message,
       };
     },
-    [activeMember, appendHrAuditEvent, selfService.documents, snapshot.orgUnits]
+    [
+      activeMember,
+      appendHrAuditEvent,
+      preBoardingPortal.candidates,
+      selfService.documents,
+      snapshot.orgUnits,
+    ]
   );
 
   const applyEmployeeChecklistSwap = React.useCallback(
@@ -5167,6 +5318,13 @@ export function WorkspaceStateProvider({
         ...prev,
         onboardingReadiness: [createdReadiness, ...prev.onboardingReadiness],
       }));
+      setPreBoardingPortal((prev) => ({
+        ...prev,
+        candidates: [
+          createPreBoardingCandidateFromHire({ hire: createdHire, template }),
+          ...prev.candidates,
+        ],
+      }));
 
       appendHrAuditEvent({
         action: "ONBOARDING_PREBOARDING_INVITED",
@@ -5406,9 +5564,16 @@ export function WorkspaceStateProvider({
         hrOps.checklistTemplates.find(
           (t) => t.chk_id === targetHire.emp_checklist_tpl_id
         ) ?? hrOps.checklistTemplates[0];
+      const existingPreDocs = selfService.documents.filter(
+        (d) => d.doc_emp_id === targetHire.pre_emp_id
+      );
+      const existingPreTplCodes = new Set(
+        existingPreDocs.map((d) => d.doc_tpl_code)
+      );
       const rollingDocIds = selfService.documents.map((d) => d.doc_id);
       const starterDocs: WorkspaceSelfDocument[] = (template?.slots ?? [])
         .slice(0, 3)
+        .filter((slot) => !existingPreTplCodes.has(slot.tpl_code))
         .map((slot, index) => {
           const nextDocId = nextSequentialId("doc-onb", rollingDocIds);
           rollingDocIds.push(nextDocId);
@@ -5478,7 +5643,26 @@ export function WorkspaceStateProvider({
 
       setSelfService((prev) => ({
         ...prev,
-        documents: [...starterDocs, ...prev.documents],
+        documents: [
+          ...starterDocs,
+          ...prev.documents.map((doc) =>
+            doc.doc_emp_id === targetHire.pre_emp_id
+              ? { ...doc, doc_emp_id: newEmpId }
+              : doc
+          ),
+        ],
+      }));
+
+      setPreBoardingPortal((prev) => ({
+        ...prev,
+        candidates: prev.candidates.map((candidate) =>
+          candidate.pre_emp_id === targetHire.pre_emp_id
+            ? {
+                ...candidate,
+                pre_status: "PROMOTED_ACTIVE",
+              }
+            : candidate
+        ),
       }));
 
       setHrOps((prev) => ({
@@ -5715,6 +5899,599 @@ export function WorkspaceStateProvider({
       };
     }, [activeMember.capabilities]);
 
+  const selectPreBoardingCandidate = React.useCallback((hireId: string) => {
+    setPreBoardingPortal((prev) => ({
+      ...prev,
+      selectedHireId: hireId,
+    }));
+  }, []);
+
+  const updatePreBoardingProfile = React.useCallback(
+    (
+      hireId: string,
+      profileInput: PreBoardingCandidateProfile
+    ): PreBoardingProfileUpdateResult => {
+      const targetHire = hrOps.preBoardingHires.find(
+        (h) => h.pre_emp_id === hireId
+      );
+      const candidate = preBoardingPortal.candidates.find(
+        (c) => c.pre_emp_id === hireId
+      );
+      if (!targetHire || !candidate) {
+        return {
+          ok: false,
+          code: "404_PREBOARDING_CANDIDATE_NOT_FOUND",
+          message: "Pre-boarding candidate session could not be found.",
+        };
+      }
+
+      const effectiveStatus =
+        targetHire.emp_lifecycle_status === "ACTIVE" ||
+        candidate.pre_status === "PROMOTED_ACTIVE"
+          ? "PROMOTED_ACTIVE"
+          : "ACTIVE_PREBOARDING";
+
+      const validation = validateCandidateProfileUpdate(
+        profileInput,
+        effectiveStatus
+      );
+      const nowUtc = new Date().toISOString();
+
+      if (!validation.ok) {
+        if (validation.code === "401_PREBOARDING_SESSION_REVOKED") {
+          appendHrAuditEvent({
+            action: "PREBOARDING_SESSION_REVOKED_BLOCK",
+            targetId: hireId,
+            ouId: targetHire.emp_ou_id,
+            outcome: "BLOCKED",
+            entityTable: "preboarding_hires",
+            actorMemIdOverride: hireId,
+            actorNameOverride: targetHire.emp_legal_full_name,
+            summary: validation.message,
+            createdAtUtc: nowUtc,
+          });
+        }
+        return {
+          ok: false,
+          code: validation.code,
+          fieldErrors: validation.fieldErrors,
+          message: validation.message,
+        };
+      }
+
+      const nextProfile = validation.normalizedProfile;
+      const nextHireForInterpolation = {
+        ...targetHire,
+        emp_legal_full_name: nextProfile.legalFullName,
+      };
+
+      // Re-interpolate unsigned Day-1 envelopes live; keep signed envelopes
+      // permanently frozen (`esg_pdf_sha256_hash` + frozen rendered snapshot).
+      const updatedEnvelopes = candidate.envelopes.map((env) => {
+        if (env.esg_certificate !== null) {
+          return env;
+        }
+        return {
+          ...env,
+          renderedBody: interpolateDay1Template({
+            templateBody: env.templateBody,
+            profile: nextProfile,
+            hire: nextHireForInterpolation,
+            orgName: snapshot.organization.org_name,
+            lockedCriteria: env.lockedCriteriaSnapshot,
+            lockedCriteriaSha256: env.ppl_locked_criteria_sha256,
+          }),
+        };
+      });
+
+      setPreBoardingPortal((prev) => ({
+        ...prev,
+        candidates: prev.candidates.map((item) =>
+          item.pre_emp_id === hireId
+            ? {
+                ...item,
+                profile: nextProfile,
+                profileUpdatedAtUtc: nowUtc,
+                envelopes: updatedEnvelopes,
+              }
+            : item
+        ),
+      }));
+
+      if (nextProfile.legalFullName !== targetHire.emp_legal_full_name) {
+        setHrOps((prev) => ({
+          ...prev,
+          preBoardingHires: prev.preBoardingHires.map((h) =>
+            h.pre_emp_id === hireId
+              ? { ...h, emp_legal_full_name: nextProfile.legalFullName }
+              : h
+          ),
+        }));
+        setTeamFloor((prev) => ({
+          ...prev,
+          onboardingReadiness: prev.onboardingReadiness.map((row) =>
+            row.onb_emp_id === hireId
+              ? { ...row, onb_legal_full_name: nextProfile.legalFullName }
+              : row
+          ),
+        }));
+      }
+
+      appendHrAuditEvent({
+        action: "PREBOARDING_PROFILE_UPDATED",
+        targetId: hireId,
+        ouId: targetHire.emp_ou_id,
+        outcome: "ALLOWED",
+        entityTable: "preboarding_hires",
+        actorMemIdOverride: hireId,
+        actorNameOverride: nextProfile.legalFullName,
+        summary: `Updated Single-Entry pre-boarding profile for ${nextProfile.legalFullName} and re-interpolated unsigned Day-1 templates (signed envelopes kept frozen).`,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        message: validation.message,
+      };
+    },
+    [
+      appendHrAuditEvent,
+      hrOps.preBoardingHires,
+      preBoardingPortal.candidates,
+      snapshot.organization.org_name,
+    ]
+  );
+
+  const submitPreBoardingDocument = React.useCallback(
+    (
+      hireId: string,
+      slotId: string,
+      uploadMeta: SubmitPreBoardingDocumentInput
+    ): WorkspaceActionResult => {
+      const targetHire = hrOps.preBoardingHires.find(
+        (h) => h.pre_emp_id === hireId
+      );
+      const candidate = preBoardingPortal.candidates.find(
+        (c) => c.pre_emp_id === hireId
+      );
+      if (!targetHire || !candidate) {
+        return {
+          ok: false,
+          code: "404_PREBOARDING_CANDIDATE_NOT_FOUND",
+          message: "Pre-boarding candidate session could not be found.",
+        };
+      }
+
+      const targetSlot = candidate.checklistSlots.find(
+        (s) => s.slot_id === slotId
+      );
+      if (!targetSlot) {
+        return {
+          ok: false,
+          code: "404_CHECKLIST_SLOT_NOT_FOUND",
+          message: "Selected 201 checklist slot could not be found.",
+        };
+      }
+
+      const effectiveStatus =
+        targetHire.emp_lifecycle_status === "ACTIVE" ||
+        candidate.pre_status === "PROMOTED_ACTIVE"
+          ? "PROMOTED_ACTIVE"
+          : "ACTIVE_PREBOARDING";
+
+      const validation = validatePreBoardingUpload({
+        fileName: uploadMeta.fileName,
+        mimeType: uploadMeta.mimeType,
+        magicHeaderSignature: uploadMeta.magicHeaderSignature,
+        sizeBytes: uploadMeta.sizeBytes,
+        maxFileBytes: snapshot.entitlements.ent_max_file_bytes,
+        documentSlot: targetSlot,
+        preStatus: effectiveStatus,
+      });
+
+      const nowUtc = new Date().toISOString();
+      if (!validation.ok) {
+        appendHrAuditEvent({
+          action: "PREBOARDING_UPLOAD_BLOCKED",
+          targetId: targetSlot.doc_id,
+          ouId: targetHire.emp_ou_id,
+          outcome: "BLOCKED",
+          entityTable: "employee_documents",
+          actorMemIdOverride: hireId,
+          actorNameOverride: targetHire.emp_legal_full_name,
+          summary: `${validation.code}: ${validation.message}`,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: validation.code,
+          message: validation.message,
+        };
+      }
+
+      const updatedSlots = candidate.checklistSlots.map((slot) =>
+        slot.slot_id === slotId
+          ? {
+              ...slot,
+              status: "SUBMITTED" as const,
+              av_scan_status: "CLEAN" as const,
+              file_name: validation.normalizedFileName,
+              mime_type: validation.normalizedMimeType,
+              file_bytes: validation.sizeBytes,
+              sha256_preview: validation.sha256Preview,
+              submitted_at_utc: nowUtc,
+              rejection_reason: null,
+              waiver_days_remaining: null,
+              waiver_window_days: null,
+              waiver_due_at: null,
+            }
+          : slot
+      );
+
+      const readiness = computeCandidateReadinessSummary({
+        checklistSlots: updatedSlots,
+        envelopes: candidate.envelopes,
+        profile: candidate.profile,
+      });
+
+      // Stamp exact candidate `doc_ou_id` (`ou-northstar`, `ou-ops`, `ou-finance`)
+      // and preserve `doc_is_health_spi` strictly for `HEALTH_PEME` isolation on `/vault`.
+      const upsertedVaultDoc: WorkspaceSelfDocument = {
+        doc_id: targetSlot.doc_id,
+        doc_org_id: snapshot.organization.org_id,
+        doc_emp_id: hireId,
+        doc_ou_id: targetHire.emp_ou_id,
+        doc_tpl_code: targetSlot.tpl_code,
+        doc_tpl_version: targetSlot.tpl_version,
+        doc_title: targetSlot.title,
+        doc_type: targetSlot.doc_type,
+        doc_is_health_spi:
+          targetSlot.doc_is_health_spi || targetSlot.doc_type === "HEALTH_PEME",
+        doc_av_scan_status: "CLEAN",
+        doc_storage_object_key: `r2://${snapshot.organization.org_id}/201/${hireId}/${targetSlot.doc_id}/${validation.normalizedFileName}`,
+        doc_checklist_tpl_id: targetHire.emp_checklist_tpl_id,
+        doc_status: "SUBMITTED",
+        doc_retention_class: targetSlot.doc_retention_class,
+        doc_retention_until: computeStatutoryRetentionUntil(
+          targetSlot.doc_retention_class,
+          WORKSPACE_REFERENCE_DATE_ISO
+        ),
+        doc_waiver_days_remaining: null,
+        doc_waiver_window_days: null,
+        doc_waiver_due_at: null,
+        doc_rejection_reason: null,
+        doc_legal_hold: false,
+        doc_legal_hold_reason: null,
+        doc_legal_hold_set_by_mem_id: null,
+        doc_legal_hold_set_at_utc: null,
+        doc_disposed_at_utc: null,
+        doc_disposal_cert_id: null,
+        doc_notary_commission_no: null,
+        doc_edst_stamp_ref: null,
+        doc_ren_video_ref: null,
+        doc_enf_provider: null,
+        doc_file_name: validation.normalizedFileName,
+        doc_mime_type: validation.normalizedMimeType,
+        doc_file_bytes: validation.sizeBytes,
+        doc_submitted_at_utc: nowUtc,
+        doc_verified_by_name: null,
+        doc_verified_at_utc: null,
+        doc_sha256_preview: validation.sha256Preview,
+        tpl_requires_esign: false,
+        tpl_requires_notarization: false,
+        esg_id: null,
+        esg_tier: null,
+        esg_body_clauses: [],
+        esg_certificate: null,
+        esg_enf_accredited_providers: [],
+      };
+
+      setPreBoardingPortal((prev) => ({
+        ...prev,
+        candidates: prev.candidates.map((item) =>
+          item.pre_emp_id === hireId
+            ? { ...item, checklistSlots: updatedSlots }
+            : item
+        ),
+      }));
+
+      setSelfService((prev) => {
+        const exists = prev.documents.some(
+          (doc) => doc.doc_id === upsertedVaultDoc.doc_id
+        );
+        return {
+          ...prev,
+          documents: exists
+            ? prev.documents.map((doc) =>
+                doc.doc_id === upsertedVaultDoc.doc_id ? upsertedVaultDoc : doc
+              )
+            : [upsertedVaultDoc, ...prev.documents],
+        };
+      });
+
+      setHrOps((prev) => ({
+        ...prev,
+        preBoardingHires: prev.preBoardingHires.map((h) =>
+          h.pre_emp_id === hireId
+            ? {
+                ...h,
+                pre_checklist_completed: readiness.completedChecklistSlots,
+                pre_checklist_total: readiness.totalChecklistSlots,
+              }
+            : h
+        ),
+      }));
+
+      // Sync ONLY non-SPI counts to `/team` (never expose HEALTH_PEME to line managers)
+      setTeamFloor((prev) => ({
+        ...prev,
+        onboardingReadiness: prev.onboardingReadiness.map((row) =>
+          row.onb_emp_id === hireId
+            ? {
+                ...row,
+                onb_readiness_percent: readiness.nonMedicalReadinessPercent,
+                onb_completed_non_medical_items:
+                  readiness.completedNonMedicalSlots,
+                onb_total_non_medical_items: readiness.totalNonMedicalSlots,
+                onb_pending_non_medical_count: readiness.pendingNonMedicalSlots,
+                onb_non_medical_summary:
+                  readiness.pendingNonMedicalSlots === 0
+                    ? "All non-medical onboarding items submitted (PEME isolated strictly to HR AAL2 vault)."
+                    : `${readiness.completedNonMedicalSlots} of ${readiness.totalNonMedicalSlots} non-medical items complete (${readiness.pendingNonMedicalSlots} remaining; PEME isolated from managers).`,
+              }
+            : row
+        ),
+      }));
+
+      const spiSuffix = upsertedVaultDoc.doc_is_health_spi
+        ? " Isolated in HR AAL2 HEALTH_PEME vault (permanently excluded from /team)."
+        : " Synced live to HR /vault, /onboarding, and /team non-SPI readiness.";
+
+      appendHrAuditEvent({
+        action: "PREBOARDING_DOCUMENT_SUBMITTED",
+        targetId: upsertedVaultDoc.doc_id,
+        ouId: targetHire.emp_ou_id,
+        outcome: "ALLOWED",
+        entityTable: "employee_documents",
+        actorMemIdOverride: hireId,
+        actorNameOverride: targetHire.emp_legal_full_name,
+        summary: `${validation.message} (${validation.sha256Preview}).${spiSuffix}`,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        message: `${validation.message}${spiSuffix}`,
+      };
+    },
+    [
+      appendHrAuditEvent,
+      hrOps.preBoardingHires,
+      preBoardingPortal.candidates,
+      snapshot.entitlements.ent_max_file_bytes,
+      snapshot.organization.org_id,
+    ]
+  );
+
+  const signPreBoardingEnvelope = React.useCallback(
+    (
+      hireId: string,
+      envelopeId: string,
+      payload: SignPreBoardingEnvelopeInput
+    ): SignPreBoardingEnvelopeResult => {
+      const targetHire = hrOps.preBoardingHires.find(
+        (h) => h.pre_emp_id === hireId
+      );
+      const candidate = preBoardingPortal.candidates.find(
+        (c) => c.pre_emp_id === hireId
+      );
+      if (!targetHire || !candidate) {
+        return {
+          ok: false,
+          code: "404_PREBOARDING_CANDIDATE_NOT_FOUND",
+          message: "Pre-boarding candidate session could not be found.",
+        };
+      }
+
+      const targetEnvelope = candidate.envelopes.find(
+        (env) => env.env_id === envelopeId
+      );
+      if (!targetEnvelope) {
+        return {
+          ok: false,
+          code: "404_ENVELOPE_NOT_FOUND",
+          message: "Selected Day-1 e-sign envelope could not be found.",
+        };
+      }
+
+      const effectiveStatus =
+        targetHire.emp_lifecycle_status === "ACTIVE" ||
+        candidate.pre_status === "PROMOTED_ACTIVE"
+          ? "PROMOTED_ACTIVE"
+          : "ACTIVE_PREBOARDING";
+
+      const nowUtc = new Date().toISOString();
+      const validation = validatePreBoardingEsign({
+        envelope: targetEnvelope,
+        profileComplete: isCandidateProfileComplete(candidate.profile),
+        consentChecked: payload.consentChecked,
+        typedSignature: payload.typedSignature,
+        signedAtIso: nowUtc,
+        signerEmail: targetHire.emp_personal_email,
+        hireId,
+        preStatus: effectiveStatus,
+      });
+
+      if (!validation.ok) {
+        appendHrAuditEvent({
+          action: "PREBOARDING_ESIGN_BLOCKED",
+          targetId: targetEnvelope.doc_id,
+          ouId: targetHire.emp_ou_id,
+          outcome: "BLOCKED",
+          entityTable: "employee_documents",
+          actorMemIdOverride: hireId,
+          actorNameOverride: targetHire.emp_legal_full_name,
+          summary: `${validation.code}: ${validation.message}`,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: validation.code,
+          message: validation.message,
+        };
+      }
+
+      // Freeze exact rendered document text permanently alongside SHA-256 certificate
+      const frozenRenderedSnapshot =
+        targetEnvelope.renderedBody ??
+        interpolateDay1Template({
+          templateBody: targetEnvelope.templateBody,
+          profile: candidate.profile,
+          hire: targetHire,
+          orgName: snapshot.organization.org_name,
+          lockedCriteria: targetEnvelope.lockedCriteriaSnapshot,
+          lockedCriteriaSha256: targetEnvelope.ppl_locked_criteria_sha256,
+        });
+
+      const updatedEnvelopes = candidate.envelopes.map((env) =>
+        env.env_id === envelopeId
+          ? {
+              ...env,
+              renderedBody: frozenRenderedSnapshot,
+              esg_certificate: validation.certificate,
+            }
+          : env
+      );
+
+      const readiness = computeCandidateReadinessSummary({
+        checklistSlots: candidate.checklistSlots,
+        envelopes: updatedEnvelopes,
+        profile: candidate.profile,
+      });
+
+      const signedFileName = `${hireId}-${targetEnvelope.tpl_code.toLowerCase()}-signed.pdf`;
+
+      // Archive executed contract directly into `selfService.documents` with exact
+      // candidate `doc_ou_id` and 4-year Civil Code retention (`CIVIL_CONTRACT_4Y`).
+      const archivedSignedDoc: WorkspaceSelfDocument = {
+        doc_id: targetEnvelope.doc_id,
+        doc_org_id: snapshot.organization.org_id,
+        doc_emp_id: hireId,
+        doc_ou_id: targetHire.emp_ou_id,
+        doc_tpl_code: targetEnvelope.tpl_code,
+        doc_tpl_version: targetEnvelope.tpl_version,
+        doc_title: targetEnvelope.title,
+        doc_type: targetEnvelope.doc_type,
+        doc_is_health_spi: false,
+        doc_av_scan_status: "CLEAN",
+        doc_storage_object_key: `r2://${snapshot.organization.org_id}/201/${hireId}/${targetEnvelope.doc_id}/${signedFileName}`,
+        doc_checklist_tpl_id: targetHire.emp_checklist_tpl_id,
+        doc_status: "VERIFIED",
+        doc_retention_class: "CIVIL_CONTRACT_4Y",
+        doc_retention_until: computeStatutoryRetentionUntil(
+          "CIVIL_CONTRACT_4Y",
+          WORKSPACE_REFERENCE_DATE_ISO
+        ),
+        doc_waiver_days_remaining: null,
+        doc_waiver_window_days: null,
+        doc_waiver_due_at: null,
+        doc_rejection_reason: null,
+        doc_legal_hold: false,
+        doc_legal_hold_reason: null,
+        doc_legal_hold_set_by_mem_id: null,
+        doc_legal_hold_set_at_utc: null,
+        doc_disposed_at_utc: null,
+        doc_disposal_cert_id: null,
+        doc_notary_commission_no: null,
+        doc_edst_stamp_ref: null,
+        doc_ren_video_ref: null,
+        doc_enf_provider: null,
+        doc_file_name: signedFileName,
+        doc_mime_type: "application/pdf",
+        doc_file_bytes: 486_400,
+        doc_submitted_at_utc: nowUtc,
+        doc_verified_by_name: "RA 8792 Electronic Seal",
+        doc_verified_at_utc: nowUtc,
+        doc_sha256_preview: validation.esgPdfSha256Hash,
+        tpl_requires_esign: true,
+        tpl_requires_notarization: false,
+        esg_id: targetEnvelope.esg_id,
+        esg_tier: "TIER_1_RA8792",
+        esg_body_clauses: frozenRenderedSnapshot
+          .split("\n\n")
+          .map((block) => block.trim())
+          .filter(Boolean),
+        esg_certificate: validation.certificate,
+        esg_enf_accredited_providers: [],
+      };
+
+      setPreBoardingPortal((prev) => ({
+        ...prev,
+        candidates: prev.candidates.map((item) =>
+          item.pre_emp_id === hireId
+            ? { ...item, envelopes: updatedEnvelopes }
+            : item
+        ),
+      }));
+
+      setSelfService((prev) => {
+        const exists = prev.documents.some(
+          (doc) => doc.doc_id === archivedSignedDoc.doc_id
+        );
+        return {
+          ...prev,
+          documents: exists
+            ? prev.documents.map((doc) =>
+                doc.doc_id === archivedSignedDoc.doc_id
+                  ? archivedSignedDoc
+                  : doc
+              )
+            : [archivedSignedDoc, ...prev.documents],
+        };
+      });
+
+      if (readiness.day1PacketComplete) {
+        setHrOps((prev) => ({
+          ...prev,
+          preBoardingHires: prev.preBoardingHires.map((h) =>
+            h.pre_emp_id === hireId
+              ? { ...h, pre_day1_packet_status: "SIGNED_RA8792" }
+              : h
+          ),
+        }));
+      }
+
+      const packetSuffix = readiness.day1PacketComplete
+        ? " All Tier-1 Day-1 envelopes completed — Day-1 RA 8792 Packet marked Signed on /onboarding."
+        : ` (${readiness.tier1SignedCount}/${readiness.tier1TotalCount} Day-1 envelopes signed).`;
+
+      appendHrAuditEvent({
+        action: "PREBOARDING_ESIGN_EXECUTED",
+        targetId: targetEnvelope.doc_id,
+        ouId: targetHire.emp_ou_id,
+        outcome: "ALLOWED",
+        entityTable: "employee_documents",
+        actorMemIdOverride: hireId,
+        actorNameOverride: targetHire.emp_legal_full_name,
+        summary: `${validation.message}${packetSuffix}`,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        esgPdfSha256Hash: validation.esgPdfSha256Hash,
+        message: `${validation.message}${packetSuffix}`,
+      };
+    },
+    [
+      appendHrAuditEvent,
+      hrOps.preBoardingHires,
+      preBoardingPortal.candidates,
+      snapshot.organization.org_id,
+      snapshot.organization.org_name,
+    ]
+  );
+
   const resetWorkspaceState = React.useCallback(() => {
     setSnapshot(createInitialWorkspaceOrgSnapshot());
     setOperations(createInitialWorkspaceOperationsState());
@@ -5722,6 +6499,7 @@ export function WorkspaceStateProvider({
     setSelfService(createInitialWorkspaceSelfServiceState());
     setHrOps(createInitialWorkspaceHrOpsState());
     setProbationCompliance(createInitialWorkspaceProbationComplianceState());
+    setPreBoardingPortal(createInitialWorkspacePreBoardingPortalState());
   }, []);
 
   const value = React.useMemo<WorkspaceStateContextValue>(
@@ -5766,6 +6544,12 @@ export function WorkspaceStateProvider({
       securityIncidents: probationCompliance.securityIncidents,
       complianceOutboxAlerts: probationCompliance.complianceOutboxAlerts,
       asirPackets: probationCompliance.asirPackets,
+      preBoardingCandidates: preBoardingPortal.candidates,
+      selectedPreBoardingHireId: preBoardingPortal.selectedHireId,
+      selectPreBoardingCandidate,
+      updatePreBoardingProfile,
+      submitPreBoardingDocument,
+      signPreBoardingEnvelope,
       switchActiveMember,
       applySetupConfiguration,
       addOrgUnit,
@@ -5826,9 +6610,14 @@ export function WorkspaceStateProvider({
       selfService,
       hrOps,
       probationCompliance,
+      preBoardingPortal,
       actorRank,
       activeMember,
       switchableMembers,
+      selectPreBoardingCandidate,
+      updatePreBoardingProfile,
+      submitPreBoardingDocument,
+      signPreBoardingEnvelope,
       switchActiveMember,
       applySetupConfiguration,
       addOrgUnit,
