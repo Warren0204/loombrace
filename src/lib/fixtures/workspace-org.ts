@@ -41,8 +41,14 @@ export type WorkspaceCapabilityKey =
   | "governance.scopes.delegate"
   | "roster.staff.manage"
   | "roster.csv.import"
+  | "team.floor.view"
   | "attendance.shifts.schedule"
   | "attendance.breaks.monitor"
+  | "attendance.dtr.resolve_reports"
+  | "attendance.shortened_meal.authorize"
+  | "onboarding.readiness.view_reports"
+  | "probation.recommendation.submit"
+  | "probation.outcome.finalize"
   | "vault.documents.verify"
   | "vault.health_peme.read"
   | "offboarding.revoke.execute";
@@ -91,6 +97,11 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
       category: "Roster",
     },
     {
+      key: "team.floor.view",
+      label: "Access Team Floor",
+      category: "Attendance",
+    },
+    {
       key: "attendance.shifts.schedule",
       label: "Schedule Shifts & Templates",
       category: "Attendance",
@@ -99,6 +110,31 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
       key: "attendance.breaks.monitor",
       label: "Monitor Breaks & Presence",
       category: "Attendance",
+    },
+    {
+      key: "attendance.dtr.resolve_reports",
+      label: "Resolve Team DTR Exceptions",
+      category: "Attendance",
+    },
+    {
+      key: "attendance.shortened_meal.authorize",
+      label: "Authorize Sec. 7 Shortened Meals (HR/Owner)",
+      category: "Compliance",
+    },
+    {
+      key: "onboarding.readiness.view_reports",
+      label: "View Non-SPI Onboarding Readiness",
+      category: "Compliance",
+    },
+    {
+      key: "probation.recommendation.submit",
+      label: "Submit Probation Recommendations",
+      category: "Compliance",
+    },
+    {
+      key: "probation.outcome.finalize",
+      label: "Finalize Statutory Probation Outcomes",
+      category: "Compliance",
     },
     {
       key: "vault.documents.verify",
@@ -290,8 +326,14 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "roster.staff.manage",
         "roster.csv.import",
         "offboarding.revoke.execute",
+        "team.floor.view",
         "attendance.shifts.schedule",
         "attendance.breaks.monitor",
+        "attendance.dtr.resolve_reports",
+        "attendance.shortened_meal.authorize",
+        "onboarding.readiness.view_reports",
+        "probation.recommendation.submit",
+        "probation.outcome.finalize",
         "vault.documents.verify",
         "vault.health_peme.read",
       ],
@@ -311,6 +353,11 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "offboarding.revoke.execute",
         "attendance.shifts.schedule",
         "attendance.breaks.monitor",
+        "attendance.dtr.resolve_reports",
+        "attendance.shortened_meal.authorize",
+        "onboarding.readiness.view_reports",
+        "probation.recommendation.submit",
+        "probation.outcome.finalize",
         "vault.documents.verify",
         "vault.health_peme.read",
       ],
@@ -321,10 +368,17 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
       grp_code: "PEOPLE_MANAGER",
       grp_name: "People Manager",
       grp_description:
-        "Direct and indirect reporting-line supervision for shift coverage, live break alerts, and probation reviews.",
+        "Direct and indirect reporting-line supervision for shift coverage, live break alerts, non-SPI readiness, and probation recommendations.",
       grp_rank: 50,
       grp_is_system: true,
-      grp_capabilities: ["attendance.breaks.monitor"],
+      grp_capabilities: [
+        "team.floor.view",
+        "attendance.shifts.schedule",
+        "attendance.breaks.monitor",
+        "attendance.dtr.resolve_reports",
+        "onboarding.readiness.view_reports",
+        "probation.recommendation.submit",
+      ],
     },
     {
       grp_id: "grp-employee",
@@ -458,6 +512,32 @@ export function createInitialEmployees(): WorkspaceEmployee[] {
       emp_lifecycle_status: "ACTIVE",
       is_attendance_tracked: true,
     },
+    {
+      emp_id: "emp-008",
+      emp_org_id: WORKSPACE_ORG_ID,
+      emp_code: "CW-008",
+      emp_legal_full_name: "Ramon Alcaraz",
+      emp_job_title: "Queue Operations Specialist",
+      emp_email: `ramon.alcaraz@${WORKSPACE_SYNTHETIC_DOMAIN}`,
+      emp_ou_id: "ou-ops",
+      emp_reports_to_emp_id: "emp-004",
+      emp_employment_type: "PROBATIONARY",
+      emp_lifecycle_status: "ACTIVE",
+      is_attendance_tracked: true,
+    },
+    {
+      emp_id: "emp-009",
+      emp_org_id: WORKSPACE_ORG_ID,
+      emp_code: "CW-009",
+      emp_legal_full_name: "Liza Evangelista",
+      emp_job_title: "Operations Quality Advisor",
+      emp_email: `liza.evangelista@${WORKSPACE_SYNTHETIC_DOMAIN}`,
+      emp_ou_id: "ou-ops",
+      emp_reports_to_emp_id: "emp-004",
+      emp_employment_type: "REGULAR",
+      emp_lifecycle_status: "ACTIVE",
+      is_attendance_tracked: false,
+    },
   ];
 }
 
@@ -519,6 +599,22 @@ export function createInitialMemberships(): WorkspaceMembership[] {
       mem_status: "ACTIVE",
       mem_aal2_verified: false,
     },
+    {
+      mem_id: "mem-008",
+      mem_org_id: WORKSPACE_ORG_ID,
+      mem_emp_id: "emp-008",
+      mem_primary_grp_code: "EMPLOYEE",
+      mem_status: "ACTIVE",
+      mem_aal2_verified: false,
+    },
+    {
+      mem_id: "mem-009",
+      mem_org_id: WORKSPACE_ORG_ID,
+      mem_emp_id: "emp-009",
+      mem_primary_grp_code: "EMPLOYEE",
+      mem_status: "ACTIVE",
+      mem_aal2_verified: false,
+    },
   ];
 }
 
@@ -549,6 +645,15 @@ export function createInitialMemberGroupScopes(): WorkspaceMemberGroupScope[] {
       mgs_grp_id: "grp-shift-scheduler",
       mgs_ou_id: "ou-northstar",
       mgs_include_children: false,
+      mgs_granted_by_mem_id: WORKSPACE_ACTOR_MEM_ID,
+    },
+    {
+      mgs_id: "mgs-004",
+      mgs_org_id: WORKSPACE_ORG_ID,
+      mgs_mem_id: "mem-004",
+      mgs_grp_id: "grp-people-manager",
+      mgs_ou_id: "ou-ops",
+      mgs_include_children: true,
       mgs_granted_by_mem_id: WORKSPACE_ACTOR_MEM_ID,
     },
   ];

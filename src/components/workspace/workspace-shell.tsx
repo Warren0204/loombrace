@@ -2,24 +2,33 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
   Clock,
   FlaskConical,
   FolderTree,
+  GitBranch,
   LayoutDashboard,
   LogOut,
   Menu,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
+  UserCog,
   Users,
 } from "lucide-react";
 import { LoombraceLogo } from "@/components/brand/loombrace-logo";
 import { HelpSheet } from "@/components/shared/help-sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
@@ -30,66 +39,48 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { WorkspaceForbiddenGuard } from "@/components/workspace/workspace-forbidden-guard";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
 import { cn } from "@/lib/utils";
+import {
+  evaluateRouteAccess,
+  getAuthorizedSidebarNav,
+  type ActiveMemberContext,
+  type AuthorizedNavItem,
+  type SwitchableWorkspaceMember,
+  type WorkspaceNavIconKey,
+} from "@/lib/workspace/team-access";
 
 export interface ProductionWorkspaceShellProps {
   supportUrl: string;
   children: React.ReactNode;
 }
 
-interface PrimaryNavItem {
-  readonly href:
-    | "/dashboard"
-    | "/governance"
-    | "/roster"
-    | "/operations"
-    | "/setup";
-  readonly label: string;
-  readonly description: string;
-  readonly icon: React.ComponentType<{ className?: string }>;
-}
-
-const PRIMARY_NAV_ITEMS: readonly PrimaryNavItem[] = [
-  {
-    href: "/dashboard",
-    label: "Overview",
-    description: "KPIs & org summary",
-    icon: LayoutDashboard,
-  },
-  {
-    href: "/governance",
-    label: "Org & Governance",
-    description: "Units, groups & owners",
-    icon: FolderTree,
-  },
-  {
-    href: "/roster",
-    label: "Staff Roster",
-    description: "Directory & reporting tree",
-    icon: Users,
-  },
-  {
-    href: "/operations",
-    label: "Operations & Presence",
-    description: "Live breaks, shifts & DTR",
-    icon: Clock,
-  },
-  {
-    href: "/setup",
-    label: "Setup Wizard",
-    description: "Profile & shift defaults",
-    icon: SlidersHorizontal,
-  },
-] as const;
+const NAV_ICON_MAP: Record<
+  WorkspaceNavIconKey,
+  React.ComponentType<{ className?: string }>
+> = {
+  dashboard: LayoutDashboard,
+  governance: FolderTree,
+  roster: Users,
+  operations: Clock,
+  team: GitBranch,
+  setup: SlidersHorizontal,
+};
 
 interface SidebarNavigationContentProps {
   pathname: string;
   orgName: string;
   activeEmployeeCount: number;
   seatCap: number;
+  activeMember: ActiveMemberContext;
+  navItems: readonly AuthorizedNavItem[];
+  switchableMembers: readonly SwitchableWorkspaceMember[];
+  switcherItems: Record<string, string>;
+  onSwitchMember: (memId: string) => void;
   onNavigate?: () => void;
   onResetWorkspace: () => void;
+  showMobileMemberSwitcher?: boolean;
 }
 
 function SidebarNavigationContent({
@@ -97,32 +88,100 @@ function SidebarNavigationContent({
   orgName,
   activeEmployeeCount,
   seatCap,
+  activeMember,
+  navItems,
+  switchableMembers,
+  switcherItems,
+  onSwitchMember,
   onNavigate,
   onResetWorkspace,
+  showMobileMemberSwitcher = false,
 }: SidebarNavigationContentProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="space-y-4 px-3 py-4">
         <div className="rounded-xl border border-border/80 bg-surface-subtle/60 px-3 py-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <Building2
-              className="size-4 shrink-0 text-brand-indigo"
-              aria-hidden="true"
-            />
-            <span className="truncate">{orgName}</span>
+            {activeMember.isGlobalPreview ? (
+              <Building2
+                className="size-4 shrink-0 text-brand-indigo"
+                aria-hidden="true"
+              />
+            ) : (
+              <GitBranch
+                className="size-4 shrink-0 text-brand-teal"
+                aria-hidden="true"
+              />
+            )}
+            <span className="truncate">
+              {activeMember.isGlobalPreview
+                ? orgName
+                : activeMember.primaryOuName}
+            </span>
           </div>
-          <p className="mt-1 font-mono text-[11px] text-muted-foreground tabular-nums">
-            {activeEmployeeCount} / {seatCap} active seats
-          </p>
+          {activeMember.isGlobalPreview ? (
+            <p className="mt-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+              {activeEmployeeCount} / {seatCap} active seats
+            </p>
+          ) : (
+            <div className="mt-1 space-y-0.5">
+              <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {activeMember.reportingTreeEmpIds.length} team{" "}
+                {activeMember.reportingTreeEmpIds.length === 1
+                  ? "report"
+                  : "reports"}{" "}
+                ({activeMember.directReportEmpIds.length} direct ·{" "}
+                {activeMember.indirectReportEmpIds.length} indirect)
+              </p>
+              <p className="truncate font-mono text-[10px] text-brand-teal">
+                {activeMember.primaryOuPath}
+              </p>
+            </div>
+          )}
         </div>
+
+        {showMobileMemberSwitcher && switchableMembers.length > 0 && (
+          <div className="space-y-1.5 rounded-xl border border-border/60 bg-background p-2.5">
+            <label
+              htmlFor="mobile-member-switcher"
+              className="block text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
+            >
+              Active Member
+            </label>
+            <Select
+              items={switcherItems}
+              value={activeMember.mem_id}
+              onValueChange={(value) => {
+                if (value) {
+                  onSwitchMember(value);
+                  onNavigate?.();
+                }
+              }}
+            >
+              <SelectTrigger
+                id="mobile-member-switcher"
+                className="min-h-11 w-full scroll-mt-24 rounded-lg border-input bg-card px-2.5 text-xs font-medium"
+              >
+                <SelectValue placeholder="Select member" />
+              </SelectTrigger>
+              <SelectContent>
+                {switchableMembers.map((member) => (
+                  <SelectItem key={member.mem_id} value={member.mem_id}>
+                    {member.switcherLabel}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
 
         <nav aria-label="Workspace navigation" className="space-y-1">
           <p className="px-2 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-            Organization
+            {activeMember.isGlobalPreview ? "Organization" : "Team Workspace"}
           </p>
           <ul className="space-y-1">
-            {PRIMARY_NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
+            {navItems.map((item) => {
+              const Icon = NAV_ICON_MAP[item.iconKey];
               const isActive =
                 pathname === item.href ||
                 (item.href !== "/dashboard" &&
@@ -153,6 +212,11 @@ function SidebarNavigationContent({
                     <span className="min-w-0 flex-1 truncate">
                       {item.label}
                     </span>
+                    {item.badgeText && (
+                      <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                        {item.badgeText}
+                      </span>
+                    )}
                   </Link>
                 </li>
               );
@@ -208,20 +272,29 @@ function SidebarNavigationContent({
 }
 
 /**
- * Production `ORG_OWNER` Workspace Shell wrapping `/dashboard`, `/governance`,
- * `/roster`, and `/operations`. Preserves a single sticky header with
- * `<HelpSheet />` in the exact top-right slot (WCAG 3.2.6 Consistent Help).
+ * Role-Adapted Production Workspace Shell wrapping `/dashboard`, `/governance`,
+ * `/roster`, `/operations`, and `/team`.
+ *
+ * Enforces the locked `(shell)` route matrix strictly from decoupled
+ * `permission_groups`, `membership_group_scopes`, and recursive
+ * `emp_reports_to_emp_id`, keeping active-member selection strictly in React
+ * memory while preserving `<HelpSheet />` in the exact top-right slot
+ * (WCAG 3.2.6 Consistent Help).
  */
 export function ProductionWorkspaceShell({
   supportUrl,
   children,
 }: ProductionWorkspaceShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const {
     organization,
     emailPolicy,
     entitlements,
     employees,
+    activeMember,
+    switchableMembers,
+    switchActiveMember,
     resetWorkspaceState,
   } = useWorkspaceState();
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
@@ -233,12 +306,55 @@ export function ProductionWorkspaceShell({
     [employees]
   );
 
+  const navItems = React.useMemo(
+    () => getAuthorizedSidebarNav(activeMember),
+    [activeMember]
+  );
+
+  const routeDecision = React.useMemo(
+    () => evaluateRouteAccess(activeMember, pathname),
+    [activeMember, pathname]
+  );
+
+  const switcherItems = React.useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const member of switchableMembers) {
+      map[member.mem_id] = member.switcherLabel;
+    }
+    return map;
+  }, [switchableMembers]);
+
+  const handleSwitchMember = React.useCallback(
+    (nextMemId: string) => {
+      if (nextMemId === activeMember.mem_id) return;
+      const target = switchableMembers.find((m) => m.mem_id === nextMemId);
+      const result = switchActiveMember(nextMemId);
+      if (!result.ok) {
+        setShellAnnouncement(result.message);
+        return;
+      }
+
+      const destination = target?.homeRoute ?? "/team";
+      const destinationLabel =
+        destination === "/team" ? "Team Floor" : "Owner Overview";
+
+      setShellAnnouncement(
+        `Switched active member to ${target?.displayName ?? nextMemId} (${target?.grp_code ?? "MEMBER"}). Navigated to ${destinationLabel}.`
+      );
+      router.push(destination);
+    },
+    [activeMember.mem_id, router, switchActiveMember, switchableMembers]
+  );
+
   const handleResetWorkspace = React.useCallback(() => {
     resetWorkspaceState();
     setShellAnnouncement(
-      "Workspace session state reset to seeded organization defaults."
+      "Workspace session state reset to seeded organization defaults (Elena Reyes · ORG_OWNER)."
     );
-  }, [resetWorkspaceState]);
+    if (pathname !== "/dashboard") {
+      router.push("/dashboard");
+    }
+  }, [pathname, resetWorkspaceState, router]);
 
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-background text-foreground">
@@ -248,9 +364,9 @@ export function ProductionWorkspaceShell({
 
       {/* Single sticky workspace topbar */}
       <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-card/95 backdrop-blur-md">
-        <div className="flex min-h-16 w-full items-center justify-between gap-3 px-4 py-2 sm:px-6">
+        <div className="flex min-h-16 w-full items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6">
           {/* Topbar Left: Mobile drawer trigger + Logo + Organization pill */}
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
               <SheetTrigger
                 render={
@@ -272,7 +388,7 @@ export function ProductionWorkspaceShell({
                 <SheetHeader className="border-b border-border/60 px-4 py-4 pr-12">
                   <SheetTitle>
                     <Link
-                      href="/dashboard"
+                      href={activeMember.homeRoute}
                       onClick={() => setMobileNavOpen(false)}
                       className="inline-flex min-h-11 items-center rounded-lg"
                     >
@@ -280,7 +396,7 @@ export function ProductionWorkspaceShell({
                     </Link>
                   </SheetTitle>
                   <SheetDescription className="text-xs text-muted-foreground">
-                    Organization Owner workspace navigation
+                    {activeMember.grp_name} workspace navigation
                   </SheetDescription>
                 </SheetHeader>
 
@@ -290,8 +406,14 @@ export function ProductionWorkspaceShell({
                     orgName={organization.org_name}
                     activeEmployeeCount={activeEmployeeCount}
                     seatCap={entitlements.ent_seat_cap}
+                    activeMember={activeMember}
+                    navItems={navItems}
+                    switchableMembers={switchableMembers}
+                    switcherItems={switcherItems}
+                    onSwitchMember={handleSwitchMember}
                     onNavigate={() => setMobileNavOpen(false)}
                     onResetWorkspace={handleResetWorkspace}
+                    showMobileMemberSwitcher
                   />
                 </div>
 
@@ -301,7 +423,9 @@ export function ProductionWorkspaceShell({
                       className="size-3.5 text-brand-teal"
                       aria-hidden="true"
                     />
-                    ORG_OWNER · AAL2 ({emailPolicy.pol_max_session_hours}h /{" "}
+                    {activeMember.grp_code} ·{" "}
+                    {activeMember.mem_aal2_verified ? "AAL2" : "Tree Scope"} (
+                    {emailPolicy.pol_max_session_hours}h /{" "}
                     {emailPolicy.pol_idle_timeout_minutes}m)
                   </span>
                 </SheetFooter>
@@ -309,8 +433,12 @@ export function ProductionWorkspaceShell({
             </Sheet>
 
             <Link
-              href="/dashboard"
-              aria-label="Loombrace Owner Workspace Overview"
+              href={activeMember.homeRoute}
+              aria-label={
+                activeMember.isGlobalPreview
+                  ? "Loombrace Owner Workspace Overview"
+                  : "Loombrace Team Floor"
+              }
               className="inline-flex min-h-11 min-w-11 shrink-0 scroll-mt-24 items-center rounded-lg px-1 transition-opacity hover:opacity-90"
             >
               <LoombraceLogo size="md" />
@@ -318,28 +446,70 @@ export function ProductionWorkspaceShell({
 
             <Separator
               orientation="vertical"
-              className="hidden h-6 bg-border/80 sm:block"
+              className="hidden h-6 bg-border/80 md:block"
             />
 
-            <div className="hidden min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface-subtle/80 px-3 py-1.5 text-xs font-semibold text-foreground sm:inline-flex">
+            <div className="hidden min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface-subtle/80 px-3 py-1.5 text-xs font-semibold text-foreground md:inline-flex">
               <Building2
                 className="size-3.5 shrink-0 text-brand-indigo"
                 aria-hidden="true"
               />
-              <span className="max-w-44 truncate md:max-w-64">
+              <span className="max-w-36 truncate xl:max-w-56">
                 {organization.org_name}
               </span>
             </div>
           </div>
 
-          {/* Topbar Right: ORG_OWNER · AAL2 session badge + exact top-right HelpSheet */}
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          {/* Topbar Right: Active Member Switcher + Role/AAL2 Badge + exact top-right HelpSheet */}
+          <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5">
+            {switchableMembers.length > 0 && (
+              <div className="hidden items-center gap-1.5 sm:flex">
+                <label htmlFor="workspace-member-switcher" className="sr-only">
+                  Switch active workspace member
+                </label>
+                <Select
+                  items={switcherItems}
+                  value={activeMember.mem_id}
+                  onValueChange={(value) => {
+                    if (value) handleSwitchMember(value);
+                  }}
+                >
+                  <SelectTrigger
+                    id="workspace-member-switcher"
+                    aria-label="Active workspace member"
+                    className="min-h-11 w-56 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground md:w-64"
+                  >
+                    <UserCog
+                      className="size-3.5 shrink-0 text-brand-indigo"
+                      aria-hidden="true"
+                    />
+                    <SelectValue placeholder="Active member" />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    {switchableMembers.map((member) => (
+                      <SelectItem key={member.mem_id} value={member.mem_id}>
+                        {member.switcherLabel}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
             <Badge
               variant="secondary"
-              className="hidden items-center gap-1.5 rounded-full border border-brand-indigo/25 bg-brand-indigo-subtle px-3 py-1 font-mono text-[11px] font-semibold text-brand-indigo sm:inline-flex"
+              className={cn(
+                "hidden items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold xl:inline-flex",
+                activeMember.isGlobalPreview
+                  ? "border-brand-indigo/25 bg-brand-indigo-subtle text-brand-indigo"
+                  : "border-brand-teal/30 bg-brand-teal-subtle text-accent-foreground"
+              )}
             >
               <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>ORG_OWNER · AAL2</span>
+              <span>
+                {activeMember.grp_code} ·{" "}
+                {activeMember.mem_aal2_verified ? "AAL2" : "Tree Scope"}
+              </span>
               <span className="text-muted-foreground" aria-hidden="true">
                 |
               </span>
@@ -366,6 +536,11 @@ export function ProductionWorkspaceShell({
             orgName={organization.org_name}
             activeEmployeeCount={activeEmployeeCount}
             seatCap={entitlements.ent_seat_cap}
+            activeMember={activeMember}
+            navItems={navItems}
+            switchableMembers={switchableMembers}
+            switcherItems={switcherItems}
+            onSwitchMember={handleSwitchMember}
             onResetWorkspace={handleResetWorkspace}
           />
         </aside>
@@ -375,7 +550,16 @@ export function ProductionWorkspaceShell({
           tabIndex={-1}
           className="scroll-mt-24 min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8"
         >
-          <div className="mx-auto w-full max-w-6xl">{children}</div>
+          <div className="mx-auto w-full max-w-6xl">
+            {routeDecision.allowed ? (
+              children
+            ) : (
+              <WorkspaceForbiddenGuard
+                decision={routeDecision}
+                activeMemberName={activeMember.emp_legal_full_name}
+              />
+            )}
+          </div>
         </main>
       </div>
     </div>

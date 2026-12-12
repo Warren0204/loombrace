@@ -1,0 +1,245 @@
+"use client";
+
+import * as React from "react";
+import {
+  Activity,
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
+  GitBranch,
+  HeartPulse,
+  ShieldCheck,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  TeamPresenceDtrTab,
+  type TeamFloorNoticePayload,
+} from "@/components/workspace/team/team-presence-dtr-tab";
+import { TeamProbationTab } from "@/components/workspace/team/team-probation-tab";
+import { TeamReadinessPemeTab } from "@/components/workspace/team/team-readiness-peme-tab";
+import { TeamShiftSchedulerTab } from "@/components/workspace/team/team-shift-scheduler-tab";
+import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
+import { cn } from "@/lib/utils";
+import { isEmployeeInReportingTree } from "@/lib/workspace/team-access";
+
+type TeamFloorTab = "presence" | "scheduler" | "readiness" | "probation";
+
+function TeamFeedbackBanner({
+  notice,
+}: {
+  readonly notice: TeamFloorNoticePayload | null;
+}) {
+  return (
+    <div aria-live="polite" role="status">
+      {notice && (
+        <div
+          className={cn(
+            "flex items-start gap-2.5 rounded-xl border p-4 text-xs leading-relaxed font-medium",
+            notice.tone === "error"
+              ? "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg"
+              : notice.tone === "success"
+                ? "border-status-working-border bg-status-working-bg text-status-working-fg"
+                : "border-border bg-surface-subtle text-foreground"
+          )}
+        >
+          {notice.tone === "error" ? (
+            <AlertTriangle
+              className="mt-0.5 size-4 shrink-0"
+              aria-hidden="true"
+            />
+          ) : (
+            <CheckCircle2
+              className="mt-0.5 size-4 shrink-0"
+              aria-hidden="true"
+            />
+          )}
+          <div className="min-w-0 flex-1 space-y-1">
+            {notice.code && (
+              <span className="inline-block rounded bg-card/85 px-1.5 py-0.5 font-mono text-[11px] font-semibold">
+                {notice.code}
+              </span>
+            )}
+            <p>{notice.message}</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * `/team` Operational Floor for `PEOPLE_MANAGER` (Reporting-Tree Scoped) and
+ * `ORG_OWNER` (Global Preview). Organizes Live Presence & DTR Exceptions,
+ * Guardrailed Shift & Break Scheduling, Non-SPI Onboarding Readiness & 403
+ * PEME Wall, and Probation Recommendations across 4 accessible tabs.
+ */
+export function TeamFloorPanel() {
+  const { activeMember, employees, dtrExceptions, probationPlans } =
+    useWorkspaceState();
+  const [activeTab, setActiveTab] = React.useState<TeamFloorTab>("presence");
+  const [notice, setNotice] = React.useState<TeamFloorNoticePayload | null>(
+    null
+  );
+
+  const pendingTeamExceptions = React.useMemo(
+    () =>
+      dtrExceptions.filter(
+        (exc) =>
+          exc.exc_status === "PENDING" &&
+          (activeMember.isGlobalPreview ||
+            isEmployeeInReportingTree(activeMember, exc.exc_emp_id, employees, {
+              includeSelf: true,
+              allowGlobalPreview: false,
+            }))
+      ).length,
+    [activeMember, dtrExceptions, employees]
+  );
+
+  const scopedProbationCount = React.useMemo(
+    () =>
+      probationPlans.filter((plan) =>
+        isEmployeeInReportingTree(activeMember, plan.ppl_emp_id, employees, {
+          includeSelf: false,
+          allowGlobalPreview: true,
+        })
+      ).length,
+    [activeMember, employees, probationPlans]
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* Calm Header & Active Scope Metadata */}
+      <section
+        aria-labelledby="team-floor-heading"
+        className="rounded-2xl border border-border/80 bg-card p-6 shadow-xs"
+      >
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge
+                variant="secondary"
+                className={cn(
+                  "gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold",
+                  activeMember.isGlobalPreview
+                    ? "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                    : "border-brand-teal/30 bg-brand-teal-subtle text-accent-foreground"
+                )}
+              >
+                <GitBranch className="size-3.5" aria-hidden="true" />
+                <span>
+                  {activeMember.isGlobalPreview
+                    ? "Team Floor · Global Preview (ORG_OWNER)"
+                    : "Team Floor · PEOPLE_MANAGER"}
+                </span>
+              </Badge>
+              <Badge
+                variant="outline"
+                className="rounded-full border-border px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground"
+              >
+                {activeMember.emp_legal_full_name} · Rank{" "}
+                {activeMember.grp_privilege_rank}
+              </Badge>
+            </div>
+
+            <h1
+              id="team-floor-heading"
+              className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
+            >
+              Team Floor Operations
+            </h1>
+            <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
+              {activeMember.isGlobalPreview
+                ? "Global preview across all active reporting lines. Switch to Rafael Mendoza (PEOPLE_MANAGER) in the topbar to verify strict reporting-tree scoping and 403 route isolation."
+                : "Reporting-tree supervision for live team breaks, DTR exceptions, guardrailed shift schedules, non-SPI Day-1 readiness, and probation recommendations."}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 lg:max-w-sm lg:justify-end">
+            <Badge
+              variant="outline"
+              className="gap-1.5 rounded-lg border-border-strong bg-surface-subtle/70 px-3 py-1.5 font-mono text-xs font-medium text-foreground"
+            >
+              <ShieldCheck
+                className="size-3.5 text-brand-teal"
+                aria-hidden="true"
+              />
+              <span>
+                {activeMember.isGlobalPreview
+                  ? `Global Scope (${activeMember.primaryOuPath})`
+                  : `${activeMember.reportingTreeEmpIds.length} Reports (${activeMember.directReportEmpIds.length}D / ${activeMember.indirectReportEmpIds.length}I)`}
+              </span>
+            </Badge>
+          </div>
+        </div>
+      </section>
+
+      {/* Global Live Status Announcement Banner */}
+      <TeamFeedbackBanner notice={notice} />
+
+      {/* 4 Accessible Operational Sections */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => {
+          if (
+            value === "presence" ||
+            value === "scheduler" ||
+            value === "readiness" ||
+            value === "probation"
+          ) {
+            setActiveTab(value);
+          }
+        }}
+        className="space-y-6"
+      >
+        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 xl:grid-cols-4">
+          <TabsTrigger
+            value="presence"
+            className="min-h-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
+          >
+            <Activity className="size-4" aria-hidden="true" />
+            <span>Presence &amp; DTR ({pendingTeamExceptions})</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="scheduler"
+            className="min-h-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
+          >
+            <CalendarClock className="size-4" aria-hidden="true" />
+            <span>Shift &amp; Break Scheduler</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="readiness"
+            className="min-h-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
+          >
+            <HeartPulse className="size-4" aria-hidden="true" />
+            <span>Readiness &amp; PEME Wall</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="probation"
+            className="min-h-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
+          >
+            <ClipboardCheck className="size-4" aria-hidden="true" />
+            <span>Probation ({scopedProbationCount})</span>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="presence" className="space-y-6">
+          <TeamPresenceDtrTab onNotify={setNotice} />
+        </TabsContent>
+
+        <TabsContent value="scheduler" className="space-y-6">
+          <TeamShiftSchedulerTab onNotify={setNotice} />
+        </TabsContent>
+
+        <TabsContent value="readiness" className="space-y-6">
+          <TeamReadinessPemeTab onNotify={setNotice} />
+        </TabsContent>
+
+        <TabsContent value="probation" className="space-y-6">
+          <TeamProbationTab onNotify={setNotice} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

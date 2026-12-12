@@ -247,6 +247,22 @@ export function createInitialPresenceRecords(): WorkspaceAttendancePresence[] {
       brk_planned_mins: null,
       att_last_updated_utc: "2026-12-11T15:02:00Z",
     },
+    {
+      att_id: "att-007",
+      att_org_id: WORKSPACE_ORG_ID,
+      att_emp_id: "emp-008",
+      shf_id: "shf-day-001",
+      shf_label: "Day Shift (09:00–18:00)",
+      att_shift_date: "2026-12-12",
+      att_iana_timezone: "Asia/Manila",
+      att_presence_status: "WORKING",
+      att_expected_return_local: null,
+      att_overbreak_mins: 0,
+      brk_active_id: null,
+      brk_type: null,
+      brk_planned_mins: null,
+      att_last_updated_utc: "2026-12-12T01:15:00Z",
+    },
   ];
 }
 

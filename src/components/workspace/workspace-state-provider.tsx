@@ -53,12 +53,32 @@ import {
 } from "@/lib/org-setup/org-unit-tree";
 import {
   buildSpiStrippedPresenceDto,
-  canResolveDtrException,
   evaluateWorkspaceShiftGuardrails,
   validateWebhookEndpoint,
   type OperationalPresenceStatus,
   type WebhookPresenceEventType,
 } from "@/lib/workspace/operations-engine";
+import {
+  createInitialWorkspaceTeamFloorState,
+  type ProbationFinalOutcome,
+  type ProbationManagerRecommendation,
+  type WorkspaceOnboardingReadiness,
+  type WorkspaceProbationMilestone,
+  type WorkspaceProbationPlan,
+  type WorkspaceTeamFloorState,
+  type WorkspaceTeamShiftSchedule,
+} from "@/lib/fixtures/workspace-team";
+import {
+  evaluateProbationFinalOutcomeAuth,
+  evaluateProbationRecommendationAuth,
+  evaluateTeamDtrResolution,
+  evaluateTeamShiftSchedule,
+  getSwitchableWorkspaceMembers,
+  isEmployeeInReportingTree,
+  resolveActiveMemberContext,
+  type ActiveMemberContext,
+  type SwitchableWorkspaceMember,
+} from "@/lib/workspace/team-access";
 import {
   canArchiveOrgUnit,
   canRemoveOrDemoteOwner,
@@ -166,6 +186,35 @@ export interface ResolveDtrExceptionInput {
   readonly actingMemId?: string;
 }
 
+export interface SaveTeamShiftScheduleInput {
+  readonly empId: string;
+  readonly shiftDate: string;
+  readonly shf_name: string;
+  readonly shf_start_local: string;
+  readonly shf_end_local: string;
+  readonly brk1_start_offset_mins: number;
+  readonly brk1_duration_mins: number;
+  readonly brk1_requested_is_paid?: boolean;
+  readonly meal_start_offset_mins: number;
+  readonly meal_duration_mins: number;
+  readonly meal_requested_is_paid?: boolean;
+  readonly sec7_exception_reason: Sec7ExceptionCode;
+  readonly brk2_start_offset_mins: number;
+  readonly brk2_duration_mins: number;
+  readonly brk2_requested_is_paid?: boolean;
+}
+
+export interface SubmitProbationRecommendationInput {
+  readonly pplId: string;
+  readonly recommendation: ProbationManagerRecommendation;
+  readonly supervisorNotes: string;
+}
+
+export interface FinalizeProbationOutcomeInput {
+  readonly pplId: string;
+  readonly finalOutcome: ProbationFinalOutcome;
+}
+
 export interface WorkspaceStateContextValue {
   readonly organization: WorkspaceOrganizationProfile;
   readonly emailPolicy: WorkspaceEmailPolicy;
@@ -179,6 +228,8 @@ export interface WorkspaceStateContextValue {
   readonly employees: readonly WorkspaceEmployee[];
   readonly actorMemId: string;
   readonly actorRank: number;
+  readonly activeMember: ActiveMemberContext;
+  readonly switchableMembers: readonly SwitchableWorkspaceMember[];
   readonly sessionRevocationCount: number;
   readonly presenceRecords: readonly WorkspaceAttendancePresence[];
   readonly realtimeMode: RealtimeConnectionMode;
@@ -187,6 +238,11 @@ export interface WorkspaceStateContextValue {
   readonly dtrExceptions: readonly WorkspaceDtrException[];
   readonly payPeriods: readonly PayrollPayPeriod[];
   readonly dtrSummaryRows: readonly WorkspaceDtrSummaryRow[];
+  readonly teamShiftSchedules: readonly WorkspaceTeamShiftSchedule[];
+  readonly onboardingReadiness: readonly WorkspaceOnboardingReadiness[];
+  readonly probationPlans: readonly WorkspaceProbationPlan[];
+  readonly probationMilestones: readonly WorkspaceProbationMilestone[];
+  readonly switchActiveMember: (memId: string) => WorkspaceActionResult;
   readonly applySetupConfiguration: (
     payload: SetupConfigurationPayload
   ) => WorkspaceActionResult;
@@ -245,6 +301,15 @@ export interface WorkspaceStateContextValue {
   readonly resolveDtrException: (
     input: ResolveDtrExceptionInput
   ) => WorkspaceActionResult;
+  readonly saveTeamShiftSchedule: (
+    input: SaveTeamShiftScheduleInput
+  ) => WorkspaceActionResult;
+  readonly submitProbationRecommendation: (
+    input: SubmitProbationRecommendationInput
+  ) => WorkspaceActionResult;
+  readonly finalizeProbationOutcome: (
+    input: FinalizeProbationOutcomeInput
+  ) => WorkspaceActionResult;
   readonly resetWorkspaceState: () => void;
 }
 
@@ -297,6 +362,9 @@ export function WorkspaceStateProvider({
   const [operations, setOperations] = React.useState<WorkspaceOperationsState>(
     () => createInitialWorkspaceOperationsState()
   );
+  const [teamFloor, setTeamFloor] = React.useState<WorkspaceTeamFloorState>(
+    () => createInitialWorkspaceTeamFloorState()
+  );
 
   const actorRank = React.useMemo(
     () =>
@@ -306,6 +374,66 @@ export function WorkspaceStateProvider({
         snapshot.actorMemId
       ),
     [snapshot.actorMemId, snapshot.memberships, snapshot.permissionGroups]
+  );
+
+  const activeMember = React.useMemo(
+    () =>
+      resolveActiveMemberContext({
+        actorMemId: snapshot.actorMemId,
+        memberships: snapshot.memberships,
+        employees: snapshot.employees,
+        permissionGroups: snapshot.permissionGroups,
+        memberGroupScopes: snapshot.memberGroupScopes,
+        orgUnits: snapshot.orgUnits,
+      }),
+    [
+      snapshot.actorMemId,
+      snapshot.employees,
+      snapshot.memberGroupScopes,
+      snapshot.memberships,
+      snapshot.orgUnits,
+      snapshot.permissionGroups,
+    ]
+  );
+
+  const switchableMembers = React.useMemo(
+    () =>
+      getSwitchableWorkspaceMembers({
+        memberships: snapshot.memberships,
+        employees: snapshot.employees,
+        permissionGroups: snapshot.permissionGroups,
+      }),
+    [snapshot.employees, snapshot.memberships, snapshot.permissionGroups]
+  );
+
+  const switchActiveMember = React.useCallback(
+    (memId: string): WorkspaceActionResult => {
+      const target = snapshot.memberships.find(
+        (m) => m.mem_id === memId && m.mem_status === "ACTIVE"
+      );
+      if (!target) {
+        return {
+          ok: false,
+          code: "404_MEMBER_NOT_FOUND",
+          message: "Selected workspace member is inactive or could not be found.",
+        };
+      }
+
+      const targetEmp = snapshot.employees.find(
+        (e) => e.emp_id === target.mem_emp_id
+      );
+
+      setSnapshot((prev) => ({
+        ...prev,
+        actorMemId: target.mem_id,
+      }));
+
+      return {
+        ok: true,
+        message: `Switched active workspace member to ${targetEmp?.emp_legal_full_name ?? target.mem_id} (${target.mem_primary_grp_code}).`,
+      };
+    },
+    [snapshot.employees, snapshot.memberships]
   );
 
   const applySetupConfiguration = React.useCallback(
@@ -1468,6 +1596,20 @@ export function WorkspaceStateProvider({
         };
       }
 
+      if (
+        !activeMember.isGlobalPreview &&
+        !isEmployeeInReportingTree(activeMember, empId, snapshot.employees, {
+          includeSelf: false,
+          allowGlobalPreview: false,
+        })
+      ) {
+        return {
+          ok: false,
+          code: "403_OUT_OF_REPORTING_TREE",
+          message: `403 Forbidden: ${targetEmp.emp_legal_full_name} is outside your recursive reporting tree.`,
+        };
+      }
+
       const existingRecord = operations.presenceRecords.find(
         (rec) => rec.att_emp_id === empId
       );
@@ -1631,6 +1773,7 @@ export function WorkspaceStateProvider({
       };
     },
     [
+      activeMember,
       operations.outboxJobs,
       operations.presenceRecords,
       operations.webhookConfig,
@@ -1812,9 +1955,23 @@ export function WorkspaceStateProvider({
       }
 
       const actingMemId = input.actingMemId ?? snapshot.actorMemId;
-      const guard = canResolveDtrException({
-        actorMemId: actingMemId,
+      const actingContext =
+        actingMemId === activeMember.mem_id
+          ? activeMember
+          : resolveActiveMemberContext({
+              actorMemId: actingMemId,
+              memberships: snapshot.memberships,
+              employees: snapshot.employees,
+              permissionGroups: snapshot.permissionGroups,
+              memberGroupScopes: snapshot.memberGroupScopes,
+              orgUnits: snapshot.orgUnits,
+            });
+
+      const guard = evaluateTeamDtrResolution({
+        actor: actingContext,
+        targetEmpId: target.exc_emp_id,
         targetMemId: target.exc_mem_id,
+        employees: snapshot.employees,
       });
 
       if (!guard.ok) {
@@ -1867,12 +2024,267 @@ export function WorkspaceStateProvider({
         message: `${input.decision === "APPROVED" ? "Approved" : "Rejected"} ${target.exc_type_label} (${target.exc_id}) for ${targetEmp?.emp_legal_full_name ?? target.exc_emp_id}. Audit note recorded.`,
       };
     },
-    [operations.dtrExceptions, snapshot.actorMemId, snapshot.employees]
+    [
+      activeMember,
+      operations.dtrExceptions,
+      snapshot.actorMemId,
+      snapshot.employees,
+      snapshot.memberGroupScopes,
+      snapshot.memberships,
+      snapshot.orgUnits,
+      snapshot.permissionGroups,
+    ]
+  );
+
+  const saveTeamShiftSchedule = React.useCallback(
+    (input: SaveTeamShiftScheduleInput): WorkspaceActionResult => {
+      const targetEmp = snapshot.employees.find(
+        (e) => e.emp_id === input.empId && e.emp_lifecycle_status === "ACTIVE"
+      );
+      if (!targetEmp) {
+        return {
+          ok: false,
+          code: "404_EMPLOYEE_NOT_FOUND",
+          message: "Active employee record could not be found.",
+        };
+      }
+
+      if (!targetEmp.is_attendance_tracked) {
+        return {
+          ok: false,
+          code: "EMPLOYEE_ATTENDANCE_EXEMPT",
+          message: `${targetEmp.emp_legal_full_name} is attendance-exempt (is_attendance_tracked: false) and excluded from shift break scheduling.`,
+        };
+      }
+
+      const evaluation = evaluateTeamShiftSchedule({
+        actor: activeMember,
+        targetEmpId: input.empId,
+        employees: snapshot.employees,
+        shiftStartLocal: input.shf_start_local,
+        shiftEndLocal: input.shf_end_local,
+        ianaTimezone: snapshot.organization.org_default_timezone,
+        break1StartOffsetMins: input.brk1_start_offset_mins,
+        break1DurationMins: input.brk1_duration_mins,
+        break1RequestedIsPaid: input.brk1_requested_is_paid ?? true,
+        mealStartOffsetMins: input.meal_start_offset_mins,
+        mealDurationMins: input.meal_duration_mins,
+        mealRequestedIsPaid: input.meal_requested_is_paid ?? false,
+        sec7ExceptionReason: input.sec7_exception_reason,
+        break2StartOffsetMins: input.brk2_start_offset_mins,
+        break2DurationMins: input.brk2_duration_mins,
+        break2RequestedIsPaid: input.brk2_requested_is_paid ?? true,
+      });
+
+      if (!evaluation.ok) {
+        return {
+          ok: false,
+          code: evaluation.code,
+          message: evaluation.message,
+        };
+      }
+
+      const nowUtc = new Date().toISOString();
+      const cleanedShiftName =
+        input.shf_name.trim() || snapshot.shiftPolicy.shf_name;
+      const resolvedMealIsPaid = evaluation.mealValidation.isPaid === true;
+      const resolvedSec7Reason: Sec7ExceptionCode =
+        evaluation.mealValidation.resolvedBreakType === "MEAL_SHORTENED_PAID"
+          ? input.sec7_exception_reason
+          : "NONE";
+
+      const existing = teamFloor.teamShiftSchedules.find(
+        (sch) => sch.sch_emp_id === input.empId
+      );
+
+      const nextSchedule: WorkspaceTeamShiftSchedule = {
+        sch_id:
+          existing?.sch_id ??
+          nextSequentialId(
+            "sch",
+            teamFloor.teamShiftSchedules.map((sch) => sch.sch_id)
+          ),
+        sch_org_id: snapshot.organization.org_id,
+        sch_emp_id: input.empId,
+        sch_shift_date: input.shiftDate || "2026-12-12",
+        shf_name: cleanedShiftName,
+        shf_start_local: input.shf_start_local,
+        shf_end_local: input.shf_end_local,
+        shf_iana_timezone: snapshot.organization.org_default_timezone,
+        brk1_start_offset_mins: input.brk1_start_offset_mins,
+        brk1_duration_mins: input.brk1_duration_mins,
+        brk1_is_paid: true,
+        meal_start_offset_mins: input.meal_start_offset_mins,
+        meal_duration_mins: input.meal_duration_mins,
+        meal_is_paid: resolvedMealIsPaid,
+        sec7_exception_reason: resolvedSec7Reason,
+        brk2_start_offset_mins: input.brk2_start_offset_mins,
+        brk2_duration_mins: input.brk2_duration_mins,
+        brk2_is_paid: true,
+        sch_updated_by_mem_id: activeMember.mem_id,
+        sch_updated_at_utc: nowUtc,
+      };
+
+      setTeamFloor((prev) => ({
+        ...prev,
+        teamShiftSchedules: existing
+          ? prev.teamShiftSchedules.map((sch) =>
+              sch.sch_emp_id === input.empId ? nextSchedule : sch
+            )
+          : [...prev.teamShiftSchedules, nextSchedule],
+      }));
+
+      // Sync updated shift window label onto the live presence record if present
+      const syncedLabel = `${cleanedShiftName} (${evaluation.nsd.shiftWindowLocal})`;
+      setOperations((prev) => ({
+        ...prev,
+        presenceRecords: prev.presenceRecords.map((rec) =>
+          rec.att_emp_id === input.empId
+            ? {
+                ...rec,
+                shf_label: syncedLabel,
+                att_shift_date: nextSchedule.sch_shift_date,
+                att_last_updated_utc: nowUtc,
+              }
+            : rec
+        ),
+      }));
+
+      return {
+        ok: true,
+        message: `Saved shift schedule for ${targetEmp.emp_legal_full_name}: ${evaluation.nsd.shiftWindowLocal}, Break 1 ${evaluation.bounds.break1WindowLocal} (paid), Meal ${evaluation.bounds.mealWindowLocal}, Break 2 ${evaluation.bounds.break2WindowLocal} (paid), ${evaluation.nsd.netPayableNsdMins}m payable NSD.`,
+      };
+    },
+    [
+      activeMember,
+      snapshot.employees,
+      snapshot.organization.org_default_timezone,
+      snapshot.organization.org_id,
+      snapshot.shiftPolicy.shf_name,
+      teamFloor.teamShiftSchedules,
+    ]
+  );
+
+  const submitProbationRecommendation = React.useCallback(
+    (input: SubmitProbationRecommendationInput): WorkspaceActionResult => {
+      const targetPlan = teamFloor.probationPlans.find(
+        (plan) => plan.ppl_id === input.pplId
+      );
+      if (!targetPlan) {
+        return {
+          ok: false,
+          code: "404_PROBATION_PLAN_NOT_FOUND",
+          message: "Probation plan could not be found.",
+        };
+      }
+
+      const auth = evaluateProbationRecommendationAuth({
+        actor: activeMember,
+        targetEmpId: targetPlan.ppl_emp_id,
+        employees: snapshot.employees,
+      });
+      if (!auth.ok) {
+        return {
+          ok: false,
+          code: auth.code,
+          message: auth.message,
+        };
+      }
+
+      const cleanedNotes = input.supervisorNotes.trim();
+      if (cleanedNotes.length < 5) {
+        return {
+          ok: false,
+          code: "422_SUPERVISOR_NOTES_REQUIRED",
+          message:
+            "Enter at least 5 characters of supervisor evaluation notes grounded in locked Day-1 standards.",
+        };
+      }
+
+      const nowUtc = new Date().toISOString();
+      const targetEmp = snapshot.employees.find(
+        (e) => e.emp_id === targetPlan.ppl_emp_id
+      );
+
+      setTeamFloor((prev) => ({
+        ...prev,
+        probationPlans: prev.probationPlans.map((plan) =>
+          plan.ppl_id === input.pplId
+            ? {
+                ...plan,
+                evl_manager_recommendation: input.recommendation,
+                evl_supervisor_notes: cleanedNotes,
+                evl_recommendation_by_mem_id: activeMember.mem_id,
+                evl_recommendation_at_utc: nowUtc,
+              }
+            : plan
+        ),
+      }));
+
+      return {
+        ok: true,
+        message: `Submitted ${input.recommendation} recommendation and supervisor notes for ${targetEmp?.emp_legal_full_name ?? targetPlan.ppl_emp_id}. Queued for HR/Owner final statutory sign-off.`,
+      };
+    },
+    [activeMember, snapshot.employees, teamFloor.probationPlans]
+  );
+
+  const finalizeProbationOutcome = React.useCallback(
+    (input: FinalizeProbationOutcomeInput): WorkspaceActionResult => {
+      const targetPlan = teamFloor.probationPlans.find(
+        (plan) => plan.ppl_id === input.pplId
+      );
+      if (!targetPlan) {
+        return {
+          ok: false,
+          code: "404_PROBATION_PLAN_NOT_FOUND",
+          message: "Probation plan could not be found.",
+        };
+      }
+
+      const auth = evaluateProbationFinalOutcomeAuth({
+        actor: activeMember,
+        targetEmpId: targetPlan.ppl_emp_id,
+      });
+      if (!auth.ok) {
+        return {
+          ok: false,
+          code: auth.code,
+          message: auth.message,
+        };
+      }
+
+      const nowUtc = new Date().toISOString();
+      const targetEmp = snapshot.employees.find(
+        (e) => e.emp_id === targetPlan.ppl_emp_id
+      );
+
+      setTeamFloor((prev) => ({
+        ...prev,
+        probationPlans: prev.probationPlans.map((plan) =>
+          plan.ppl_id === input.pplId
+            ? {
+                ...plan,
+                evl_final_outcome: input.finalOutcome,
+                evl_finalized_by_mem_id: activeMember.mem_id,
+                evl_finalized_at_utc: nowUtc,
+              }
+            : plan
+        ),
+      }));
+
+      return {
+        ok: true,
+        message: `Recorded final statutory outcome (${input.finalOutcome}) for ${targetEmp?.emp_legal_full_name ?? targetPlan.ppl_emp_id}.`,
+      };
+    },
+    [activeMember, snapshot.employees, teamFloor.probationPlans]
   );
 
   const resetWorkspaceState = React.useCallback(() => {
     setSnapshot(createInitialWorkspaceOrgSnapshot());
     setOperations(createInitialWorkspaceOperationsState());
+    setTeamFloor(createInitialWorkspaceTeamFloorState());
   }, []);
 
   const value = React.useMemo<WorkspaceStateContextValue>(
@@ -1889,6 +2301,8 @@ export function WorkspaceStateProvider({
       employees: snapshot.employees,
       actorMemId: snapshot.actorMemId,
       actorRank,
+      activeMember,
+      switchableMembers,
       sessionRevocationCount: snapshot.sessionRevocationCount,
       presenceRecords: operations.presenceRecords,
       realtimeMode: operations.realtimeMode,
@@ -1897,6 +2311,11 @@ export function WorkspaceStateProvider({
       dtrExceptions: operations.dtrExceptions,
       payPeriods: operations.payPeriods,
       dtrSummaryRows: operations.dtrSummaryRows,
+      teamShiftSchedules: teamFloor.teamShiftSchedules,
+      onboardingReadiness: teamFloor.onboardingReadiness,
+      probationPlans: teamFloor.probationPlans,
+      probationMilestones: teamFloor.probationMilestones,
+      switchActiveMember,
       applySetupConfiguration,
       addOrgUnit,
       renameOrgUnitById,
@@ -1918,12 +2337,19 @@ export function WorkspaceStateProvider({
       updateWebhookConfig,
       dispatchTestWebhook,
       resolveDtrException,
+      saveTeamShiftSchedule,
+      submitProbationRecommendation,
+      finalizeProbationOutcome,
       resetWorkspaceState,
     }),
     [
       snapshot,
       operations,
+      teamFloor,
       actorRank,
+      activeMember,
+      switchableMembers,
+      switchActiveMember,
       applySetupConfiguration,
       addOrgUnit,
       renameOrgUnitById,
@@ -1945,6 +2371,9 @@ export function WorkspaceStateProvider({
       updateWebhookConfig,
       dispatchTestWebhook,
       resolveDtrException,
+      saveTeamShiftSchedule,
+      submitProbationRecommendation,
+      finalizeProbationOutcome,
       resetWorkspaceState,
     ]
   );
