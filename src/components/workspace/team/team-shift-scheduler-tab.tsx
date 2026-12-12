@@ -61,7 +61,7 @@ import { cn } from "@/lib/utils";
 import {
   evaluateTeamShiftSchedule,
   getReportingRelationship,
-  isEmployeeInReportingTree,
+  isEmployeeInActorTeamScope,
 } from "@/lib/workspace/team-access";
 
 export interface TeamShiftSchedulerTabProps {
@@ -138,17 +138,20 @@ export function TeamShiftSchedulerTab({
     [teamShiftSchedules]
   );
 
-  // Scoped tracked active reports
+  // Scoped tracked active staff
   const scheduledRows = React.useMemo(() => {
     return employees
       .filter(
         (emp) =>
           emp.emp_lifecycle_status === "ACTIVE" &&
           emp.is_attendance_tracked &&
-          isEmployeeInReportingTree(activeMember, emp.emp_id, employees, {
-            includeSelf: false,
-            allowGlobalPreview: true,
-          })
+          isEmployeeInActorTeamScope(
+            activeMember,
+            emp.emp_id,
+            employees,
+            orgUnits,
+            { includeSelf: false }
+          )
       )
       .map((emp) => {
         const existing: WorkspaceTeamShiftSchedule = scheduleByEmpId.get(
@@ -180,6 +183,7 @@ export function TeamShiftSchedulerTab({
           actor: activeMember,
           targetEmpId: emp.emp_id,
           employees,
+          orgUnits,
           shiftStartLocal: existing.shf_start_local,
           shiftEndLocal: existing.shf_end_local,
           ianaTimezone: organization.org_default_timezone,
@@ -192,9 +196,16 @@ export function TeamShiftSchedulerTab({
           break2DurationMins: existing.brk2_duration_mins,
         });
 
-        const rel = activeMember.isGlobalPreview
-          ? "GLOBAL"
-          : getReportingRelationship(activeMember.emp_id, emp.emp_id, employees);
+        const rel =
+          activeMember.teamScopeMode === "GLOBAL_PREVIEW"
+            ? "GLOBAL"
+            : activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+              ? "OU_SCOPE"
+              : getReportingRelationship(
+                  activeMember.emp_id,
+                  emp.emp_id,
+                  employees
+                );
 
         return {
           employee: emp,
@@ -207,6 +218,7 @@ export function TeamShiftSchedulerTab({
   }, [
     activeMember,
     employees,
+    orgUnits,
     organization.org_default_timezone,
     organization.org_id,
     scheduleByEmpId,
@@ -254,6 +266,7 @@ export function TeamShiftSchedulerTab({
       actor: activeMember,
       targetEmpId: draft.empId,
       employees,
+      orgUnits,
       shiftStartLocal: draft.shf_start_local,
       shiftEndLocal: draft.shf_end_local,
       ianaTimezone: organization.org_default_timezone,
@@ -267,7 +280,13 @@ export function TeamShiftSchedulerTab({
       break2DurationMins: draft.brk2_duration_mins,
       break2RequestedIsPaid: draft.brk2_requested_is_paid,
     });
-  }, [activeMember, draft, employees, organization.org_default_timezone]);
+  }, [
+    activeMember,
+    draft,
+    employees,
+    orgUnits,
+    organization.org_default_timezone,
+  ]);
 
   const handleSaveSchedule = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -312,9 +331,13 @@ export function TeamShiftSchedulerTab({
   };
 
   const handleTestOutOfTreeSchedule = () => {
-    // Targets same-OU non-subordinate `emp-003` (Marco Villanueva, reports to `emp-002`)
+    // Targets out-of-OU `emp-002` (for Scoped HRBP) or same-OU non-subordinate `emp-003` (for PEOPLE_MANAGER)
+    const probeEmpId =
+      activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+        ? "emp-002"
+        : "emp-003";
     const result = saveTeamShiftSchedule({
-      empId: "emp-003",
+      empId: probeEmpId,
       shiftDate: "2026-12-12",
       shf_name: "Day Operations Shift",
       shf_start_local: "09:00",
@@ -384,7 +407,7 @@ export function TeamShiftSchedulerTab({
               </p>
             </div>
 
-            {!activeMember.isGlobalPreview && (
+            {activeMember.teamScopeMode !== "GLOBAL_PREVIEW" && (
               <Button
                 type="button"
                 variant="outline"
@@ -392,7 +415,11 @@ export function TeamShiftSchedulerTab({
                 className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card px-3.5 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
               >
                 <ShieldAlert className="size-4" aria-hidden="true" />
-                <span>Test Same-OU Non-Report (403)</span>
+                <span>
+                  {activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+                    ? "Test Out-of-OU Schedule (403)"
+                    : "Test Same-OU Non-Report (403)"}
+                </span>
               </Button>
             )}
           </div>
@@ -487,7 +514,9 @@ export function TeamShiftSchedulerTab({
                                 ? "Direct"
                                 : relationship === "INDIRECT"
                                   ? "Indirect"
-                                  : "Global"}{" "}
+                                  : relationship === "OU_SCOPE"
+                                    ? "Assigned OU"
+                                    : "Global"}{" "}
                               · {ouName}
                             </p>
                           </div>

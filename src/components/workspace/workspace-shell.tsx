@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
   Clock,
+  FileLock2,
   FlaskConical,
   FolderTree,
   GitBranch,
@@ -17,6 +18,7 @@ import {
   SlidersHorizontal,
   UserCheck,
   UserCog,
+  UserPlus,
   Users,
 } from "lucide-react";
 import { LoombraceLogo } from "@/components/brand/loombrace-logo";
@@ -62,6 +64,8 @@ const NAV_ICON_MAP: Record<
   React.ComponentType<{ className?: string }>
 > = {
   dashboard: LayoutDashboard,
+  vault: FileLock2,
+  onboarding: UserPlus,
   governance: FolderTree,
   roster: Users,
   operations: Clock,
@@ -100,15 +104,35 @@ function SidebarNavigationContent({
   showMobileMemberSwitcher = false,
 }: SidebarNavigationContentProps) {
   const hasTeamFloor = activeMember.capabilities.has("team.floor.view");
+  const isGlobalHr = activeMember.isGlobalScope && !activeMember.isOwner;
+  const sidebarSectionLabel = activeMember.isOwner
+    ? "Organization"
+    : isGlobalHr
+      ? "HR & Organization"
+      : activeMember.isOuScopedHr
+        ? "Scoped HR Operations"
+        : hasTeamFloor
+          ? "Team Workspace"
+          : "My Workspace";
 
   return (
     <div className="flex h-full flex-col">
       <div className="space-y-4 px-3 py-4">
         <div className="rounded-xl border border-border/80 bg-surface-subtle/60 px-3 py-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            {activeMember.isGlobalPreview ? (
+            {activeMember.isOwner ? (
               <Building2
                 className="size-4 shrink-0 text-brand-indigo"
+                aria-hidden="true"
+              />
+            ) : isGlobalHr ? (
+              <ShieldCheck
+                className="size-4 shrink-0 text-brand-indigo"
+                aria-hidden="true"
+              />
+            ) : activeMember.isOuScopedHr ? (
+              <FileLock2
+                className="size-4 shrink-0 text-brand-teal"
                 aria-hidden="true"
               />
             ) : hasTeamFloor ? (
@@ -123,15 +147,34 @@ function SidebarNavigationContent({
               />
             )}
             <span className="truncate">
-              {activeMember.isGlobalPreview
+              {activeMember.isGlobalScope
                 ? orgName
                 : activeMember.primaryOuName}
             </span>
           </div>
-          {activeMember.isGlobalPreview ? (
+          {activeMember.isOwner ? (
             <p className="mt-1 font-mono text-[11px] text-muted-foreground tabular-nums">
               {activeEmployeeCount} / {seatCap} active seats
             </p>
+          ) : isGlobalHr ? (
+            <div className="mt-1 space-y-0.5">
+              <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {activeEmployeeCount} / {seatCap} active seats
+                {activeMember.mem_is_dpo ? " · DPO" : ""}
+              </p>
+              <p className="truncate font-mono text-[10px] text-brand-indigo">
+                ALL OUs (/) · AAL2 Active
+              </p>
+            </div>
+          ) : activeMember.isOuScopedHr ? (
+            <div className="mt-1 space-y-0.5">
+              <p className="font-mono text-[11px] text-muted-foreground">
+                Scoped HRBP · Rank {activeMember.grp_privilege_rank}
+              </p>
+              <p className="truncate font-mono text-[10px] text-brand-teal">
+                {activeMember.primaryOuPath} (+ children)
+              </p>
+            </div>
           ) : hasTeamFloor ? (
             <div className="mt-1 space-y-0.5">
               <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
@@ -195,11 +238,7 @@ function SidebarNavigationContent({
 
         <nav aria-label="Workspace navigation" className="space-y-1">
           <p className="px-2 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-            {activeMember.isGlobalPreview
-              ? "Organization"
-              : hasTeamFloor
-                ? "Team Workspace"
-                : "My Workspace"}
+            {sidebarSectionLabel}
           </p>
           <ul className="space-y-1">
             {navItems.map((item) => {
@@ -347,11 +386,17 @@ export function ProductionWorkspaceShell({
   }, [switchableMembers]);
 
   const hasTeamFloor = activeMember.capabilities.has("team.floor.view");
-  const scopePillLabel = activeMember.mem_aal2_verified
+  const scopePillLabel = activeMember.isOwner
     ? "AAL2"
-    : hasTeamFloor
-      ? "Tree Scope"
-      : "SELF + Dept";
+    : activeMember.isGlobalScope
+      ? activeMember.mem_is_dpo
+        ? "Global · DPO · AAL2"
+        : "Global · AAL2"
+      : activeMember.isOuScopedHr
+        ? `OU · AAL2`
+        : hasTeamFloor
+          ? "Tree Scope"
+          : "SELF + Dept";
 
   const handleSwitchMember = React.useCallback(
     (nextMemId: string) => {
@@ -367,12 +412,14 @@ export function ProductionWorkspaceShell({
       const destinationLabel =
         destination === "/dashboard"
           ? "Owner Overview"
-          : destination === "/team"
-            ? "Team Floor"
-            : "My Workspace";
+          : destination === "/vault"
+            ? "HR 201 Vault"
+            : destination === "/team"
+              ? "Team Floor"
+              : "My Workspace";
 
       setShellAnnouncement(
-        `Switched active member to ${target?.displayName ?? nextMemId} (${target?.grp_code ?? "MEMBER"}). Navigated to ${destinationLabel}.`
+        `Switched active member to ${target?.displayName ?? nextMemId} (${target?.grp_code ?? "MEMBER"} · ${target?.scopeTag ?? "Workspace"}). Navigated to ${destinationLabel}.`
       );
       router.push(destination);
     },
@@ -467,11 +514,13 @@ export function ProductionWorkspaceShell({
             <Link
               href={activeMember.homeRoute}
               aria-label={
-                activeMember.isGlobalPreview
+                activeMember.homeRoute === "/dashboard"
                   ? "Loombrace Owner Workspace Overview"
-                  : hasTeamFloor
-                    ? "Loombrace Team Floor"
-                    : "Loombrace My Workspace"
+                  : activeMember.homeRoute === "/vault"
+                    ? "Loombrace HR 201 Vault"
+                    : activeMember.homeRoute === "/team"
+                      ? "Loombrace Team Floor"
+                      : "Loombrace My Workspace"
               }
               className="inline-flex min-h-11 min-w-11 shrink-0 scroll-mt-24 items-center rounded-lg px-1 transition-opacity hover:opacity-90"
             >
@@ -511,7 +560,7 @@ export function ProductionWorkspaceShell({
                   <SelectTrigger
                     id="workspace-member-switcher"
                     aria-label="Active workspace member"
-                    className="min-h-11 w-56 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground md:w-64"
+                    className="min-h-11 w-60 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground md:w-72"
                   >
                     <UserCog
                       className="size-3.5 shrink-0 text-brand-indigo"
@@ -534,7 +583,7 @@ export function ProductionWorkspaceShell({
               variant="secondary"
               className={cn(
                 "hidden items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold xl:inline-flex",
-                activeMember.isGlobalPreview
+                activeMember.isGlobalScope
                   ? "border-brand-indigo/25 bg-brand-indigo-subtle text-brand-indigo"
                   : "border-brand-teal/30 bg-brand-teal-subtle text-accent-foreground"
               )}

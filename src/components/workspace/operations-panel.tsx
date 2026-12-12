@@ -82,6 +82,11 @@ import {
   validateWebhookEndpoint,
   type OperationalPresenceStatus,
 } from "@/lib/workspace/operations-engine";
+import {
+  getAuthorizedOrgUnits,
+  isOuWithinActorScope,
+  resolveBreakValidatorActorGroup,
+} from "@/lib/workspace/team-access";
 
 type OperationsTab = "presence" | "guardrails" | "exceptions" | "exports";
 type ExceptionFilter = "PENDING" | "RESOLVED" | "ALL";
@@ -260,6 +265,7 @@ export function OperationsPanel() {
     memberships,
     employees,
     actorMemId,
+    activeMember,
     presenceRecords,
     realtimeMode,
     webhookConfig,
@@ -268,6 +274,7 @@ export function OperationsPanel() {
     payPeriods,
     dtrSummaryRows,
     updateShiftPolicy,
+    authorizeOuShortenedMeal,
     simulatePresenceTransition,
     toggleRealtimeMode,
     updateWebhookConfig,
@@ -289,6 +296,15 @@ export function OperationsPanel() {
   // Tab 2: Shift & Break Guardrail draft (null tracks live context shiftPolicy)
   const [shiftDraft, setShiftDraft] =
     React.useState<ShiftPolicyDraftState | null>(null);
+
+  // Tab 2: Assigned-OU Sec. 7 Shortened Meal Authorization draft (usable by Scoped HRBP & Global HR/Owner)
+  const [ouSec7TargetEmpId, setOuSec7TargetEmpId] = React.useState<string>("");
+  const [ouSec7MealDurationMins, setOuSec7MealDurationMins] =
+    React.useState<number>(30);
+  const [ouSec7MealOffsetMins, setOuSec7MealOffsetMins] =
+    React.useState<number>(240);
+  const [ouSec7Reason, setOuSec7Reason] =
+    React.useState<Sec7ExceptionCode>("NON_MANUAL_WORK");
 
   // Tab 3: DTR Exceptions filter, per-item audit notes & inline guard errors
   const [exceptionFilter, setExceptionFilter] =
@@ -331,16 +347,24 @@ export function OperationsPanel() {
     ? employeeById.get(actorMembership.mem_emp_id)
     : undefined;
 
-  // Derived OU filter selections (safe even if an OU is archived)
+  const canManageGlobalOps = activeMember.capabilities.has(
+    "operations.policy.manage"
+  );
+  const authorizedOrgUnits = React.useMemo(
+    () => getAuthorizedOrgUnits(activeMember, orgUnits),
+    [activeMember, orgUnits]
+  );
+
+  // Derived OU filter selections (safe even if an OU is archived or persona switches)
   const resolvedPresenceOuFilter =
     presenceOuFilter === "ALL" ||
-    orgUnits.some((u) => u.ou_id === presenceOuFilter)
+    authorizedOrgUnits.some((u) => u.ou_id === presenceOuFilter)
       ? presenceOuFilter
       : "ALL";
 
   const resolvedExportOuFilter =
     exportOuFilter === "ALL" ||
-    orgUnits.some((u) => u.ou_id === exportOuFilter)
+    authorizedOrgUnits.some((u) => u.ou_id === exportOuFilter)
       ? exportOuFilter
       : "ALL";
 
@@ -351,12 +375,16 @@ export function OperationsPanel() {
     : (payPeriods[0]?.pol_period_id ?? "");
 
   const ouFilterItems = React.useMemo(() => {
-    const map: Record<string, string> = { ALL: "All Organization Units" };
-    for (const unit of orgUnits) {
+    const map: Record<string, string> = {
+      ALL: activeMember.isGlobalScope
+        ? "All Organization Units"
+        : `All Authorized Units (${activeMember.primaryOuPath})`,
+    };
+    for (const unit of authorizedOrgUnits) {
       map[unit.ou_id] = unit.ou_name;
     }
     return map;
-  }, [orgUnits]);
+  }, [activeMember.isGlobalScope, activeMember.primaryOuPath, authorizedOrgUnits]);
 
   const payPeriodItems = React.useMemo(() => {
     const map: Record<string, string> = {};
@@ -366,11 +394,37 @@ export function OperationsPanel() {
     return map;
   }, [payPeriods]);
 
-  // Tab 1 derived presence rows synced with live active employees
+  // Tab 1 derived presence rows synced with live OU-scoped active employees
   const activeEmployees = React.useMemo(
-    () => employees.filter((emp) => emp.emp_lifecycle_status === "ACTIVE"),
-    [employees]
+    () =>
+      employees.filter(
+        (emp) =>
+          emp.emp_lifecycle_status === "ACTIVE" &&
+          isOuWithinActorScope(activeMember, emp.emp_ou_id, orgUnits)
+      ),
+    [activeMember, employees, orgUnits]
   );
+
+  const trackedOuEmployees = React.useMemo(
+    () => activeEmployees.filter((emp) => emp.is_attendance_tracked),
+    [activeEmployees]
+  );
+
+  const resolvedOuSec7EmpId = trackedOuEmployees.some(
+    (emp) => emp.emp_id === ouSec7TargetEmpId
+  )
+    ? ouSec7TargetEmpId
+    : (trackedOuEmployees[0]?.emp_id ?? "");
+
+  const ouSec7EmployeeItems = React.useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const emp of trackedOuEmployees) {
+      const ouName = unitById.get(emp.emp_ou_id)?.ou_name ?? emp.emp_ou_id;
+      map[emp.emp_id] =
+        `${emp.emp_legal_full_name} (${emp.emp_code} · ${ouName})`;
+    }
+    return map;
+  }, [trackedOuEmployees, unitById]);
 
   const scopedActiveEmployees = React.useMemo(
     () =>
@@ -531,29 +585,42 @@ export function OperationsPanel() {
           effectiveShiftDraft.shf_short_break_duration_mins,
         sec7Authorized: effectiveShiftDraft.sec7Authorized,
         sec7ExceptionReason: effectiveShiftDraft.shf_sec7_exception_reason,
-        actorGroup: "ORG_OWNER",
+        actorGroup: resolveBreakValidatorActorGroup(activeMember),
       }),
-    [effectiveShiftDraft, organization.org_default_timezone]
+    [activeMember, effectiveShiftDraft, organization.org_default_timezone]
   );
 
-  // Tab 3 derived exceptions counts & filtered list
-  const pendingExceptionsCount = React.useMemo(
-    () => dtrExceptions.filter((exc) => exc.exc_status === "PENDING").length,
-    [dtrExceptions]
+  // Tab 3 derived OU-scoped exceptions counts & filtered list
+  const scopedDtrExceptions = React.useMemo(
+    () =>
+      dtrExceptions.filter((exc) =>
+        isOuWithinActorScope(activeMember, exc.exc_ou_id, orgUnits)
+      ),
+    [activeMember, dtrExceptions, orgUnits]
   );
-  const resolvedExceptionsCount = dtrExceptions.length - pendingExceptionsCount;
+
+  const pendingExceptionsCount = React.useMemo(
+    () =>
+      scopedDtrExceptions.filter((exc) => exc.exc_status === "PENDING").length,
+    [scopedDtrExceptions]
+  );
+  const resolvedExceptionsCount =
+    scopedDtrExceptions.length - pendingExceptionsCount;
 
   const filteredExceptions = React.useMemo(() => {
-    return dtrExceptions.filter((exc) => {
+    return scopedDtrExceptions.filter((exc) => {
       if (exceptionFilter === "PENDING") return exc.exc_status === "PENDING";
       if (exceptionFilter === "RESOLVED") return exc.exc_status !== "PENDING";
       return true;
     });
-  }, [dtrExceptions, exceptionFilter]);
+  }, [exceptionFilter, scopedDtrExceptions]);
 
-  // Tab 4 derived payroll rows & totals
+  // Tab 4 derived OU-scoped payroll rows & totals
   const filteredExportRows = React.useMemo(() => {
     return dtrSummaryRows.filter((row) => {
+      if (!isOuWithinActorScope(activeMember, row.att_ou_id, orgUnits)) {
+        return false;
+      }
       if (row.pol_period_id !== resolvedPeriodId) return false;
       if (
         resolvedExportOuFilter !== "ALL" &&
@@ -563,7 +630,13 @@ export function OperationsPanel() {
       }
       return true;
     });
-  }, [dtrSummaryRows, resolvedExportOuFilter, resolvedPeriodId]);
+  }, [
+    activeMember,
+    dtrSummaryRows,
+    orgUnits,
+    resolvedExportOuFilter,
+    resolvedPeriodId,
+  ]);
 
   const exportTotals = React.useMemo(() => {
     let regularHours = 0;
@@ -666,6 +739,43 @@ export function OperationsPanel() {
     });
   };
 
+  const handleAuthorizeOuSec7 = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!resolvedOuSec7EmpId) return;
+    const result = authorizeOuShortenedMeal({
+      empId: resolvedOuSec7EmpId,
+      mealDurationMins: ouSec7MealDurationMins,
+      mealStartOffsetMins: ouSec7MealOffsetMins,
+      sec7ExceptionReason: ouSec7Reason,
+    });
+    setNotice({
+      tone: result.ok ? "success" : "error",
+      code: result.code,
+      message: result.message,
+    });
+  };
+
+  const handleTestOutOfOuSec7Probe = () => {
+    const outOfOuEmployee =
+      employees.find(
+        (emp) =>
+          emp.emp_lifecycle_status === "ACTIVE" &&
+          !isOuWithinActorScope(activeMember, emp.emp_ou_id, orgUnits)
+      ) ?? employees[0];
+    if (!outOfOuEmployee) return;
+    const result = authorizeOuShortenedMeal({
+      empId: outOfOuEmployee.emp_id,
+      mealDurationMins: 30,
+      mealStartOffsetMins: 240,
+      sec7ExceptionReason: "NON_MANUAL_WORK",
+    });
+    setNotice({
+      tone: result.ok ? "success" : "error",
+      code: result.code,
+      message: result.message,
+    });
+  };
+
   const handleResolveException = (
     exc: WorkspaceDtrException,
     decision: "APPROVED" | "REJECTED"
@@ -753,6 +863,33 @@ export function OperationsPanel() {
         </p>
       </div>
 
+      {/* Scoped HRBP Operations Boundary Banner */}
+      {activeMember.isOuScopedHr && (
+        <div
+          role="note"
+          className="flex items-start gap-2.5 rounded-xl border border-brand-indigo/30 bg-brand-indigo-subtle/50 p-4 text-xs leading-relaxed text-foreground"
+        >
+          <Lock
+            className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+            aria-hidden="true"
+          />
+          <p>
+            <strong className="font-semibold">
+              Assigned OU Operations Scope ({activeMember.primaryOuPath} + child
+              units):
+            </strong>{" "}
+            Presence cards, DTR exceptions, payroll CSV exports, and Sec. 7
+            shortened meal authorizations are filtered strictly to your assigned
+            units. Global tenant shift policy and outbound chat webhooks remain
+            read-only (
+            <code className="rounded bg-card px-1.5 py-0.5 font-mono text-[11px] font-semibold">
+              403_GLOBAL_POLICY_READ_ONLY
+            </code>
+            ).
+          </p>
+        </div>
+      )}
+
       {/* Global Live Status Announcement Region */}
       <FeedbackBanner notice={notice} />
 
@@ -831,8 +968,8 @@ export function OperationsPanel() {
                       <SelectValue placeholder="All Organization Units" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ALL">All Organization Units</SelectItem>
-                      {orgUnits.map((unit) => (
+                      <SelectItem value="ALL">{ouFilterItems.ALL}</SelectItem>
+                      {authorizedOrgUnits.map((unit) => (
                         <SelectItem key={unit.ou_id} value={unit.ou_id}>
                           {unit.ou_name}
                         </SelectItem>
@@ -1180,6 +1317,24 @@ export function OperationsPanel() {
             </CardHeader>
 
             <CardContent className="space-y-6 pt-2">
+              {!canManageGlobalOps && (
+                <div
+                  role="note"
+                  className="flex items-start gap-2.5 rounded-xl border border-status-break-border bg-status-break-bg/40 p-3.5 text-xs leading-relaxed text-status-break-fg"
+                >
+                  <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <p>
+                    <strong className="font-semibold">
+                      Read-Only for Scoped HRBP (403_GLOBAL_POLICY_READ_ONLY):
+                    </strong>{" "}
+                    Tenant-wide webhook configuration requires{" "}
+                    <code>operations.policy.manage</code> (Global{" "}
+                    <code>PEOPLE_ADMIN</code> or <code>ORG_OWNER</code>).
+                    Submitting changes or test dispatches returns HTTP 403.
+                  </p>
+                </div>
+              )}
+
               {!entitlements.ent_can_use_webhooks ? (
                 <div className="flex items-start gap-3 rounded-xl border border-border bg-surface-subtle/60 p-4 text-xs text-muted-foreground">
                   <Lock
@@ -1510,6 +1665,24 @@ export function OperationsPanel() {
               </CardHeader>
 
               <CardContent className="pt-2">
+                {!canManageGlobalOps && (
+                  <div
+                    role="note"
+                    className="mb-4 flex items-start gap-2.5 rounded-xl border border-status-break-border bg-status-break-bg/40 p-3.5 text-xs leading-relaxed text-status-break-fg"
+                  >
+                    <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <p>
+                      <strong className="font-semibold">
+                        Global Tenant Shift Policy Locked Read-Only
+                        (403_GLOBAL_POLICY_READ_ONLY):
+                      </strong>{" "}
+                      Scoped HRBPs cannot alter tenant-wide shift defaults. Use
+                      the <strong>Assigned-OU Sec. 7 Shortened Meal</strong>{" "}
+                      control below for in-scope unit authorizations.
+                    </p>
+                  </div>
+                )}
+
                 <form
                   onSubmit={handleSaveShiftPolicy}
                   noValidate
@@ -2029,6 +2202,178 @@ export function OperationsPanel() {
               </CardContent>
             </Card>
           </div>
+
+          {/* Assigned-OU Sec. 7 Shortened Meal Authorization (Scoped HRBP + Global HR + Owner) */}
+          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
+            <CardHeader className="flex flex-col gap-3 border-b border-border/60 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <CardTitle>
+                  <h2 className="font-heading text-base font-semibold text-foreground">
+                    Assigned-OU Sec. 7 Shortened Meal Authorization (20–59m Paid)
+                  </h2>
+                </CardTitle>
+                <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                  Authorize an individual IRR Book III Rule I Sec. 7 shortened
+                  paid meal period for tracked staff inside your authorized OU
+                  scope (
+                  <code className="font-mono">
+                    {activeMember.isGlobalScope
+                      ? "/"
+                      : activeMember.primaryOuPath}
+                  </code>
+                  ). Validates live through{" "}
+                  <code className="font-mono">validateShiftBreakPolicy()</code>{" "}
+                  and locks <code className="font-mono">meal_is_paid = true</code>.
+                </CardDescription>
+              </div>
+              {activeMember.isOuScopedHr && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleTestOutOfOuSec7Probe}
+                  className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card px-3.5 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
+                >
+                  <ShieldAlert className="size-4" aria-hidden="true" />
+                  <span>Test Out-of-OU Sec. 7 Override (403)</span>
+                </Button>
+              )}
+            </CardHeader>
+
+            <CardContent className="pt-2">
+              {trackedOuEmployees.length === 0 ? (
+                <p className="py-4 text-xs text-muted-foreground">
+                  No attendance-tracked employees are currently assigned inside
+                  your authorized organization units.
+                </p>
+              ) : (
+                <form
+                  onSubmit={handleAuthorizeOuSec7}
+                  noValidate
+                  className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-end"
+                >
+                  <div className="space-y-1.5 md:col-span-4">
+                    <label
+                      htmlFor="ou-sec7-employee"
+                      className="block text-xs font-semibold text-foreground"
+                    >
+                      In-Scope Tracked Employee
+                    </label>
+                    <Select
+                      items={ouSec7EmployeeItems}
+                      value={resolvedOuSec7EmpId}
+                      onValueChange={(value) => {
+                        if (value) setOuSec7TargetEmpId(value);
+                      }}
+                    >
+                      <SelectTrigger
+                        id="ou-sec7-employee"
+                        className="min-h-11 w-full scroll-mt-24 rounded-lg border-input bg-card px-3 text-xs font-medium text-foreground"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(ouSec7EmployeeItems).map(
+                          ([id, label]) => (
+                            <SelectItem key={id} value={id}>
+                              {label}
+                            </SelectItem>
+                          )
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-2">
+                    <label
+                      htmlFor="ou-sec7-meal-mins"
+                      className="block text-xs font-semibold text-foreground"
+                    >
+                      Meal (20–59m)
+                    </label>
+                    <input
+                      id="ou-sec7-meal-mins"
+                      type="number"
+                      min={10}
+                      max={59}
+                      value={ouSec7MealDurationMins}
+                      onChange={(event) =>
+                        setOuSec7MealDurationMins(
+                          Number.parseInt(event.target.value || "0", 10)
+                        )
+                      }
+                      className={cn(INPUT_CLASS, "font-mono tabular-nums")}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-2">
+                    <label
+                      htmlFor="ou-sec7-meal-offset"
+                      className="block text-xs font-semibold text-foreground"
+                    >
+                      Offset (&le;300m)
+                    </label>
+                    <input
+                      id="ou-sec7-meal-offset"
+                      type="number"
+                      min={60}
+                      max={360}
+                      value={ouSec7MealOffsetMins}
+                      onChange={(event) =>
+                        setOuSec7MealOffsetMins(
+                          Number.parseInt(event.target.value || "0", 10)
+                        )
+                      }
+                      className={cn(INPUT_CLASS, "font-mono tabular-nums")}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-4">
+                    <label
+                      htmlFor="ou-sec7-ground"
+                      className="block text-xs font-semibold text-foreground"
+                    >
+                      Statutory Sec. 7 Ground
+                    </label>
+                    <Select
+                      items={SEC7_SELECT_ITEMS}
+                      value={ouSec7Reason}
+                      onValueChange={(value) => {
+                        if (value) setOuSec7Reason(value as Sec7ExceptionCode);
+                      }}
+                    >
+                      <SelectTrigger
+                        id="ou-sec7-ground"
+                        className="min-h-11 w-full scroll-mt-24 rounded-lg border-input bg-card px-3 text-xs font-medium text-foreground"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(
+                          Object.keys(
+                            SEC7_EXCEPTION_OPTIONS
+                          ) as Sec7ExceptionCode[]
+                        ).map((code) => (
+                          <SelectItem key={code} value={code}>
+                            {SEC7_EXCEPTION_OPTIONS[code].label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="md:col-span-12">
+                    <Button
+                      type="submit"
+                      className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg px-4 text-xs font-semibold"
+                    >
+                      <ShieldCheck className="size-4" aria-hidden="true" />
+                      <span>Authorize Paid Sec. 7 Shortened Meal</span>
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* =================================================================== */}
@@ -2072,7 +2417,7 @@ export function OperationsPanel() {
                     },
                     {
                       status: "ALL",
-                      label: `All (${dtrExceptions.length})`,
+                      label: `All (${scopedDtrExceptions.length})`,
                     },
                   ] as const
                 ).map((filterOpt) => (
@@ -2398,8 +2743,8 @@ export function OperationsPanel() {
                       <SelectValue placeholder="All Organization Units" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ALL">All Organization Units</SelectItem>
-                      {orgUnits.map((unit) => (
+                      <SelectItem value="ALL">{ouFilterItems.ALL}</SelectItem>
+                      {authorizedOrgUnits.map((unit) => (
                         <SelectItem key={unit.ou_id} value={unit.ou_id}>
                           {unit.ou_name}
                         </SelectItem>

@@ -137,6 +137,7 @@ export function GovernancePanel() {
     memberGroupScopes,
     employees,
     actorMemId,
+    activeMember,
     addOrgUnit,
     renameOrgUnitById,
     archiveOrgUnit,
@@ -146,6 +147,7 @@ export function GovernancePanel() {
     promoteToCoOwner,
     demoteOrRemoveOwner,
     updateEmailPolicyAndDomain,
+    attemptOwnerOnlyOrganizationDeletion,
   } = useWorkspaceState();
 
   const [activeTab, setActiveTab] = React.useState<GovernanceTab>("units");
@@ -310,11 +312,12 @@ export function GovernancePanel() {
     ? scopeOuId
     : (orgUnits[0]?.ou_id ?? "");
 
-  const resolvedScopeActorMemId = activeMemberships.some(
-    (m) =>
-      m.mem_id === scopeActorMemId &&
-      (groupByCode.get(m.mem_primary_grp_code)?.grp_rank ?? 0) >= 80
-  )
+  const resolvedScopeActorMemId = activeMemberships.some((m) => {
+    const grp = groupByCode.get(m.mem_primary_grp_code);
+    if (!grp || grp.grp_rank < 80) return false;
+    if (!activeMember.isOwner && m.mem_id !== actorMemId) return false;
+    return m.mem_id === scopeActorMemId;
+  })
     ? scopeActorMemId
     : actorMemId;
 
@@ -336,13 +339,20 @@ export function GovernancePanel() {
     for (const mem of activeMemberships) {
       const grp = groupByCode.get(mem.mem_primary_grp_code);
       if (!grp || grp.grp_rank < 80) continue;
+      if (!activeMember.isOwner && mem.mem_id !== actorMemId) continue;
       const emp = employeeById.get(mem.mem_emp_id);
       const isSelf = mem.mem_id === actorMemId;
       map[mem.mem_id] =
         `${emp?.emp_legal_full_name ?? mem.mem_id} · ${grp.grp_code} (Rank ${grp.grp_rank})${isSelf ? " — Current Session" : " — Policy Check"}`;
     }
     return map;
-  }, [activeMemberships, actorMemId, employeeById, groupByCode]);
+  }, [
+    activeMember.isOwner,
+    activeMemberships,
+    actorMemId,
+    employeeById,
+    groupByCode,
+  ]);
 
   const targetMemberItems = React.useMemo(() => {
     const map: Record<string, string> = {};
@@ -511,6 +521,20 @@ export function GovernancePanel() {
   };
 
   const handleVerifyDnsRecord = () => {
+    if (!activeMember.isOwner) {
+      const guard = updateEmailPolicyAndDomain({
+        pol_email_mode: draftEmailMode,
+        pol_idle_timeout_minutes: draftIdleMins,
+        dmn_hostname: draftHostname,
+        dmn_status: draftDnsStatus,
+      });
+      setNotice({
+        tone: "error",
+        code: guard.code,
+        message: guard.message,
+      });
+      return;
+    }
     if (!domainValidation.valid) {
       setNotice({
         tone: "error",
@@ -523,6 +547,15 @@ export function GovernancePanel() {
     setNotice({
       tone: "success",
       message: `DNS TXT verification succeeded for ${domainValidation.dnsTxtHost}. Save policy to apply.`,
+    });
+  };
+
+  const handleAttemptOrgDeletion = () => {
+    const result = attemptOwnerOnlyOrganizationDeletion();
+    setNotice({
+      tone: result.ok ? "success" : "error",
+      code: result.code,
+      message: result.message,
     });
   };
 
@@ -566,6 +599,33 @@ export function GovernancePanel() {
           anti-self-approval guards, and protect multi-owner continuity.
         </p>
       </div>
+
+      {/* Global PEOPLE_ADMIN Delegated Governance Scope Notice */}
+      {!activeMember.isOwner && (
+        <div
+          role="note"
+          className="flex items-start gap-2.5 rounded-xl border border-brand-indigo/30 bg-brand-indigo-subtle/50 p-4 text-xs leading-relaxed text-foreground"
+        >
+          <Lock
+            className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+            aria-hidden="true"
+          />
+          <p>
+            <strong className="font-semibold">
+              Global {activeMember.grp_code} Governance Scope (Rank{" "}
+              {activeMember.grp_privilege_rank}):
+            </strong>{" "}
+            Organization unit CRUD and Scoped HRBP delegation (Ranks &lt;{" "}
+            {activeMember.grp_privilege_rank}) are active. Owner-only controls
+            in <strong>Owners &amp; Email</strong> — Multi-Owner Continuity, DNS
+            Domain Lock, and Organization Deletion — are strictly enforced with{" "}
+            <code className="rounded bg-card px-1.5 py-0.5 font-mono text-[11px] font-semibold">
+              403_OWNER_ONLY_CONTROL
+            </code>
+            .
+          </p>
+        </div>
+      )}
 
       {/* Global Governance Mutation Live Feedback Region */}
       <FeedbackBanner notice={notice} />
@@ -1346,6 +1406,28 @@ export function GovernancePanel() {
         {/* TAB 3: OWNER CONTINUITY & EMAIL SECURITY                            */}
         {/* =================================================================== */}
         <TabsContent value="owners" className="space-y-6">
+          {!activeMember.isOwner && (
+            <div
+              role="note"
+              className="flex items-start gap-2.5 rounded-xl border border-status-overbreak-border bg-status-overbreak-bg/40 p-4 text-xs leading-relaxed text-status-overbreak-fg"
+            >
+              <ShieldAlert
+                className="mt-0.5 size-4 shrink-0"
+                aria-hidden="true"
+              />
+              <p>
+                <strong className="font-semibold">
+                  Owner-Only Boundary Active (403_OWNER_ONLY_CONTROL):
+                </strong>{" "}
+                As Global <code>{activeMember.grp_code}</code> (Rank{" "}
+                {activeMember.grp_privilege_rank}), you may inspect continuity
+                status and DNS configuration below, but any mutation to
+                Multi-Owner roles, Corporate Domain / DNS Lock, or Organization
+                Deletion is blocked with HTTP 403 Forbidden.
+              </p>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* Multi-Owner Continuity Panel */}
             <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
@@ -1697,6 +1779,48 @@ export function GovernancePanel() {
               </CardContent>
             </Card>
           </div>
+
+          {/* Owner-Only Organization Deletion Guard */}
+          <Card className="border border-status-overbreak-border/70 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
+            <CardHeader className="flex flex-col gap-3 border-b border-border/60 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
+                  <Lock
+                    className="size-4 text-status-overbreak-fg"
+                    aria-hidden="true"
+                  />
+                  <span>Organization Deletion Control (Owner-Only)</span>
+                </CardTitle>
+                <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                  Tenant deletion requires Rank 100 <code>ORG_OWNER</code>{" "}
+                  authority plus multi-owner statutory retention clearance.
+                  Non-owners receive <code>403_OWNER_ONLY_CONTROL</code>.
+                </CardDescription>
+              </div>
+              <Badge
+                variant="secondary"
+                className="w-fit rounded-full border border-status-overbreak-border bg-status-overbreak-bg px-2.5 py-0.5 font-mono text-[11px] font-semibold text-status-overbreak-fg"
+              >
+                ORG_OWNER Only · Rank 100
+              </Badge>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
+                Verify the owner-only deletion boundary directly against the
+                active session ({activeMember.emp_legal_full_name} ·{" "}
+                <code className="font-mono">{activeMember.grp_code}</code>).
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleAttemptOrgDeletion}
+                className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card px-4 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+                <span>Request Organization Deletion</span>
+              </Button>
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
     </div>

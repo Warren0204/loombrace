@@ -395,6 +395,25 @@ export function createInitialOnboardingReadiness(): WorkspaceOnboardingReadiness
       onb_non_medical_summary:
         "Finance & Executive incoming hire — 2 non-medical checklist steps remaining with HR.",
     },
+    {
+      onb_id: "onb-005",
+      onb_org_id: WORKSPACE_ORG_ID,
+      onb_emp_id: "emp-pre-004",
+      onb_legal_full_name: "Miguel Santos",
+      onb_role_label: "Quality Assurance Specialist",
+      onb_ou_id: "ou-ops",
+      onb_reports_to_emp_id: "emp-004",
+      onb_cohort_kind: "INCOMING_PREBOARDING",
+      onb_target_start_date: "2026-12-28",
+      onb_readiness_percent: 100,
+      onb_completed_non_medical_items: 4,
+      onb_total_non_medical_items: 4,
+      onb_pending_non_medical_count: 0,
+      onb_it_seat_readiness: "PENDING_HR_HANDOFF",
+      onb_it_ticket_ref: null,
+      onb_non_medical_summary:
+        "Day-1 RA 8792 packet signed and non-medical checklist verified; ready for HR IT account handoff.",
+    },
   ];
 }
 

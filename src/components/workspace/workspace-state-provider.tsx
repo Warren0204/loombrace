@@ -17,6 +17,19 @@ import type {
   SetupTimezoneId,
 } from "@/lib/fixtures/org-setup";
 import {
+  createInitialWorkspaceHrOpsState,
+  WORKSPACE_REFERENCE_DATE_ISO,
+  type WorkspaceChecklistTemplate,
+  type WorkspaceDisposalCertificate,
+  type WorkspaceDolePacketSummary,
+  type WorkspaceHrAuditEvent,
+  type WorkspaceHrOpsState,
+  type WorkspaceItProvisioningTicket,
+  type WorkspaceOnboardingOutboxJob,
+  type WorkspacePreBoardingHire,
+  type VaultPresignGetEvent,
+} from "@/lib/fixtures/workspace-hr-ops";
+import {
   createInitialWorkspaceOperationsState,
   type DtrExceptionType,
   type PayrollPayPeriod,
@@ -80,11 +93,33 @@ import {
   evaluateTeamDtrResolution,
   evaluateTeamShiftSchedule,
   getSwitchableWorkspaceMembers,
-  isEmployeeInReportingTree,
+  isEmployeeInActorTeamScope,
+  isOuWithinActorScope,
   resolveActiveMemberContext,
+  resolveBreakValidatorActorGroup,
   type ActiveMemberContext,
   type SwitchableWorkspaceMember,
 } from "@/lib/workspace/team-access";
+import {
+  buildDisposalCertificate,
+  buildDoleInspectionPacket,
+  computeStatutoryRetentionUntil,
+  evaluatePresignAnomalyCounter,
+  evaluatePresignedGetAccess,
+  evaluateRosterTargetAuthority,
+  evaluateVaultVerificationAction,
+  previewChecklistTemplateSwap,
+  validateDocumentDisposal,
+  validateEnfReturnArchive,
+  validateIdentityPromotion,
+  validateItProvisioningDispatch,
+  validateLegalHoldMutation,
+  validatePreBoardingInvite,
+  type PreBoardingInviteInput,
+  type PresignAnomalySummary,
+  type PresignedGetDescriptor,
+  type VaultVerificationDecisionKind,
+} from "@/lib/workspace/hr-ops";
 import {
   buildTier1CertificateOfCompletion,
   evaluateSelfPresencePunch,
@@ -255,6 +290,84 @@ export interface AcknowledgeOwnProbationInput {
   readonly typedSignature: string;
 }
 
+export interface RecordPresignedGetInput {
+  readonly docId: string;
+  readonly overrideAal2Verified?: boolean;
+  readonly simulateBurstCount?: number;
+}
+
+export interface RecordPresignedGetResult extends WorkspaceActionResult {
+  readonly descriptor?: PresignedGetDescriptor;
+  readonly anomaly?: PresignAnomalySummary;
+}
+
+export interface VerifyVaultDocumentInput {
+  readonly docId: string;
+  readonly decision: VaultVerificationDecisionKind;
+  readonly rejectionReason?: string;
+}
+
+export interface ApplyChecklistSwapInput {
+  readonly empId: string;
+  readonly targetTemplateId: string;
+}
+
+export interface ToggleLegalHoldInput {
+  readonly docId: string;
+  readonly enableHold: boolean;
+  readonly reason: string;
+}
+
+export interface DisposeDocumentInput {
+  readonly docId: string;
+  readonly confirmationChecked: boolean;
+}
+
+export interface DisposeDocumentResult extends WorkspaceActionResult {
+  readonly certificate?: WorkspaceDisposalCertificate;
+}
+
+export interface ArchiveEnfDocumentInput {
+  readonly docId: string;
+  readonly provider: string;
+  readonly notaryCommissionNo: string;
+  readonly edstStampRef: string;
+  readonly renVideoRef?: string;
+  readonly fileName: string;
+}
+
+export interface GenerateDolePacketResult extends WorkspaceActionResult {
+  readonly packet?: WorkspaceDolePacketSummary;
+}
+
+export interface RequestItProvisioningInput {
+  readonly preEmpId: string;
+  readonly proposedEmail: string;
+  readonly optionalWebhookUrl: string;
+}
+
+export interface RequestItProvisioningResult extends WorkspaceActionResult {
+  readonly ticket?: WorkspaceItProvisioningTicket;
+}
+
+export interface PromotePreBoardingHireInput {
+  readonly preEmpId: string;
+  readonly corporateEmail: string;
+}
+
+export interface PromotePreBoardingHireResult extends WorkspaceActionResult {
+  readonly promotedEmpId?: string;
+  readonly sessionsRevokedCount?: number;
+  readonly requiresAal2MfaEnrollmentNotice?: boolean;
+}
+
+export interface AuthorizeOuShortenedMealInput {
+  readonly empId: string;
+  readonly mealDurationMins: number;
+  readonly mealStartOffsetMins: number;
+  readonly sec7ExceptionReason: Sec7ExceptionCode;
+}
+
 export interface WorkspaceStateContextValue {
   readonly organization: WorkspaceOrganizationProfile;
   readonly emailPolicy: WorkspaceEmailPolicy;
@@ -283,6 +396,14 @@ export interface WorkspaceStateContextValue {
   readonly probationPlans: readonly WorkspaceProbationPlan[];
   readonly probationMilestones: readonly WorkspaceProbationMilestone[];
   readonly selfServiceDocuments: readonly WorkspaceSelfDocument[];
+  readonly checklistTemplates: readonly WorkspaceChecklistTemplate[];
+  readonly preBoardingHires: readonly WorkspacePreBoardingHire[];
+  readonly itProvisioningTickets: readonly WorkspaceItProvisioningTicket[];
+  readonly onboardingOutboxJobs: readonly WorkspaceOnboardingOutboxJob[];
+  readonly presignGetEvents: readonly VaultPresignGetEvent[];
+  readonly disposalCertificates: readonly WorkspaceDisposalCertificate[];
+  readonly dolePackets: readonly WorkspaceDolePacketSummary[];
+  readonly hrAuditEvents: readonly WorkspaceHrAuditEvent[];
   readonly switchActiveMember: (memId: string) => WorkspaceActionResult;
   readonly applySetupConfiguration: (
     payload: SetupConfigurationPayload
@@ -366,6 +487,38 @@ export interface WorkspaceStateContextValue {
   readonly acknowledgeOwnProbationEvaluation: (
     input: AcknowledgeOwnProbationInput
   ) => WorkspaceActionResult;
+  readonly recordPresignedGetAccess: (
+    input: RecordPresignedGetInput
+  ) => RecordPresignedGetResult;
+  readonly verifyVaultDocument: (
+    input: VerifyVaultDocumentInput
+  ) => WorkspaceActionResult;
+  readonly applyEmployeeChecklistSwap: (
+    input: ApplyChecklistSwapInput
+  ) => WorkspaceActionResult;
+  readonly toggleDocumentLegalHold: (
+    input: ToggleLegalHoldInput
+  ) => WorkspaceActionResult;
+  readonly disposeExpiredDocument: (
+    input: DisposeDocumentInput
+  ) => DisposeDocumentResult;
+  readonly archiveEnfNotarizedDocument: (
+    input: ArchiveEnfDocumentInput
+  ) => WorkspaceActionResult;
+  readonly generateDoleInspectionPacket: () => GenerateDolePacketResult;
+  readonly invitePreBoardingHire: (
+    input: PreBoardingInviteInput
+  ) => WorkspaceActionResult;
+  readonly requestItProvisioningForHire: (
+    input: RequestItProvisioningInput
+  ) => RequestItProvisioningResult;
+  readonly promotePreBoardingHireToActive: (
+    input: PromotePreBoardingHireInput
+  ) => PromotePreBoardingHireResult;
+  readonly authorizeOuShortenedMeal: (
+    input: AuthorizeOuShortenedMealInput
+  ) => WorkspaceActionResult;
+  readonly attemptOwnerOnlyOrganizationDeletion: () => WorkspaceActionResult;
   readonly resetWorkspaceState: () => void;
 }
 
@@ -425,6 +578,9 @@ export function WorkspaceStateProvider({
     React.useState<WorkspaceSelfServiceState>(() =>
       createInitialWorkspaceSelfServiceState()
     );
+  const [hrOps, setHrOps] = React.useState<WorkspaceHrOpsState>(() =>
+    createInitialWorkspaceHrOpsState()
+  );
 
   const actorRank = React.useMemo(
     () =>
@@ -595,6 +751,14 @@ export function WorkspaceStateProvider({
 
   const addOrgUnit = React.useCallback(
     (parentOuId: string, rawName: string): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("org.units.manage")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks org.units.manage capability.`,
+        };
+      }
+
       if (snapshot.orgUnits.length >= snapshot.entitlements.ent_max_org_units) {
         return {
           ok: false,
@@ -622,11 +786,24 @@ export function WorkspaceStateProvider({
         message: result.message,
       };
     },
-    [snapshot.entitlements.ent_max_org_units, snapshot.orgUnits]
+    [
+      activeMember.capabilities,
+      activeMember.grp_code,
+      snapshot.entitlements.ent_max_org_units,
+      snapshot.orgUnits,
+    ]
   );
 
   const renameOrgUnitById = React.useCallback(
     (ouId: string, rawName: string): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("org.units.manage")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks org.units.manage capability.`,
+        };
+      }
+
       const result = renameOrgUnit(snapshot.orgUnits, ouId, rawName);
       if (!result.ok) {
         return {
@@ -646,11 +823,19 @@ export function WorkspaceStateProvider({
         message: result.message,
       };
     },
-    [snapshot.orgUnits]
+    [activeMember.capabilities, activeMember.grp_code, snapshot.orgUnits]
   );
 
   const archiveOrgUnit = React.useCallback(
     (ouId: string): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("org.units.manage")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks org.units.manage capability.`,
+        };
+      }
+
       const check = canArchiveOrgUnit(
         snapshot.orgUnits,
         snapshot.employees,
@@ -678,17 +863,50 @@ export function WorkspaceStateProvider({
         message: check.message,
       };
     },
-    [snapshot.employees, snapshot.orgUnits]
+    [
+      activeMember.capabilities,
+      activeMember.grp_code,
+      snapshot.employees,
+      snapshot.orgUnits,
+    ]
   );
 
   const createCustomGroup = React.useCallback(
     (input: CreateCustomGroupInput): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("governance.groups.manage")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks governance.groups.manage capability.`,
+        };
+      }
+
       if (!snapshot.entitlements.ent_capabilities.custom_permission_groups) {
         return {
           ok: false,
           code: "ENTITLEMENT_DISABLED",
           message:
             "Custom security groups are not enabled on your current organization entitlements.",
+        };
+      }
+
+      if (input.rank > activeMember.grp_privilege_rank) {
+        return {
+          ok: false,
+          code: "403_PRIVILEGE_CEILING",
+          message: `403 Forbidden (403_PRIVILEGE_CEILING): Active rank (${activeMember.grp_privilege_rank}) cannot create a security group with higher rank (${input.rank}).`,
+        };
+      }
+
+      if (
+        !activeMember.isOwner &&
+        input.capabilities.includes("governance.owners.manage")
+      ) {
+        return {
+          ok: false,
+          code: "403_OWNER_ONLY_CONTROL",
+          message:
+            "403 Forbidden (403_OWNER_ONLY_CONTROL): Only an active ORG_OWNER may grant governance.owners.manage capability.",
         };
       }
 
@@ -757,6 +975,10 @@ export function WorkspaceStateProvider({
       };
     },
     [
+      activeMember.capabilities,
+      activeMember.grp_code,
+      activeMember.grp_privilege_rank,
+      activeMember.isOwner,
       snapshot.entitlements.ent_capabilities.custom_permission_groups,
       snapshot.organization.org_id,
       snapshot.permissionGroups,
@@ -765,6 +987,14 @@ export function WorkspaceStateProvider({
 
   const assignDelegatedScope = React.useCallback(
     (input: AssignDelegatedScopeInput): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("governance.scopes.delegate")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks governance.scopes.delegate capability.`,
+        };
+      }
+
       if (!snapshot.entitlements.ent_capabilities.delegated_hrbp_scopes) {
         return {
           ok: false,
@@ -774,7 +1004,25 @@ export function WorkspaceStateProvider({
         };
       }
 
-      const actingMemId = input.actingMemId ?? snapshot.actorMemId;
+      const requestedActingMemId = input.actingMemId ?? snapshot.actorMemId;
+      const requestedActingRank = getMembershipRank(
+        snapshot.memberships,
+        snapshot.permissionGroups,
+        requestedActingMemId
+      );
+      if (
+        !activeMember.isOwner &&
+        requestedActingRank > activeMember.grp_privilege_rank
+      ) {
+        return {
+          ok: false,
+          code: "403_PRIVILEGE_CEILING",
+          message: `403 Forbidden (403_PRIVILEGE_CEILING): Active rank (${activeMember.grp_privilege_rank}) cannot delegate under a higher-authority identity.`,
+        };
+      }
+      const actingMemId = activeMember.isOwner
+        ? requestedActingMemId
+        : activeMember.mem_id;
       const effectiveActorRank = getMembershipRank(
         snapshot.memberships,
         snapshot.permissionGroups,
@@ -854,6 +1102,8 @@ export function WorkspaceStateProvider({
         mgs_org_id: snapshot.organization.org_id,
         mgs_mem_id: input.targetMemId,
         mgs_grp_id: input.grpId,
+        mgs_scope_type:
+          targetUnit.ou_is_root && input.includeChildren ? "ALL" : "ASSIGNED",
         mgs_ou_id: input.ouId,
         mgs_include_children: input.includeChildren,
         mgs_granted_by_mem_id: actingMemId,
@@ -870,6 +1120,11 @@ export function WorkspaceStateProvider({
       };
     },
     [
+      activeMember.capabilities,
+      activeMember.grp_code,
+      activeMember.grp_privilege_rank,
+      activeMember.isOwner,
+      activeMember.mem_id,
       snapshot.actorMemId,
       snapshot.employees,
       snapshot.entitlements.ent_capabilities.delegated_hrbp_scopes,
@@ -883,12 +1138,43 @@ export function WorkspaceStateProvider({
 
   const revokeDelegatedScope = React.useCallback(
     (mgsId: string): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("governance.scopes.delegate")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks governance.scopes.delegate capability.`,
+        };
+      }
+
       const target = snapshot.memberGroupScopes.find((s) => s.mgs_id === mgsId);
       if (!target) {
         return {
           ok: false,
           code: "404_SCOPE_NOT_FOUND",
           message: "Delegated scope entry could not be found.",
+        };
+      }
+
+      if (target.mgs_mem_id === activeMember.mem_id) {
+        return {
+          ok: false,
+          code: "403_SELF_SCOPE_MUTATION",
+          message:
+            "403 Forbidden (403_SELF_SCOPE_MUTATION): Anti-Self-Approval blocks revoking your own delegated scope.",
+        };
+      }
+
+      const targetGroup = snapshot.permissionGroups.find(
+        (g) => g.grp_id === target.mgs_grp_id
+      );
+      if (
+        targetGroup &&
+        targetGroup.grp_rank > activeMember.grp_privilege_rank
+      ) {
+        return {
+          ok: false,
+          code: "403_PRIVILEGE_CEILING",
+          message: `403 Forbidden (403_PRIVILEGE_CEILING): Cannot revoke a scope holding higher privilege rank (${targetGroup.grp_rank}) than your own (${activeMember.grp_privilege_rank}).`,
         };
       }
 
@@ -904,11 +1190,26 @@ export function WorkspaceStateProvider({
         message: `Revoked delegated scope ${mgsId}. Access boundaries updated immediately.`,
       };
     },
-    [snapshot.memberGroupScopes]
+    [
+      activeMember.capabilities,
+      activeMember.grp_code,
+      activeMember.grp_privilege_rank,
+      activeMember.mem_id,
+      snapshot.memberGroupScopes,
+      snapshot.permissionGroups,
+    ]
   );
 
   const promoteToCoOwner = React.useCallback(
     (targetMemId: string): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("governance.owners.manage")) {
+        return {
+          ok: false,
+          code: "403_OWNER_ONLY_CONTROL",
+          message:
+            "403 Forbidden (403_OWNER_ONLY_CONTROL): Promoting backup ORG_OWNER accounts is restricted to an active Organization Owner.",
+        };
+      }
       const targetMember = snapshot.memberships.find(
         (m) => m.mem_id === targetMemId
       );
@@ -950,7 +1251,7 @@ export function WorkspaceStateProvider({
         message: `Promoted ${targetEmp?.emp_legal_full_name ?? targetMemId} to active ORG_OWNER (AAL2 enforced). Organization owner continuity is now protected.`,
       };
     },
-    [snapshot.employees, snapshot.memberships]
+    [activeMember.capabilities, snapshot.employees, snapshot.memberships]
   );
 
   const demoteOrRemoveOwner = React.useCallback(
@@ -958,6 +1259,15 @@ export function WorkspaceStateProvider({
       targetMemId: string,
       fallbackGrpCode = "PEOPLE_ADMIN"
     ): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("governance.owners.manage")) {
+        return {
+          ok: false,
+          code: "403_OWNER_ONLY_CONTROL",
+          message:
+            "403 Forbidden (403_OWNER_ONLY_CONTROL): Demoting or removing ORG_OWNER authority is restricted to an active Organization Owner.",
+        };
+      }
+
       const guard = canRemoveOrDemoteOwner(snapshot.memberships, targetMemId);
       if (!guard.ok) {
         return {
@@ -988,11 +1298,20 @@ export function WorkspaceStateProvider({
         message: `Demoted ${targetEmp?.emp_legal_full_name ?? targetMemId} from ORG_OWNER to ${fallbackGrpCode}. ${guard.remainingActiveOwners} active ORG_OWNER ${guard.remainingActiveOwners === 1 ? "remains" : "remain"}.`,
       };
     },
-    [snapshot.employees, snapshot.memberships]
+    [activeMember.capabilities, snapshot.employees, snapshot.memberships]
   );
 
   const updateEmailPolicyAndDomain = React.useCallback(
     (input: UpdateEmailPolicyInput): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("governance.owners.manage")) {
+        return {
+          ok: false,
+          code: "403_OWNER_ONLY_CONTROL",
+          message:
+            "403 Forbidden (403_OWNER_ONLY_CONTROL): DNS Domain Lock and organization email security mode require ORG_OWNER authority.",
+        };
+      }
+
       if (
         input.pol_email_mode === "CORPORATE_DOMAIN_ONLY" &&
         !snapshot.entitlements.ent_capabilities.corporate_domain_lock
@@ -1042,6 +1361,7 @@ export function WorkspaceStateProvider({
       };
     },
     [
+      activeMember.capabilities,
       snapshot.domainRecord.dmn_hostname,
       snapshot.entitlements.ent_capabilities.corporate_domain_lock,
     ]
@@ -1049,6 +1369,22 @@ export function WorkspaceStateProvider({
 
   const addEmployee = React.useCallback(
     (input: AddEmployeeInput): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("roster.staff.manage")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks roster.staff.manage capability.`,
+        };
+      }
+
+      if (!isOuWithinActorScope(activeMember, input.emp_ou_id, snapshot.orgUnits)) {
+        return {
+          ok: false,
+          code: "403_OUT_OF_OU_SCOPE",
+          message: `403 Forbidden (403_OUT_OF_OU_SCOPE): Target organization unit is outside your assigned OU scope (${activeMember.primaryOuPath}).`,
+        };
+      }
+
       const activeCount = snapshot.employees.filter(
         (e) => e.emp_lifecycle_status === "ACTIVE"
       ).length;
@@ -1210,6 +1546,7 @@ export function WorkspaceStateProvider({
       };
     },
     [
+      activeMember,
       snapshot.domainRecord.dmn_hostname,
       snapshot.emailPolicy.pol_email_mode,
       snapshot.employees,
@@ -1229,6 +1566,16 @@ export function WorkspaceStateProvider({
         verifiedDomain: snapshot.domainRecord.dmn_hostname,
       });
 
+      if (!activeMember.capabilities.has("roster.csv.import")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          committedCount: 0,
+          validation,
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks roster.csv.import capability.`,
+        };
+      }
+
       if (!snapshot.entitlements.ent_capabilities.bulk_csv_import) {
         return {
           ok: false,
@@ -1247,6 +1594,24 @@ export function WorkspaceStateProvider({
           committedCount: 0,
           validation,
           message: `Import blocked: ${validation.errors.length} validation ${validation.errors.length === 1 ? "error" : "errors"} found. Zero rows were committed.`,
+        };
+      }
+
+      const outOfScopeRow = validation.validRows.find(
+        (row) =>
+          !isOuWithinActorScope(
+            activeMember,
+            row.resolved_ou_id,
+            snapshot.orgUnits
+          )
+      );
+      if (outOfScopeRow) {
+        return {
+          ok: false,
+          code: "403_OUT_OF_OU_SCOPE",
+          committedCount: 0,
+          validation,
+          message: `403 Forbidden (403_OUT_OF_OU_SCOPE): Row ${outOfScopeRow.rowNumber} targets "${outOfScopeRow.resolved_ou_name}" outside your assigned OU scope (${activeMember.primaryOuPath}). Zero rows were committed.`,
         };
       }
 
@@ -1332,6 +1697,7 @@ export function WorkspaceStateProvider({
       };
     },
     [
+      activeMember,
       snapshot.domainRecord.dmn_hostname,
       snapshot.emailPolicy.pol_email_mode,
       snapshot.employees,
@@ -1348,12 +1714,45 @@ export function WorkspaceStateProvider({
       empId: string,
       proposedManagerEmpId: string | null
     ): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("roster.staff.manage")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks roster.staff.manage capability.`,
+        };
+      }
+
       const target = snapshot.employees.find((e) => e.emp_id === empId);
       if (!target || target.emp_lifecycle_status !== "ACTIVE") {
         return {
           ok: false,
           code: "404_EMPLOYEE_INACTIVE",
           message: "Active employee record could not be found.",
+        };
+      }
+
+      const targetMembership = snapshot.memberships.find(
+        (m) => m.mem_emp_id === empId
+      );
+      const targetRank = targetMembership
+        ? getMembershipRank(
+            snapshot.memberships,
+            snapshot.permissionGroups,
+            targetMembership.mem_id
+          )
+        : 0;
+      const authorityCheck = evaluateRosterTargetAuthority({
+        actor: activeMember,
+        targetEmpOuId: target.emp_ou_id,
+        targetMemId: targetMembership?.mem_id ?? null,
+        targetRank,
+        orgUnits: snapshot.orgUnits,
+      });
+      if (!authorityCheck.ok) {
+        return {
+          ok: false,
+          code: authorityCheck.code,
+          message: authorityCheck.message,
         };
       }
 
@@ -1389,17 +1788,56 @@ export function WorkspaceStateProvider({
         message: `Updated reporting manager for ${target.emp_legal_full_name} to ${managerName}.`,
       };
     },
-    [snapshot.employees]
+    [
+      activeMember,
+      snapshot.employees,
+      snapshot.memberships,
+      snapshot.orgUnits,
+      snapshot.permissionGroups,
+    ]
   );
 
   const toggleEmployeeAttendanceTracked = React.useCallback(
     (empId: string): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("roster.staff.manage")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks roster.staff.manage capability.`,
+        };
+      }
+
       const target = snapshot.employees.find((e) => e.emp_id === empId);
       if (!target) {
         return {
           ok: false,
           code: "404_EMPLOYEE_NOT_FOUND",
           message: "Employee record could not be found.",
+        };
+      }
+
+      const targetMembership = snapshot.memberships.find(
+        (m) => m.mem_emp_id === empId
+      );
+      const targetRank = targetMembership
+        ? getMembershipRank(
+            snapshot.memberships,
+            snapshot.permissionGroups,
+            targetMembership.mem_id
+          )
+        : 0;
+      const authorityCheck = evaluateRosterTargetAuthority({
+        actor: activeMember,
+        targetEmpOuId: target.emp_ou_id,
+        targetMemId: targetMembership?.mem_id ?? null,
+        targetRank,
+        orgUnits: snapshot.orgUnits,
+      });
+      if (!authorityCheck.ok) {
+        return {
+          ok: false,
+          code: authorityCheck.code,
+          message: authorityCheck.message,
         };
       }
 
@@ -1420,7 +1858,13 @@ export function WorkspaceStateProvider({
           : `Set ${target.emp_legal_full_name} to attendance-exempt (executive / non-tracked).`,
       };
     },
-    [snapshot.employees]
+    [
+      activeMember,
+      snapshot.employees,
+      snapshot.memberships,
+      snapshot.orgUnits,
+      snapshot.permissionGroups,
+    ]
   );
 
   const offboardEmployee = React.useCallback(
@@ -1428,6 +1872,14 @@ export function WorkspaceStateProvider({
       empId: string,
       replacementManagerEmpId: string | null
     ): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("offboarding.revoke.execute")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks offboarding.revoke.execute capability.`,
+        };
+      }
+
       const targetEmp = snapshot.employees.find((e) => e.emp_id === empId);
       if (!targetEmp || targetEmp.emp_lifecycle_status !== "ACTIVE") {
         return {
@@ -1440,6 +1892,30 @@ export function WorkspaceStateProvider({
       const targetMembership = snapshot.memberships.find(
         (m) => m.mem_emp_id === empId
       );
+
+      // Step 0: OU Scope, Anti-Self-Offboard & Privilege Ceiling
+      const targetRank = targetMembership
+        ? getMembershipRank(
+            snapshot.memberships,
+            snapshot.permissionGroups,
+            targetMembership.mem_id
+          )
+        : 0;
+      const authorityCheck = evaluateRosterTargetAuthority({
+        actor: activeMember,
+        targetEmpOuId: targetEmp.emp_ou_id,
+        targetMemId: targetMembership?.mem_id ?? null,
+        targetRank,
+        orgUnits: snapshot.orgUnits,
+        isOffboarding: true,
+      });
+      if (!authorityCheck.ok) {
+        return {
+          ok: false,
+          code: authorityCheck.code,
+          message: authorityCheck.message,
+        };
+      }
 
       // Step 1: Multi-Owner Continuity Guard (409)
       if (targetMembership) {
@@ -1516,6 +1992,7 @@ export function WorkspaceStateProvider({
             return {
               ...emp,
               emp_lifecycle_status: "SEPARATED",
+              emp_separated_at: WORKSPACE_REFERENCE_DATE_ISO,
               emp_reports_to_emp_id: null,
               is_attendance_tracked: false,
             };
@@ -1563,11 +2040,27 @@ export function WorkspaceStateProvider({
         message: `Offboarding complete for ${targetEmp.emp_legal_full_name}: membership set to TERMINATED, lifecycle set to SEPARATED (preserved for compliance), active sessions immediately revoked.${reparentText}${scopeText}`,
       };
     },
-    [snapshot.employees, snapshot.memberGroupScopes, snapshot.memberships]
+    [
+      activeMember,
+      snapshot.employees,
+      snapshot.memberGroupScopes,
+      snapshot.memberships,
+      snapshot.orgUnits,
+      snapshot.permissionGroups,
+    ]
   );
 
   const updateShiftPolicy = React.useCallback(
     (input: UpdateShiftPolicyInput): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("operations.policy.manage")) {
+        return {
+          ok: false,
+          code: "403_GLOBAL_POLICY_READ_ONLY",
+          message:
+            "403 Forbidden (403_GLOBAL_POLICY_READ_ONLY): Global tenant shift policy is read-only for Scoped HRBP accounts. Use Assigned-OU Sec. 7 Shortened Meal Authorization below for unit-scoped adjustments.",
+        };
+      }
+
       const cleanedName = input.shf_name.trim();
       if (cleanedName.length < 2) {
         return {
@@ -1586,7 +2079,7 @@ export function WorkspaceStateProvider({
         shortBreakDurationMins: input.shf_short_break_duration_mins,
         sec7Authorized: input.sec7Authorized,
         sec7ExceptionReason: input.shf_sec7_exception_reason,
-        actorGroup: "ORG_OWNER",
+        actorGroup: resolveBreakValidatorActorGroup(activeMember),
       });
 
       if (!evaluation.mealValidation.allowed) {
@@ -1629,7 +2122,7 @@ export function WorkspaceStateProvider({
         message: `Saved active shift policy "${cleanedName}" (${evaluation.nsd.shiftWindowLocal}, ${input.pol_prompt_mode} mode, ${evaluation.nsd.netPayableNsdMins}m payable NSD). Dashboard shift metrics synced.`,
       };
     },
-    [snapshot.organization.org_default_timezone]
+    [activeMember, snapshot.organization.org_default_timezone]
   );
 
   const simulatePresenceTransition = React.useCallback(
@@ -1657,16 +2150,22 @@ export function WorkspaceStateProvider({
       }
 
       if (
-        !activeMember.isGlobalPreview &&
-        !isEmployeeInReportingTree(activeMember, empId, snapshot.employees, {
-          includeSelf: false,
-          allowGlobalPreview: false,
-        })
+        !isEmployeeInActorTeamScope(
+          activeMember,
+          empId,
+          snapshot.employees,
+          snapshot.orgUnits,
+          { includeSelf: true }
+        )
       ) {
         return {
           ok: false,
-          code: "403_OUT_OF_REPORTING_TREE",
-          message: `403 Forbidden: ${targetEmp.emp_legal_full_name} is outside your recursive reporting tree.`,
+          code: activeMember.isOuScopedHr
+            ? "403_OUT_OF_OU_SCOPE"
+            : "403_OUT_OF_REPORTING_TREE",
+          message: activeMember.isOuScopedHr
+            ? `403 Forbidden (403_OUT_OF_OU_SCOPE): ${targetEmp.emp_legal_full_name} is outside your assigned OU scope (${activeMember.primaryOuPath}).`
+            : `403 Forbidden: ${targetEmp.emp_legal_full_name} is outside your recursive reporting tree.`,
         };
       }
 
@@ -1871,6 +2370,15 @@ export function WorkspaceStateProvider({
 
   const updateWebhookConfig = React.useCallback(
     (input: UpdateWebhookConfigInput): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("operations.policy.manage")) {
+        return {
+          ok: false,
+          code: "403_GLOBAL_POLICY_READ_ONLY",
+          message:
+            "403 Forbidden (403_GLOBAL_POLICY_READ_ONLY): Outbound chat webhook settings are locked read-only for Scoped HRBP accounts.",
+        };
+      }
+
       if (!snapshot.entitlements.ent_can_use_webhooks) {
         return {
           ok: false,
@@ -1912,7 +2420,7 @@ export function WorkspaceStateProvider({
         message: `Saved ${providerLabel} webhook policy (${check.hostname}, ${input.pol_webhook_enabled ? "enabled" : "paused"}).`,
       };
     },
-    [snapshot.entitlements.ent_can_use_webhooks]
+    [activeMember.capabilities, snapshot.entitlements.ent_can_use_webhooks]
   );
 
   const dispatchTestWebhook = React.useCallback(
@@ -1920,6 +2428,15 @@ export function WorkspaceStateProvider({
       readonly pol_webhook_url?: string;
       readonly pol_webhook_provider?: WebhookProvider;
     }): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("operations.policy.manage")) {
+        return {
+          ok: false,
+          code: "403_GLOBAL_POLICY_READ_ONLY",
+          message:
+            "403 Forbidden (403_GLOBAL_POLICY_READ_ONLY): Dispatching global tenant test webhooks requires Global PEOPLE_ADMIN or ORG_OWNER authority.",
+        };
+      }
+
       if (!snapshot.entitlements.ent_can_use_webhooks) {
         return {
           ok: false,
@@ -1985,6 +2502,7 @@ export function WorkspaceStateProvider({
       };
     },
     [
+      activeMember.capabilities,
       operations.outboxJobs,
       operations.webhookConfig.pol_webhook_provider,
       operations.webhookConfig.pol_webhook_url,
@@ -2032,6 +2550,7 @@ export function WorkspaceStateProvider({
         targetEmpId: target.exc_emp_id,
         targetMemId: target.exc_mem_id,
         employees: snapshot.employees,
+        orgUnits: snapshot.orgUnits,
       });
 
       if (!guard.ok) {
@@ -2121,6 +2640,7 @@ export function WorkspaceStateProvider({
         actor: activeMember,
         targetEmpId: input.empId,
         employees: snapshot.employees,
+        orgUnits: snapshot.orgUnits,
         shiftStartLocal: input.shf_start_local,
         shiftEndLocal: input.shf_end_local,
         ianaTimezone: snapshot.organization.org_default_timezone,
@@ -2218,6 +2738,7 @@ export function WorkspaceStateProvider({
     [
       activeMember,
       snapshot.employees,
+      snapshot.orgUnits,
       snapshot.organization.org_default_timezone,
       snapshot.organization.org_id,
       snapshot.shiftPolicy.shf_name,
@@ -2242,6 +2763,7 @@ export function WorkspaceStateProvider({
         actor: activeMember,
         targetEmpId: targetPlan.ppl_emp_id,
         employees: snapshot.employees,
+        orgUnits: snapshot.orgUnits,
       });
       if (!auth.ok) {
         return {
@@ -2286,7 +2808,12 @@ export function WorkspaceStateProvider({
         message: `Submitted ${input.recommendation} recommendation and supervisor notes for ${targetEmp?.emp_legal_full_name ?? targetPlan.ppl_emp_id}. Queued for HR/Owner final statutory sign-off.`,
       };
     },
-    [activeMember, snapshot.employees, teamFloor.probationPlans]
+    [
+      activeMember,
+      snapshot.employees,
+      snapshot.orgUnits,
+      teamFloor.probationPlans,
+    ]
   );
 
   const finalizeProbationOutcome = React.useCallback(
@@ -2305,6 +2832,8 @@ export function WorkspaceStateProvider({
       const auth = evaluateProbationFinalOutcomeAuth({
         actor: activeMember,
         targetEmpId: targetPlan.ppl_emp_id,
+        employees: snapshot.employees,
+        orgUnits: snapshot.orgUnits,
       });
       if (!auth.ok) {
         return {
@@ -2338,7 +2867,12 @@ export function WorkspaceStateProvider({
         message: `Recorded final statutory outcome (${input.finalOutcome}) for ${targetEmp?.emp_legal_full_name ?? targetPlan.ppl_emp_id}.`,
       };
     },
-    [activeMember, snapshot.employees, teamFloor.probationPlans]
+    [
+      activeMember,
+      snapshot.employees,
+      snapshot.orgUnits,
+      teamFloor.probationPlans,
+    ]
   );
 
   const submitSelfPresencePunch = React.useCallback(
@@ -2653,6 +3187,8 @@ export function WorkspaceStateProvider({
             ? {
                 ...doc,
                 doc_status: "SUBMITTED",
+                doc_av_scan_status: "CLEAN",
+                doc_storage_object_key: `r2://${doc.doc_org_id}/201/${doc.doc_emp_id}/${doc.doc_id}/${check.normalizedFileName}`,
                 doc_file_name: check.normalizedFileName,
                 doc_mime_type: check.normalizedMimeType,
                 doc_file_bytes: check.fileBytes,
@@ -2739,6 +3275,8 @@ export function WorkspaceStateProvider({
             ? {
                 ...doc,
                 doc_status: "VERIFIED",
+                doc_av_scan_status: "CLEAN",
+                doc_storage_object_key: `r2://${doc.doc_org_id}/201/${doc.doc_emp_id}/${doc.doc_id}/${signedFilename}`,
                 doc_file_name: signedFilename,
                 doc_mime_type: "application/pdf",
                 doc_file_bytes: 284_160,
@@ -2894,11 +3432,1411 @@ export function WorkspaceStateProvider({
     ]
   );
 
+  const appendHrAuditEvent = React.useCallback(
+    (entry: {
+      readonly action: string;
+      readonly targetId: string;
+      readonly ouId: string | null;
+      readonly outcome: "ALLOWED" | "BLOCKED" | "ALERT";
+      readonly summary: string;
+      readonly createdAtUtc?: string;
+    }) => {
+      const nowUtc = entry.createdAtUtc ?? new Date().toISOString();
+      setHrOps((prev) => {
+        const nextAudId = nextSequentialId(
+          "aud-hr",
+          prev.auditEvents.map((a) => a.aud_id)
+        );
+        const created: WorkspaceHrAuditEvent = {
+          aud_id: nextAudId,
+          aud_org_id: snapshot.organization.org_id,
+          aud_actor_mem_id: activeMember.mem_id,
+          aud_actor_name: activeMember.emp_legal_full_name,
+          aud_action: entry.action,
+          aud_target_id: entry.targetId,
+          aud_ou_id: entry.ouId,
+          aud_outcome: entry.outcome,
+          aud_summary: entry.summary,
+          aud_created_at_utc: nowUtc,
+        };
+        return {
+          ...prev,
+          auditEvents: [created, ...prev.auditEvents],
+        };
+      });
+    },
+    [
+      activeMember.emp_legal_full_name,
+      activeMember.mem_id,
+      snapshot.organization.org_id,
+    ]
+  );
+
+  const recordPresignedGetAccess = React.useCallback(
+    (input: RecordPresignedGetInput): RecordPresignedGetResult => {
+      const targetDoc = selfService.documents.find(
+        (doc) => doc.doc_id === input.docId
+      );
+      if (!targetDoc) {
+        return {
+          ok: false,
+          code: "404_DOCUMENT_NOT_FOUND",
+          message: "Requested 201 document could not be found.",
+        };
+      }
+
+      const nowMs = Date.now();
+      const nowUtc = new Date(nowMs).toISOString();
+      const decision = evaluatePresignedGetAccess({
+        actor: activeMember,
+        doc: targetDoc,
+        orgUnits: snapshot.orgUnits,
+        nowIsoUtc: nowUtc,
+        overrideAal2Verified: input.overrideAal2Verified,
+      });
+
+      if (!decision.allowed) {
+        appendHrAuditEvent({
+          action: "DOC_PRESIGN_GET_BLOCKED",
+          targetId: targetDoc.doc_id,
+          ouId: isOuWithinActorScope(
+            activeMember,
+            targetDoc.doc_ou_id,
+            snapshot.orgUnits
+          )
+            ? targetDoc.doc_ou_id
+            : null,
+          outcome: "BLOCKED",
+          summary: `${decision.code}: ${decision.message}`,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: decision.code,
+          message: decision.message,
+        };
+      }
+
+      const incrementCount = Math.max(
+        1,
+        Math.min(30, input.simulateBurstCount ?? 1)
+      );
+      const newEvents: VaultPresignGetEvent[] = [];
+      const rollingIds = hrOps.presignGetEvents.map((e) => e.evt_id);
+
+      for (let idx = 0; idx < incrementCount; idx += 1) {
+        const evtId = nextSequentialId("psg", rollingIds);
+        rollingIds.push(evtId);
+        newEvents.push({
+          evt_id: evtId,
+          actor_mem_id: activeMember.mem_id,
+          doc_id: targetDoc.doc_id,
+          timestamp_ms: nowMs,
+          created_at_utc: nowUtc,
+        });
+      }
+
+      const combinedEvents = [...newEvents, ...hrOps.presignGetEvents];
+      const anomaly = evaluatePresignAnomalyCounter({
+        events: combinedEvents,
+        actorMemId: activeMember.mem_id,
+        referenceNowMs: nowMs,
+      });
+
+      setHrOps((prev) => {
+        const nextAudIds = prev.auditEvents.map((a) => a.aud_id);
+        const addedAudits: WorkspaceHrAuditEvent[] = [];
+
+        const accessAudId = nextSequentialId("aud-hr", nextAudIds);
+        nextAudIds.push(accessAudId);
+        addedAudits.push({
+          aud_id: accessAudId,
+          aud_org_id: snapshot.organization.org_id,
+          aud_actor_mem_id: activeMember.mem_id,
+          aud_actor_name: activeMember.emp_legal_full_name,
+          aud_action: "DOC_PRESIGN_GET",
+          aud_target_id: targetDoc.doc_id,
+          aud_ou_id: targetDoc.doc_ou_id,
+          aud_outcome: "ALLOWED",
+          aud_summary:
+            incrementCount > 1
+              ? `Simulated ${incrementCount} DOC_PRESIGN_GET requests for ${targetDoc.doc_id} (${anomaly.rolling10MinCount} in 10m window).`
+              : `Issued 60s single-object pre-signed GET for ${targetDoc.doc_id} (AAL2 verified, AV CLEAN).`,
+          aud_created_at_utc: nowUtc,
+        });
+
+        if (anomaly.isAnomaly) {
+          const anomalyAudId = nextSequentialId("aud-hr", nextAudIds);
+          nextAudIds.push(anomalyAudId);
+          addedAudits.push({
+            aud_id: anomalyAudId,
+            aud_org_id: snapshot.organization.org_id,
+            aud_actor_mem_id: activeMember.mem_id,
+            aud_actor_name: activeMember.emp_legal_full_name,
+            aud_action: "VAULT_PRESIGN_BURST_ANOMALY",
+            aud_target_id: targetDoc.doc_id,
+            aud_ou_id: targetDoc.doc_ou_id,
+            aud_outcome: "ALERT",
+            aud_summary: anomaly.summary,
+            aud_created_at_utc: nowUtc,
+          });
+        }
+
+        return {
+          ...prev,
+          presignGetEvents: [...newEvents, ...prev.presignGetEvents],
+          auditEvents: [...addedAudits, ...prev.auditEvents],
+        };
+      });
+
+      return {
+        ok: true,
+        descriptor: decision.descriptor,
+        anomaly,
+        message: anomaly.isAnomaly ? anomaly.summary : decision.message,
+      };
+    },
+    [
+      activeMember,
+      appendHrAuditEvent,
+      hrOps.presignGetEvents,
+      selfService.documents,
+      snapshot.orgUnits,
+      snapshot.organization.org_id,
+    ]
+  );
+
+  const verifyVaultDocument = React.useCallback(
+    (input: VerifyVaultDocumentInput): WorkspaceActionResult => {
+      const targetDoc = selfService.documents.find(
+        (doc) => doc.doc_id === input.docId
+      );
+      if (!targetDoc) {
+        return {
+          ok: false,
+          code: "404_DOCUMENT_NOT_FOUND",
+          message: "Requested 201 document could not be found.",
+        };
+      }
+
+      const check = evaluateVaultVerificationAction({
+        actor: activeMember,
+        doc: targetDoc,
+        decision: input.decision,
+        rejectionReason: input.rejectionReason,
+        orgUnits: snapshot.orgUnits,
+        referenceDateIso: WORKSPACE_REFERENCE_DATE_ISO,
+      });
+
+      const nowUtc = new Date().toISOString();
+      if (!check.ok) {
+        appendHrAuditEvent({
+          action: "VAULT_VERIFY_BLOCKED",
+          targetId: targetDoc.doc_id,
+          ouId: isOuWithinActorScope(
+            activeMember,
+            targetDoc.doc_ou_id,
+            snapshot.orgUnits
+          )
+            ? targetDoc.doc_ou_id
+            : null,
+          outcome: "BLOCKED",
+          summary: `${check.code}: ${check.message}`,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      setSelfService((prev) => ({
+        ...prev,
+        documents: prev.documents.map((doc) => {
+          if (doc.doc_id !== input.docId) return doc;
+          if (check.nextStatus === "VERIFIED") {
+            return {
+              ...doc,
+              doc_status: "VERIFIED",
+              doc_rejection_reason: null,
+              doc_waiver_days_remaining: null,
+              doc_waiver_window_days: null,
+              doc_waiver_due_at: null,
+              doc_verified_by_name: activeMember.emp_legal_full_name,
+              doc_verified_at_utc: nowUtc,
+            };
+          }
+          if (check.nextStatus === "NEEDS_RESUBMISSION") {
+            return {
+              ...doc,
+              doc_status: "NEEDS_RESUBMISSION",
+              doc_rejection_reason: check.cleanedReason,
+              doc_waiver_days_remaining: null,
+              doc_waiver_window_days: null,
+              doc_waiver_due_at: null,
+              doc_verified_by_name: null,
+              doc_verified_at_utc: null,
+            };
+          }
+          return {
+            ...doc,
+            doc_status: "WAIVED",
+            doc_rejection_reason: null,
+            doc_waiver_window_days: 15,
+            doc_waiver_days_remaining: 15,
+            doc_waiver_due_at: check.waiverDueAt,
+          };
+        }),
+      }));
+
+      appendHrAuditEvent({
+        action: `VAULT_DOC_${check.nextStatus}`,
+        targetId: targetDoc.doc_id,
+        ouId: targetDoc.doc_ou_id,
+        outcome: "ALLOWED",
+        summary: check.message,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        message: check.message,
+      };
+    },
+    [activeMember, appendHrAuditEvent, selfService.documents, snapshot.orgUnits]
+  );
+
+  const applyEmployeeChecklistSwap = React.useCallback(
+    (input: ApplyChecklistSwapInput): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("vault.documents.verify")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks vault.documents.verify capability.`,
+        };
+      }
+
+      const targetEmp = snapshot.employees.find(
+        (emp) => emp.emp_id === input.empId
+      );
+      if (!targetEmp) {
+        return {
+          ok: false,
+          code: "404_EMPLOYEE_NOT_FOUND",
+          message: "Selected employee record could not be found.",
+        };
+      }
+
+      if (!isOuWithinActorScope(activeMember, targetEmp.emp_ou_id, snapshot.orgUnits)) {
+        return {
+          ok: false,
+          code: "403_OUT_OF_OU_SCOPE",
+          message: `403 Forbidden (403_OUT_OF_OU_SCOPE): Cannot swap 201 checklist template for ${targetEmp.emp_legal_full_name} outside your assigned OU scope (${activeMember.primaryOuPath}).`,
+        };
+      }
+
+      const targetTemplate = hrOps.checklistTemplates.find(
+        (tpl) => tpl.chk_id === input.targetTemplateId
+      );
+      if (!targetTemplate) {
+        return {
+          ok: false,
+          code: "404_TEMPLATE_NOT_FOUND",
+          message: "Selected checklist template could not be found.",
+        };
+      }
+
+      const employeeDocs = selfService.documents.filter(
+        (doc) => doc.doc_emp_id === targetEmp.emp_id
+      );
+      const preview = previewChecklistTemplateSwap(employeeDocs, targetTemplate);
+      const archiveIds = new Set(
+        preview.archivedUnfulfilledDocs.map((doc) => doc.doc_id)
+      );
+
+      const rollingDocIds = selfService.documents.map((doc) => doc.doc_id);
+      const addedDocuments: WorkspaceSelfDocument[] = preview.addedSlots.map(
+        (slot) => {
+          const nextDocId = nextSequentialId("doc-swap", rollingDocIds);
+          rollingDocIds.push(nextDocId);
+          return {
+            doc_id: nextDocId,
+            doc_org_id: snapshot.organization.org_id,
+            doc_emp_id: targetEmp.emp_id,
+            doc_ou_id: targetEmp.emp_ou_id,
+            doc_tpl_code: slot.tpl_code,
+            doc_tpl_version: slot.tpl_version,
+            doc_title: slot.title,
+            doc_type: slot.doc_type,
+            doc_is_health_spi: slot.is_health_spi,
+            doc_av_scan_status: "NOT_APPLICABLE",
+            doc_storage_object_key: null,
+            doc_checklist_tpl_id: targetTemplate.chk_id,
+            doc_status: "PENDING",
+            doc_retention_class: slot.retention_class,
+            doc_retention_until: computeStatutoryRetentionUntil(
+              slot.retention_class,
+              WORKSPACE_REFERENCE_DATE_ISO
+            ),
+            doc_waiver_days_remaining: null,
+            doc_waiver_window_days: null,
+            doc_waiver_due_at: null,
+            doc_rejection_reason: null,
+            doc_legal_hold: false,
+            doc_legal_hold_reason: null,
+            doc_legal_hold_set_by_mem_id: null,
+            doc_legal_hold_set_at_utc: null,
+            doc_disposed_at_utc: null,
+            doc_disposal_cert_id: null,
+            doc_notary_commission_no: null,
+            doc_edst_stamp_ref: null,
+            doc_ren_video_ref: null,
+            doc_enf_provider: null,
+            doc_file_name: null,
+            doc_mime_type: null,
+            doc_file_bytes: null,
+            doc_submitted_at_utc: null,
+            doc_verified_by_name: null,
+            doc_verified_at_utc: null,
+            doc_sha256_preview: slot.requires_esign
+              ? "sha256:awaiting-esign"
+              : "sha256:pending-upload",
+            tpl_requires_esign: slot.requires_esign,
+            tpl_requires_notarization: slot.requires_notarization,
+            esg_id: slot.requires_esign ? `esg-${nextDocId}` : null,
+            esg_tier: slot.esg_tier,
+            esg_body_clauses: slot.requires_esign
+              ? [
+                  `Confirms compliance with ${slot.title} (${slot.tpl_version}) assigned via ${targetTemplate.chk_name}.`,
+                ]
+              : [],
+            esg_certificate: null,
+            esg_enf_accredited_providers: [],
+          };
+        }
+      );
+
+      setSelfService((prev) => ({
+        ...prev,
+        documents: [
+          ...prev.documents.map((doc) =>
+            archiveIds.has(doc.doc_id)
+              ? {
+                  ...doc,
+                  doc_status: "ARCHIVED_UNFULFILLED" as const,
+                }
+              : doc
+          ),
+          ...addedDocuments,
+        ],
+      }));
+
+      const summary = `Swapped ${targetEmp.emp_legal_full_name} to "${targetTemplate.chk_name}": added ${addedDocuments.length} missing ${addedDocuments.length === 1 ? "slot" : "slots"}, archived ${archiveIds.size} unfulfilled ${archiveIds.size === 1 ? "slot" : "slots"}, and preserved ${preview.preservedUploadedCount} uploaded/signed files (0 files deleted).`;
+
+      appendHrAuditEvent({
+        action: "VAULT_CHECKLIST_TEMPLATE_SWAPPED",
+        targetId: targetEmp.emp_id,
+        ouId: targetEmp.emp_ou_id,
+        outcome: "ALLOWED",
+        summary,
+      });
+
+      return {
+        ok: true,
+        message: summary,
+      };
+    },
+    [
+      activeMember,
+      appendHrAuditEvent,
+      hrOps.checklistTemplates,
+      selfService.documents,
+      snapshot.employees,
+      snapshot.orgUnits,
+      snapshot.organization.org_id,
+    ]
+  );
+
+  const toggleDocumentLegalHold = React.useCallback(
+    (input: ToggleLegalHoldInput): WorkspaceActionResult => {
+      const targetDoc = selfService.documents.find(
+        (doc) => doc.doc_id === input.docId
+      );
+      if (!targetDoc) {
+        return {
+          ok: false,
+          code: "404_DOCUMENT_NOT_FOUND",
+          message: "Requested 201 document could not be found.",
+        };
+      }
+
+      const check = validateLegalHoldMutation({
+        actor: activeMember,
+        doc: targetDoc,
+        enableHold: input.enableHold,
+        reason: input.reason,
+        orgUnits: snapshot.orgUnits,
+      });
+
+      if (!check.ok) {
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      const nowUtc = new Date().toISOString();
+
+      setSelfService((prev) => ({
+        ...prev,
+        documents: prev.documents.map((doc) =>
+          doc.doc_id === input.docId
+            ? {
+                ...doc,
+                doc_legal_hold: input.enableHold,
+                doc_legal_hold_reason: check.cleanedReason,
+                doc_legal_hold_set_by_mem_id: input.enableHold
+                  ? activeMember.mem_id
+                  : null,
+                doc_legal_hold_set_at_utc: input.enableHold ? nowUtc : null,
+              }
+            : doc
+        ),
+      }));
+
+      appendHrAuditEvent({
+        action: input.enableHold
+          ? "VAULT_LEGAL_HOLD_ENABLED"
+          : "VAULT_LEGAL_HOLD_RELEASED",
+        targetId: targetDoc.doc_id,
+        ouId: targetDoc.doc_ou_id,
+        outcome: "ALLOWED",
+        summary: check.message,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        message: check.message,
+      };
+    },
+    [activeMember, appendHrAuditEvent, selfService.documents, snapshot.orgUnits]
+  );
+
+  const disposeExpiredDocument = React.useCallback(
+    (input: DisposeDocumentInput): DisposeDocumentResult => {
+      const targetDoc = selfService.documents.find(
+        (doc) => doc.doc_id === input.docId
+      );
+      if (!targetDoc) {
+        return {
+          ok: false,
+          code: "404_DOCUMENT_NOT_FOUND",
+          message: "Requested 201 document could not be found.",
+        };
+      }
+
+      const check = validateDocumentDisposal({
+        actor: activeMember,
+        doc: targetDoc,
+        confirmationChecked: input.confirmationChecked,
+        orgUnits: snapshot.orgUnits,
+        referenceDateIso: WORKSPACE_REFERENCE_DATE_ISO,
+      });
+
+      const nowUtc = new Date().toISOString();
+      if (!check.ok) {
+        appendHrAuditEvent({
+          action: "VAULT_DISPOSAL_BLOCKED",
+          targetId: targetDoc.doc_id,
+          ouId: isOuWithinActorScope(
+            activeMember,
+            targetDoc.doc_ou_id,
+            snapshot.orgUnits
+          )
+            ? targetDoc.doc_ou_id
+            : null,
+          outcome: "BLOCKED",
+          summary: `${check.code}: ${check.message}`,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      const ownerEmp = snapshot.employees.find(
+        (emp) => emp.emp_id === targetDoc.doc_emp_id
+      ) ?? {
+        emp_code: targetDoc.doc_emp_id,
+        emp_legal_full_name: targetDoc.doc_emp_id,
+      };
+
+      const certId = nextSequentialId(
+        "cert-disp",
+        hrOps.disposalCertificates.map((c) => c.cert_id)
+      );
+
+      const certificate = buildDisposalCertificate({
+        certId,
+        doc: targetDoc,
+        employee: ownerEmp,
+        actor: activeMember,
+        disposedAtUtc: nowUtc,
+      });
+
+      setSelfService((prev) => ({
+        ...prev,
+        documents: prev.documents.map((doc) =>
+          doc.doc_id === input.docId
+            ? {
+                ...doc,
+                doc_status: "DISPOSED",
+                doc_storage_object_key: null,
+                doc_file_name: null,
+                doc_file_bytes: null,
+                doc_disposed_at_utc: nowUtc,
+                doc_disposal_cert_id: certId,
+              }
+            : doc
+        ),
+      }));
+
+      setHrOps((prev) => ({
+        ...prev,
+        disposalCertificates: [certificate, ...prev.disposalCertificates],
+      }));
+
+      const message = `Certified disposal completed for ${targetDoc.doc_id}: status set to DISPOSED, doc_storage_object_key zeroed, and RA 10173 Sec. 27(b) Certificate ${certId} issued (${certificate.cert_sha256_digest}).`;
+      appendHrAuditEvent({
+        action: "VAULT_DOCUMENT_DISPOSED",
+        targetId: targetDoc.doc_id,
+        ouId: targetDoc.doc_ou_id,
+        outcome: "ALLOWED",
+        summary: message,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        certificate,
+        message,
+      };
+    },
+    [
+      activeMember,
+      appendHrAuditEvent,
+      hrOps.disposalCertificates,
+      selfService.documents,
+      snapshot.employees,
+      snapshot.orgUnits,
+    ]
+  );
+
+  const archiveEnfNotarizedDocument = React.useCallback(
+    (input: ArchiveEnfDocumentInput): WorkspaceActionResult => {
+      const targetDoc = selfService.documents.find(
+        (doc) => doc.doc_id === input.docId
+      );
+      if (!targetDoc) {
+        return {
+          ok: false,
+          code: "404_DOCUMENT_NOT_FOUND",
+          message: "Requested Tier-2 ENF document could not be found.",
+        };
+      }
+
+      const check = validateEnfReturnArchive({
+        actor: activeMember,
+        doc: targetDoc,
+        provider: input.provider,
+        notaryCommissionNo: input.notaryCommissionNo,
+        edstStampRef: input.edstStampRef,
+        renVideoRef: input.renVideoRef,
+        fileName: input.fileName,
+        orgUnits: snapshot.orgUnits,
+      });
+
+      const nowUtc = new Date().toISOString();
+      if (!check.ok) {
+        appendHrAuditEvent({
+          action: "VAULT_ENF_ARCHIVE_BLOCKED",
+          targetId: targetDoc.doc_id,
+          ouId: isOuWithinActorScope(
+            activeMember,
+            targetDoc.doc_ou_id,
+            snapshot.orgUnits
+          )
+            ? targetDoc.doc_ou_id
+            : null,
+          outcome: "BLOCKED",
+          summary: `${check.code}: ${check.message}`,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      setSelfService((prev) => ({
+        ...prev,
+        documents: prev.documents.map((doc) =>
+          doc.doc_id === input.docId
+            ? {
+                ...doc,
+                doc_status: "VERIFIED",
+                doc_av_scan_status: "CLEAN",
+                doc_file_name: check.normalizedFileName,
+                doc_mime_type: "application/pdf",
+                doc_file_bytes: 1_420_800,
+                doc_storage_object_key: check.storageObjectKey,
+                doc_sha256_preview: check.sha256Digest,
+                doc_notary_commission_no: check.normalizedCommissionNo,
+                doc_edst_stamp_ref: check.normalizedEdstRef,
+                doc_ren_video_ref: check.normalizedRenVideoRef,
+                doc_enf_provider: check.normalizedProvider,
+                doc_submitted_at_utc: nowUtc,
+                doc_verified_by_name: `${activeMember.emp_legal_full_name} (ENF Archive)`,
+                doc_verified_at_utc: nowUtc,
+              }
+            : doc
+        ),
+      }));
+
+      appendHrAuditEvent({
+        action: "VAULT_ENF_ARCHIVE_RECORDED",
+        targetId: targetDoc.doc_id,
+        ouId: targetDoc.doc_ou_id,
+        outcome: "ALLOWED",
+        summary: check.message,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        message: check.message,
+      };
+    },
+    [activeMember, appendHrAuditEvent, selfService.documents, snapshot.orgUnits]
+  );
+
+  const generateDoleInspectionPacket =
+    React.useCallback((): GenerateDolePacketResult => {
+      if (!activeMember.capabilities.has("vault.dole_packet.export")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks vault.dole_packet.export capability.`,
+        };
+      }
+
+      const nowUtc = new Date().toISOString();
+      const pktId = nextSequentialId(
+        "pkt-dole",
+        hrOps.dolePackets.map((p) => p.pkt_id)
+      );
+
+      const packet = buildDoleInspectionPacket({
+        pktId,
+        actor: activeMember,
+        orgName: snapshot.organization.org_name,
+        orgUnits: snapshot.orgUnits,
+        employees: snapshot.employees,
+        documents: selfService.documents,
+        dtrSummaryRows: operations.dtrSummaryRows,
+        dtrExceptions: operations.dtrExceptions,
+        generatedAtUtc: nowUtc,
+      });
+
+      setHrOps((prev) => ({
+        ...prev,
+        dolePackets: [packet, ...prev.dolePackets],
+      }));
+
+      const message = `Generated DOLE DO 238-23 Inspection Packet ${pktId} scoped to ${packet.scope_label} (${packet.employee_count} active staff, ${packet.dtr_row_count} DTR rows, manifest ${packet.manifest_sha256_digest}).`;
+      appendHrAuditEvent({
+        action: "DOLE_DO238_PACKET_GENERATED",
+        targetId: pktId,
+        ouId: activeMember.isGlobalScope ? null : activeMember.primaryOuId,
+        outcome: "ALLOWED",
+        summary: message,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        packet,
+        message,
+      };
+    }, [
+      activeMember,
+      appendHrAuditEvent,
+      hrOps.dolePackets,
+      operations.dtrExceptions,
+      operations.dtrSummaryRows,
+      selfService.documents,
+      snapshot.employees,
+      snapshot.orgUnits,
+      snapshot.organization.org_name,
+    ]);
+
+  const invitePreBoardingHire = React.useCallback(
+    (input: PreBoardingInviteInput): WorkspaceActionResult => {
+      const check = validatePreBoardingInvite({
+        actor: activeMember,
+        input,
+        orgUnits: snapshot.orgUnits,
+        employees: snapshot.employees,
+        existingPreBoardingHires: hrOps.preBoardingHires,
+      });
+
+      const nowUtc = new Date().toISOString();
+      if (!check.ok) {
+        appendHrAuditEvent({
+          action: "ONBOARDING_INVITE_BLOCKED",
+          targetId: input.emp_ou_id || "invite",
+          ouId: isOuWithinActorScope(
+            activeMember,
+            input.emp_ou_id,
+            snapshot.orgUnits
+          )
+            ? input.emp_ou_id
+            : null,
+          outcome: "BLOCKED",
+          summary: `${check.code}: ${check.message}`,
+          createdAtUtc: nowUtc,
+        });
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      const nextPreEmpId = nextSequentialId(
+        "emp-pre",
+        hrOps.preBoardingHires.map((h) => h.pre_emp_id)
+      );
+      const nextOnbId = nextSequentialId(
+        "onb",
+        teamFloor.onboardingReadiness.map((r) => r.onb_id)
+      );
+      const template =
+        hrOps.checklistTemplates.find(
+          (t) => t.chk_id === input.emp_checklist_tpl_id
+        ) ?? hrOps.checklistTemplates[0];
+      const checklistTotal = Math.max(4, template?.slots.length ?? 4);
+
+      const createdHire: WorkspacePreBoardingHire = {
+        pre_emp_id: nextPreEmpId,
+        pre_org_id: snapshot.organization.org_id,
+        emp_legal_full_name: check.cleanedName,
+        emp_job_title: check.cleanedJobTitle,
+        emp_personal_email: check.cleanedPersonalEmail,
+        emp_corporate_email: null,
+        emp_recovery_exit_email: null,
+        emp_ou_id: input.emp_ou_id,
+        emp_reports_to_emp_id: input.emp_reports_to_emp_id,
+        emp_checklist_tpl_id: template?.chk_id ?? "chk-ph-standard",
+        emp_target_start_date: input.emp_target_start_date.trim(),
+        emp_lifecycle_status: "PRE_BOARDING",
+        pre_day1_packet_status: "PENDING_SIGNATURE",
+        pre_checklist_completed: 1,
+        pre_checklist_total: checklistTotal,
+        pre_it_ticket_id: null,
+        pre_promoted_emp_id: null,
+        pre_promoted_at_utc: null,
+        pre_sessions_revoked_count: 0,
+        pre_created_at_utc: nowUtc,
+      };
+
+      const createdReadiness: WorkspaceOnboardingReadiness = {
+        onb_id: nextOnbId,
+        onb_org_id: snapshot.organization.org_id,
+        onb_emp_id: nextPreEmpId,
+        onb_legal_full_name: check.cleanedName,
+        onb_role_label: check.cleanedJobTitle,
+        onb_ou_id: input.emp_ou_id,
+        onb_reports_to_emp_id: input.emp_reports_to_emp_id,
+        onb_cohort_kind: "INCOMING_PREBOARDING",
+        onb_target_start_date: input.emp_target_start_date.trim(),
+        onb_readiness_percent: Math.round((1 / checklistTotal) * 100),
+        onb_completed_non_medical_items: 1,
+        onb_total_non_medical_items: checklistTotal,
+        onb_pending_non_medical_count: checklistTotal - 1,
+        onb_it_seat_readiness: "PENDING_HR_HANDOFF",
+        onb_it_ticket_ref: null,
+        onb_non_medical_summary: `Pre-boarding invite issued (${template?.chk_code ?? "PH_STANDARD_201"}); awaiting Day-1 RA 8792 packet and HR IT handoff.`,
+      };
+
+      setHrOps((prev) => ({
+        ...prev,
+        preBoardingHires: [createdHire, ...prev.preBoardingHires],
+      }));
+      setTeamFloor((prev) => ({
+        ...prev,
+        onboardingReadiness: [createdReadiness, ...prev.onboardingReadiness],
+      }));
+
+      appendHrAuditEvent({
+        action: "ONBOARDING_PREBOARDING_INVITED",
+        targetId: nextPreEmpId,
+        ouId: input.emp_ou_id,
+        outcome: "ALLOWED",
+        summary: `Invited ${check.cleanedName} (${check.cleanedPersonalEmail}) into ${check.targetOuName} as PRE_BOARDING.`,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        message: `Invited ${check.cleanedName} as PRE_BOARDING in ${check.targetOuName}. Synced to Team Floor non-SPI readiness.`,
+      };
+    },
+    [
+      activeMember,
+      appendHrAuditEvent,
+      hrOps.checklistTemplates,
+      hrOps.preBoardingHires,
+      snapshot.employees,
+      snapshot.orgUnits,
+      snapshot.organization.org_id,
+      teamFloor.onboardingReadiness,
+    ]
+  );
+
+  const requestItProvisioningForHire = React.useCallback(
+    (input: RequestItProvisioningInput): RequestItProvisioningResult => {
+      const targetHire = hrOps.preBoardingHires.find(
+        (h) => h.pre_emp_id === input.preEmpId
+      );
+      if (!targetHire) {
+        return {
+          ok: false,
+          code: "404_PREBOARDING_HIRE_NOT_FOUND",
+          message: "Pre-boarding candidate record could not be found.",
+        };
+      }
+
+      const check = validateItProvisioningDispatch({
+        actor: activeMember,
+        hire: targetHire,
+        proposedEmail: input.proposedEmail,
+        optionalWebhookUrl: input.optionalWebhookUrl,
+        orgUnits: snapshot.orgUnits,
+        employees: snapshot.employees,
+      });
+
+      if (!check.ok) {
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      const nowUtc = new Date().toISOString();
+      const nextItpId = nextSequentialId(
+        "itp",
+        hrOps.itProvisioningTickets.map((t) => t.itp_id)
+      );
+      const nextObxId = nextSequentialId(
+        "obx-it",
+        hrOps.onboardingOutboxJobs.map((j) => j.obx_id)
+      );
+      const ticketNumber = 420 + hrOps.itProvisioningTickets.length;
+      const ticketRef = `IT-CW-${ticketNumber}`;
+
+      const createdTicket: WorkspaceItProvisioningTicket = {
+        itp_id: nextItpId,
+        itp_org_id: snapshot.organization.org_id,
+        itp_pre_emp_id: targetHire.pre_emp_id,
+        itp_ticket_ref: ticketRef,
+        itp_status: "REQUESTED",
+        itp_proposed_email: check.proposedEmail,
+        itp_requested_by_mem_id: activeMember.mem_id,
+        itp_requested_at_utc: nowUtc,
+        itp_fulfilled_at_utc: null,
+        itp_webhook_host: check.webhookHostname,
+        itp_payload_dto: check.dto,
+      };
+
+      const createdOutbox: WorkspaceOnboardingOutboxJob = {
+        obx_id: nextObxId,
+        obx_org_id: snapshot.organization.org_id,
+        obx_ticket_id: nextItpId,
+        obx_channel: check.webhookHostname ? "EMAIL_AND_WEBHOOK" : "EMAIL_ONLY",
+        obx_endpoint_host:
+          check.webhookHostname ?? `mail-relay.${snapshot.domainRecord.dmn_hostname}`,
+        obx_event_type: "IT_PROVISIONING_REQUESTED",
+        obx_status: "DELIVERED",
+        obx_payload_json: JSON.stringify(check.dto, null, 2),
+        obx_created_at: nowUtc,
+      };
+
+      setHrOps((prev) => ({
+        ...prev,
+        preBoardingHires: prev.preBoardingHires.map((h) =>
+          h.pre_emp_id === targetHire.pre_emp_id
+            ? {
+                ...h,
+                pre_it_ticket_id: nextItpId,
+                pre_day1_packet_status: "SIGNED_RA8792",
+              }
+            : h
+        ),
+        itProvisioningTickets: [createdTicket, ...prev.itProvisioningTickets],
+        onboardingOutboxJobs: [createdOutbox, ...prev.onboardingOutboxJobs],
+      }));
+
+      setTeamFloor((prev) => ({
+        ...prev,
+        onboardingReadiness: prev.onboardingReadiness.map((row) =>
+          row.onb_emp_id === targetHire.pre_emp_id
+            ? {
+                ...row,
+                onb_it_seat_readiness: "PROVISIONING_REQUESTED",
+                onb_it_ticket_ref: ticketRef,
+              }
+            : row
+        ),
+      }));
+
+      const message = `Approved ${targetHire.emp_legal_full_name} for Day 1 and created IT ticket ${ticketRef} (${nextItpId} / ${nextObxId}). Strictly 6 operational fields dispatched — zero government IDs or PEME SPI exposed.`;
+      appendHrAuditEvent({
+        action: "IT_PROVISIONING_REQUESTED",
+        targetId: targetHire.pre_emp_id,
+        ouId: targetHire.emp_ou_id,
+        outcome: "ALLOWED",
+        summary: message,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        ticket: createdTicket,
+        message,
+      };
+    },
+    [
+      activeMember,
+      appendHrAuditEvent,
+      hrOps.itProvisioningTickets,
+      hrOps.onboardingOutboxJobs,
+      hrOps.preBoardingHires,
+      snapshot.domainRecord.dmn_hostname,
+      snapshot.employees,
+      snapshot.orgUnits,
+      snapshot.organization.org_id,
+    ]
+  );
+
+  const promotePreBoardingHireToActive = React.useCallback(
+    (input: PromotePreBoardingHireInput): PromotePreBoardingHireResult => {
+      const targetHire = hrOps.preBoardingHires.find(
+        (h) => h.pre_emp_id === input.preEmpId
+      );
+      if (!targetHire) {
+        return {
+          ok: false,
+          code: "404_PREBOARDING_HIRE_NOT_FOUND",
+          message: "Pre-boarding candidate record could not be found.",
+        };
+      }
+
+      const activeEmployeeCount = snapshot.employees.filter(
+        (emp) => emp.emp_lifecycle_status === "ACTIVE"
+      ).length;
+
+      const check = validateIdentityPromotion({
+        actor: activeMember,
+        hire: targetHire,
+        corporateEmail: input.corporateEmail,
+        emailPolicy: snapshot.emailPolicy,
+        domainRecord: snapshot.domainRecord,
+        activeEmployeeCount,
+        seatCap: snapshot.entitlements.ent_seat_cap,
+        existingEmployees: snapshot.employees,
+        orgUnits: snapshot.orgUnits,
+      });
+
+      if (!check.ok) {
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      const nowUtc = new Date().toISOString();
+      const newEmpId = nextSequentialId(
+        "emp",
+        snapshot.employees.map((e) => e.emp_id)
+      );
+      const newMemId = nextSequentialId(
+        "mem",
+        snapshot.memberships.map((m) => m.mem_id)
+      );
+      const existingCodes = new Set(
+        snapshot.employees.map((e) => e.emp_code.toLowerCase())
+      );
+      let codeNum = snapshot.employees.length + 1;
+      while (existingCodes.has(`cw-${String(codeNum).padStart(3, "0")}`)) {
+        codeNum += 1;
+      }
+      const newEmpCode = `CW-${String(codeNum).padStart(3, "0")}`;
+      const revokedPreBoardingSessions = 2;
+
+      const promotedEmployee: WorkspaceEmployee = {
+        emp_id: newEmpId,
+        emp_org_id: snapshot.organization.org_id,
+        emp_code: newEmpCode,
+        emp_legal_full_name: targetHire.emp_legal_full_name,
+        emp_job_title: targetHire.emp_job_title,
+        emp_email: check.normalizedCorporateEmail,
+        emp_recovery_exit_email: targetHire.emp_personal_email,
+        emp_ou_id: targetHire.emp_ou_id,
+        emp_reports_to_emp_id: targetHire.emp_reports_to_emp_id,
+        emp_employment_type: "PROBATIONARY",
+        emp_lifecycle_status: "ACTIVE",
+        emp_separated_at: null,
+        is_attendance_tracked: true,
+      };
+
+      const promotedMembership: WorkspaceMembership = {
+        mem_id: newMemId,
+        mem_org_id: snapshot.organization.org_id,
+        mem_emp_id: newEmpId,
+        mem_primary_grp_code: "EMPLOYEE",
+        mem_status: "ACTIVE",
+        mem_aal2_verified: false,
+        mem_is_dpo: false,
+      };
+
+      const template =
+        hrOps.checklistTemplates.find(
+          (t) => t.chk_id === targetHire.emp_checklist_tpl_id
+        ) ?? hrOps.checklistTemplates[0];
+      const rollingDocIds = selfService.documents.map((d) => d.doc_id);
+      const starterDocs: WorkspaceSelfDocument[] = (template?.slots ?? [])
+        .slice(0, 3)
+        .map((slot, index) => {
+          const nextDocId = nextSequentialId("doc-onb", rollingDocIds);
+          rollingDocIds.push(nextDocId);
+          const isContract = index === 0;
+          const fileName = isContract
+            ? `${newEmpCode}-day1-agreement-signed.pdf`
+            : `${newEmpCode}-${slot.tpl_code.toLowerCase()}.pdf`;
+          return {
+            doc_id: nextDocId,
+            doc_org_id: snapshot.organization.org_id,
+            doc_emp_id: newEmpId,
+            doc_ou_id: targetHire.emp_ou_id,
+            doc_tpl_code: slot.tpl_code,
+            doc_tpl_version: slot.tpl_version,
+            doc_title: slot.title,
+            doc_type: slot.doc_type,
+            doc_is_health_spi: slot.is_health_spi,
+            doc_av_scan_status: "CLEAN",
+            doc_storage_object_key: `r2://${snapshot.organization.org_id}/201/${newEmpId}/${nextDocId}/${fileName}`,
+            doc_checklist_tpl_id: template?.chk_id ?? "chk-ph-standard",
+            doc_status: isContract ? "VERIFIED" : "SUBMITTED",
+            doc_retention_class: slot.retention_class,
+            doc_retention_until: computeStatutoryRetentionUntil(
+              slot.retention_class,
+              WORKSPACE_REFERENCE_DATE_ISO
+            ),
+            doc_waiver_days_remaining: null,
+            doc_waiver_window_days: null,
+            doc_waiver_due_at: null,
+            doc_rejection_reason: null,
+            doc_legal_hold: false,
+            doc_legal_hold_reason: null,
+            doc_legal_hold_set_by_mem_id: null,
+            doc_legal_hold_set_at_utc: null,
+            doc_disposed_at_utc: null,
+            doc_disposal_cert_id: null,
+            doc_notary_commission_no: null,
+            doc_edst_stamp_ref: null,
+            doc_ren_video_ref: null,
+            doc_enf_provider: null,
+            doc_file_name: fileName,
+            doc_mime_type: "application/pdf",
+            doc_file_bytes: isContract ? 920_400 : 615_200,
+            doc_submitted_at_utc: nowUtc,
+            doc_verified_by_name: isContract
+              ? "RA 8792 Pre-Boarding Seal"
+              : null,
+            doc_verified_at_utc: isContract ? nowUtc : null,
+            doc_sha256_preview: "sha256:onb02026…a1f4",
+            tpl_requires_esign: slot.requires_esign,
+            tpl_requires_notarization: slot.requires_notarization,
+            esg_id: null,
+            esg_tier: slot.esg_tier,
+            esg_body_clauses: [],
+            esg_certificate: null,
+            esg_enf_accredited_providers: [],
+          };
+        });
+
+      setSnapshot((prev) => ({
+        ...prev,
+        employees: [...prev.employees, promotedEmployee],
+        memberships: [...prev.memberships, promotedMembership],
+        sessionRevocationCount:
+          prev.sessionRevocationCount + revokedPreBoardingSessions,
+      }));
+
+      setSelfService((prev) => ({
+        ...prev,
+        documents: [...starterDocs, ...prev.documents],
+      }));
+
+      setHrOps((prev) => ({
+        ...prev,
+        preBoardingHires: prev.preBoardingHires.map((h) =>
+          h.pre_emp_id === targetHire.pre_emp_id
+            ? {
+                ...h,
+                emp_corporate_email: check.normalizedCorporateEmail,
+                emp_recovery_exit_email: targetHire.emp_personal_email,
+                emp_lifecycle_status: "ACTIVE",
+                pre_promoted_emp_id: newEmpId,
+                pre_promoted_at_utc: nowUtc,
+                pre_sessions_revoked_count: revokedPreBoardingSessions,
+              }
+            : h
+        ),
+        itProvisioningTickets: prev.itProvisioningTickets.map((ticket) =>
+          ticket.itp_pre_emp_id === targetHire.pre_emp_id
+            ? {
+                ...ticket,
+                itp_status: "FULFILLED",
+                itp_fulfilled_at_utc: nowUtc,
+              }
+            : ticket
+        ),
+      }));
+
+      setTeamFloor((prev) => ({
+        ...prev,
+        onboardingReadiness: prev.onboardingReadiness.map((row) =>
+          row.onb_emp_id === targetHire.pre_emp_id
+            ? {
+                ...row,
+                onb_emp_id: newEmpId,
+                onb_cohort_kind: "PROBATIONARY_ACTIVE",
+                onb_readiness_percent: 100,
+                onb_completed_non_medical_items:
+                  row.onb_total_non_medical_items,
+                onb_pending_non_medical_count: 0,
+                onb_it_seat_readiness: "READY",
+                onb_non_medical_summary:
+                  "Promoted to ACTIVE probationary staff — corporate identity active and IT seat fulfilled.",
+              }
+            : row
+        ),
+      }));
+
+      const mfaSuffix = check.requiresAal2MfaEnrollmentNotice
+        ? " Flexible SME Mode: mandatory AAL2 MFA enrollment required on first active sign-in."
+        : "";
+      const message = `Promoted ${targetHire.emp_legal_full_name} (${newEmpCode}) to ACTIVE: login switched to ${check.normalizedCorporateEmail}, personal email archived to emp_recovery_exit_email (${targetHire.emp_personal_email}), IT ticket marked FULFILLED, and 100% pre-boarding sessions revoked (${revokedPreBoardingSessions} sessions). Synced live to /roster and /vault.${mfaSuffix}`;
+
+      appendHrAuditEvent({
+        action: "PREBOARDING_PROMOTED_TO_ACTIVE",
+        targetId: newEmpId,
+        ouId: targetHire.emp_ou_id,
+        outcome: "ALLOWED",
+        summary: message,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        promotedEmpId: newEmpId,
+        sessionsRevokedCount: revokedPreBoardingSessions,
+        requiresAal2MfaEnrollmentNotice: check.requiresAal2MfaEnrollmentNotice,
+        message,
+      };
+    },
+    [
+      activeMember,
+      appendHrAuditEvent,
+      hrOps.checklistTemplates,
+      hrOps.preBoardingHires,
+      selfService.documents,
+      snapshot.domainRecord,
+      snapshot.emailPolicy,
+      snapshot.employees,
+      snapshot.entitlements.ent_seat_cap,
+      snapshot.memberships,
+      snapshot.orgUnits,
+      snapshot.organization.org_id,
+    ]
+  );
+
+  const authorizeOuShortenedMeal = React.useCallback(
+    (input: AuthorizeOuShortenedMealInput): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("attendance.shortened_meal.authorize")) {
+        return {
+          ok: false,
+          code: "403_CAPABILITY_REQUIRED",
+          message: `403 Forbidden: Security group ${activeMember.grp_code} lacks attendance.shortened_meal.authorize capability.`,
+        };
+      }
+
+      const targetEmp = snapshot.employees.find(
+        (emp) =>
+          emp.emp_id === input.empId && emp.emp_lifecycle_status === "ACTIVE"
+      );
+      if (!targetEmp) {
+        return {
+          ok: false,
+          code: "404_EMPLOYEE_NOT_FOUND",
+          message: "Active employee record could not be found.",
+        };
+      }
+
+      if (!isOuWithinActorScope(activeMember, targetEmp.emp_ou_id, snapshot.orgUnits)) {
+        return {
+          ok: false,
+          code: "403_OUT_OF_OU_SCOPE",
+          message: `403 Forbidden (403_OUT_OF_OU_SCOPE): Cannot authorize Sec. 7 shortened meal exception for ${targetEmp.emp_legal_full_name} outside your assigned OU scope (${activeMember.primaryOuPath}).`,
+        };
+      }
+
+      const existing = teamFloor.teamShiftSchedules.find(
+        (sch) => sch.sch_emp_id === targetEmp.emp_id
+      );
+      const shiftStart = existing?.shf_start_local ?? snapshot.shiftPolicy.shf_start_local;
+      const shiftEnd = existing?.shf_end_local ?? snapshot.shiftPolicy.shf_end_local;
+      const evaluation = evaluateTeamShiftSchedule({
+        actor: activeMember,
+        targetEmpId: targetEmp.emp_id,
+        employees: snapshot.employees,
+        orgUnits: snapshot.orgUnits,
+        shiftStartLocal: shiftStart,
+        shiftEndLocal: shiftEnd,
+        ianaTimezone: snapshot.organization.org_default_timezone,
+        break1StartOffsetMins: existing?.brk1_start_offset_mins ?? 120,
+        break1DurationMins: existing?.brk1_duration_mins ?? 15,
+        mealStartOffsetMins: input.mealStartOffsetMins,
+        mealDurationMins: input.mealDurationMins,
+        mealRequestedIsPaid: false,
+        sec7ExceptionReason: input.sec7ExceptionReason,
+        break2StartOffsetMins: existing?.brk2_start_offset_mins ?? 390,
+        break2DurationMins: existing?.brk2_duration_mins ?? 15,
+      });
+
+      if (!evaluation.ok) {
+        return {
+          ok: false,
+          code: evaluation.code,
+          message: evaluation.message,
+        };
+      }
+
+      const nowUtc = new Date().toISOString();
+      const nextSchedule: WorkspaceTeamShiftSchedule = {
+        sch_id:
+          existing?.sch_id ??
+          nextSequentialId(
+            "sch",
+            teamFloor.teamShiftSchedules.map((sch) => sch.sch_id)
+          ),
+        sch_org_id: snapshot.organization.org_id,
+        sch_emp_id: targetEmp.emp_id,
+        sch_shift_date: existing?.sch_shift_date ?? WORKSPACE_REFERENCE_DATE_ISO,
+        shf_name: existing?.shf_name ?? snapshot.shiftPolicy.shf_name,
+        shf_start_local: shiftStart,
+        shf_end_local: shiftEnd,
+        shf_iana_timezone: snapshot.organization.org_default_timezone,
+        brk1_start_offset_mins: existing?.brk1_start_offset_mins ?? 120,
+        brk1_duration_mins: existing?.brk1_duration_mins ?? 15,
+        brk1_is_paid: true,
+        meal_start_offset_mins: input.mealStartOffsetMins,
+        meal_duration_mins: input.mealDurationMins,
+        meal_is_paid: evaluation.mealValidation.isPaid === true,
+        sec7_exception_reason:
+          evaluation.mealValidation.resolvedBreakType === "MEAL_SHORTENED_PAID"
+            ? input.sec7ExceptionReason
+            : "NONE",
+        brk2_start_offset_mins: existing?.brk2_start_offset_mins ?? 390,
+        brk2_duration_mins: existing?.brk2_duration_mins ?? 15,
+        brk2_is_paid: true,
+        sch_updated_by_mem_id: activeMember.mem_id,
+        sch_updated_at_utc: nowUtc,
+      };
+
+      setTeamFloor((prev) => ({
+        ...prev,
+        teamShiftSchedules: existing
+          ? prev.teamShiftSchedules.map((sch) =>
+              sch.sch_emp_id === targetEmp.emp_id ? nextSchedule : sch
+            )
+          : [...prev.teamShiftSchedules, nextSchedule],
+      }));
+
+      const message = `Authorized OU-scoped Sec. 7 shortened meal (${input.mealDurationMins}m, paid = true, ${input.sec7ExceptionReason}) for ${targetEmp.emp_legal_full_name}. Synced to Team Floor & My Workspace.`;
+      appendHrAuditEvent({
+        action: "OPS_OU_SEC7_MEAL_AUTHORIZED",
+        targetId: targetEmp.emp_id,
+        ouId: targetEmp.emp_ou_id,
+        outcome: "ALLOWED",
+        summary: message,
+        createdAtUtc: nowUtc,
+      });
+
+      return {
+        ok: true,
+        message,
+      };
+    },
+    [
+      activeMember,
+      appendHrAuditEvent,
+      snapshot.employees,
+      snapshot.orgUnits,
+      snapshot.organization.org_default_timezone,
+      snapshot.organization.org_id,
+      snapshot.shiftPolicy.shf_end_local,
+      snapshot.shiftPolicy.shf_name,
+      snapshot.shiftPolicy.shf_start_local,
+      teamFloor.teamShiftSchedules,
+    ]
+  );
+
+  const attemptOwnerOnlyOrganizationDeletion =
+    React.useCallback((): WorkspaceActionResult => {
+      if (!activeMember.capabilities.has("governance.owners.manage")) {
+        return {
+          ok: false,
+          code: "403_OWNER_ONLY_CONTROL",
+          message:
+            "403 Forbidden (403_OWNER_ONLY_CONTROL): Organization deletion and tenant termination are restricted strictly to an active ORG_OWNER with AAL2 MFA.",
+        };
+      }
+
+      return {
+        ok: false,
+        code: "409_TENANT_DELETION_PROTECTED",
+        message:
+          "409 Protected: Organization deletion requires statutory 201 retention closure and zero active Legal Holds before tenant decommissioning.",
+      };
+    }, [activeMember.capabilities]);
+
   const resetWorkspaceState = React.useCallback(() => {
     setSnapshot(createInitialWorkspaceOrgSnapshot());
     setOperations(createInitialWorkspaceOperationsState());
     setTeamFloor(createInitialWorkspaceTeamFloorState());
     setSelfService(createInitialWorkspaceSelfServiceState());
+    setHrOps(createInitialWorkspaceHrOpsState());
   }, []);
 
   const value = React.useMemo<WorkspaceStateContextValue>(
@@ -2930,6 +4868,14 @@ export function WorkspaceStateProvider({
       probationPlans: teamFloor.probationPlans,
       probationMilestones: teamFloor.probationMilestones,
       selfServiceDocuments: selfService.documents,
+      checklistTemplates: hrOps.checklistTemplates,
+      preBoardingHires: hrOps.preBoardingHires,
+      itProvisioningTickets: hrOps.itProvisioningTickets,
+      onboardingOutboxJobs: hrOps.onboardingOutboxJobs,
+      presignGetEvents: hrOps.presignGetEvents,
+      disposalCertificates: hrOps.disposalCertificates,
+      dolePackets: hrOps.dolePackets,
+      hrAuditEvents: hrOps.auditEvents,
       switchActiveMember,
       applySetupConfiguration,
       addOrgUnit,
@@ -2960,6 +4906,18 @@ export function WorkspaceStateProvider({
       uploadSelfDocumentMetadata,
       executeSelfTier1Esign,
       acknowledgeOwnProbationEvaluation,
+      recordPresignedGetAccess,
+      verifyVaultDocument,
+      applyEmployeeChecklistSwap,
+      toggleDocumentLegalHold,
+      disposeExpiredDocument,
+      archiveEnfNotarizedDocument,
+      generateDoleInspectionPacket,
+      invitePreBoardingHire,
+      requestItProvisioningForHire,
+      promotePreBoardingHireToActive,
+      authorizeOuShortenedMeal,
+      attemptOwnerOnlyOrganizationDeletion,
       resetWorkspaceState,
     }),
     [
@@ -2967,6 +4925,7 @@ export function WorkspaceStateProvider({
       operations,
       teamFloor,
       selfService,
+      hrOps,
       actorRank,
       activeMember,
       switchableMembers,
@@ -3000,6 +4959,18 @@ export function WorkspaceStateProvider({
       uploadSelfDocumentMetadata,
       executeSelfTier1Esign,
       acknowledgeOwnProbationEvaluation,
+      recordPresignedGetAccess,
+      verifyVaultDocument,
+      applyEmployeeChecklistSwap,
+      toggleDocumentLegalHold,
+      disposeExpiredDocument,
+      archiveEnfNotarizedDocument,
+      generateDoleInspectionPacket,
+      invitePreBoardingHire,
+      requestItProvisioningForHire,
+      promotePreBoardingHireToActive,
+      authorizeOuShortenedMeal,
+      attemptOwnerOnlyOrganizationDeletion,
       resetWorkspaceState,
     ]
   );

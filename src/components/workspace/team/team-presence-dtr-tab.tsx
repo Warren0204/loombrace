@@ -35,7 +35,7 @@ import { cn } from "@/lib/utils";
 import {
   evaluateTeamDtrResolution,
   getReportingRelationship,
-  isEmployeeInReportingTree,
+  isEmployeeInActorTeamScope,
   mapOperationalPresenceCode,
   type TeamOperationalPresenceCode,
 } from "@/lib/workspace/team-access";
@@ -138,18 +138,21 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
     [presenceRecords]
   );
 
-  // Scoped active staff: direct + indirect reports for PEOPLE_MANAGER; all active staff in Global Preview
+  // Scoped active staff: Global Preview, Assigned OU Preview, or strict reporting tree for PEOPLE_MANAGER
   const scopedActiveEmployees = React.useMemo(
     () =>
       employees.filter(
         (emp) =>
           emp.emp_lifecycle_status === "ACTIVE" &&
-          isEmployeeInReportingTree(activeMember, emp.emp_id, employees, {
-            includeSelf: false,
-            allowGlobalPreview: true,
-          })
+          isEmployeeInActorTeamScope(
+            activeMember,
+            emp.emp_id,
+            employees,
+            orgUnits,
+            { includeSelf: false }
+          )
       ),
-    [activeMember, employees]
+    [activeMember, employees, orgUnits]
   );
 
   const trackedRows = React.useMemo(() => {
@@ -174,9 +177,16 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
           att_last_updated_utc: "2026-12-12T00:00:00Z",
         };
 
-        const rel = activeMember.isGlobalPreview
-          ? "GLOBAL"
-          : getReportingRelationship(activeMember.emp_id, emp.emp_id, employees);
+        const rel =
+          activeMember.teamScopeMode === "GLOBAL_PREVIEW"
+            ? "GLOBAL"
+            : activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+              ? "OU_SCOPE"
+              : getReportingRelationship(
+                  activeMember.emp_id,
+                  emp.emp_id,
+                  employees
+                );
 
         return {
           empId: emp.emp_id,
@@ -193,7 +203,7 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
       });
   }, [
     activeMember.emp_id,
-    activeMember.isGlobalPreview,
+    activeMember.teamScopeMode,
     employees,
     organization.org_default_timezone,
     organization.org_id,
@@ -235,18 +245,18 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
     };
   }, [exemptTeamStaff.length, scopedActiveEmployees.length, trackedRows]);
 
-  // Team DTR exceptions: reporting-tree subordinates + actor's own exception (for live 403_SELF_APPROVAL_BLOCKED verification)
+  // Team DTR exceptions scoped by Global Preview, Assigned OU Preview, or reporting tree (+ self for 403_SELF_APPROVAL_BLOCKED)
   const scopedExceptions = React.useMemo(() => {
-    return dtrExceptions.filter((exc) => {
-      if (activeMember.isGlobalPreview) return true;
-      return isEmployeeInReportingTree(
+    return dtrExceptions.filter((exc) =>
+      isEmployeeInActorTeamScope(
         activeMember,
         exc.exc_emp_id,
         employees,
-        { includeSelf: true, allowGlobalPreview: false }
-      );
-    });
-  }, [activeMember, dtrExceptions, employees]);
+        orgUnits,
+        { includeSelf: true }
+      )
+    );
+  }, [activeMember, dtrExceptions, employees, orgUnits]);
 
   const pendingScopedCount = React.useMemo(
     () => scopedExceptions.filter((exc) => exc.exc_status === "PENDING").length,
@@ -305,20 +315,28 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
   };
 
   const handleTestOutOfTreeDtrGuard = () => {
-    // Target out-of-tree employee (`emp-003` in same OU `ou-ops` or `emp-001`) to prove strict reporting-tree isolation
-    const outOfTreeException = dtrExceptions.find(
+    const outOfScopeException = dtrExceptions.find(
       (exc) =>
-        !isEmployeeInReportingTree(activeMember, exc.exc_emp_id, employees, {
-          includeSelf: true,
-          allowGlobalPreview: false,
-        })
+        !isEmployeeInActorTeamScope(
+          activeMember,
+          exc.exc_emp_id,
+          employees,
+          orgUnits,
+          { includeSelf: true }
+        )
     );
+
+    const fallbackTarget =
+      activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+        ? { empId: "emp-001", memId: "mem-001" }
+        : { empId: "emp-003", memId: "mem-003" };
 
     const check = evaluateTeamDtrResolution({
       actor: activeMember,
-      targetEmpId: outOfTreeException?.exc_emp_id ?? "emp-003",
-      targetMemId: outOfTreeException?.exc_mem_id ?? "mem-003",
+      targetEmpId: outOfScopeException?.exc_emp_id ?? fallbackTarget.empId,
+      targetMemId: outOfScopeException?.exc_mem_id ?? fallbackTarget.memId,
       employees,
+      orgUnits,
     });
 
     if (!check.ok) {
@@ -351,9 +369,11 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
                     aria-hidden="true"
                   />
                   <span>
-                    {activeMember.isGlobalPreview
+                    {activeMember.teamScopeMode === "GLOBAL_PREVIEW"
                       ? `Tenant Global Preview (${summaryCounts.totalReports} active staff)`
-                      : `Reporting-Tree Roster (${summaryCounts.totalReports} reports · ${activeMember.directReportEmpIds.length} direct, ${activeMember.indirectReportEmpIds.length} indirect)`}
+                      : activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+                        ? `Assigned OU Preview · ${activeMember.primaryOuPath} (${summaryCounts.totalReports} active staff)`
+                        : `Reporting-Tree Roster (${summaryCounts.totalReports} reports · ${activeMember.directReportEmpIds.length} direct, ${activeMember.indirectReportEmpIds.length} indirect)`}
                   </span>
                 </span>
               </div>
@@ -512,7 +532,9 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
                             ? "Direct Report"
                             : row.relationship === "INDIRECT"
                               ? "Indirect Report"
-                              : "Global Preview"}
+                              : row.relationship === "OU_SCOPE"
+                                ? "Assigned OU"
+                                : "Global Preview"}
                         </Badge>
                         <span className="text-xs text-muted-foreground">
                           {row.ouName}
@@ -688,7 +710,7 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
             </CardDescription>
           </div>
 
-          {!activeMember.isGlobalPreview && (
+          {activeMember.teamScopeMode !== "GLOBAL_PREVIEW" && (
             <Button
               type="button"
               variant="outline"
@@ -696,7 +718,11 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
               className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card px-3.5 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
             >
               <ShieldAlert className="size-4" aria-hidden="true" />
-              <span>Test Out-of-Tree Resolve (403)</span>
+              <span>
+                {activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+                  ? "Test Out-of-OU Resolve (403)"
+                  : "Test Out-of-Tree Resolve (403)"}
+              </span>
             </Button>
           )}
         </CardHeader>

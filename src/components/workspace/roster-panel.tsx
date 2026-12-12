@@ -72,6 +72,10 @@ import {
   REQUIRED_BULK_CSV_HEADERS,
   validateBulkCsvRows,
 } from "@/lib/workspace/org-governance";
+import {
+  getAuthorizedOrgUnits,
+  isOuWithinActorScope,
+} from "@/lib/workspace/team-access";
 
 type StatusFilter = "ACTIVE" | "TERMINATED" | "ALL";
 
@@ -107,6 +111,7 @@ export function RosterPanel() {
     memberships,
     memberGroupScopes,
     employees,
+    activeMember,
     addEmployee,
     commitBulkCsvEmployees,
     reassignEmployeeManager,
@@ -161,13 +166,18 @@ export function RosterPanel() {
     string | null
   >(null);
 
-  // Derive valid OU selections against current orgUnits (zero effect-driven setState)
-  const resolvedAddOuId = orgUnits.some((u) => u.ou_id === addOuId)
+  const authorizedOrgUnits = React.useMemo(
+    () => getAuthorizedOrgUnits(activeMember, orgUnits),
+    [activeMember, orgUnits]
+  );
+
+  // Derive valid OU selections against authorized orgUnits (zero effect-driven setState)
+  const resolvedAddOuId = authorizedOrgUnits.some((u) => u.ou_id === addOuId)
     ? addOuId
-    : (orgUnits[0]?.ou_id ?? "");
+    : (authorizedOrgUnits[0]?.ou_id ?? "");
 
   const resolvedOuFilter =
-    ouFilter === "ALL" || orgUnits.some((u) => u.ou_id === ouFilter)
+    ouFilter === "ALL" || authorizedOrgUnits.some((u) => u.ou_id === ouFilter)
       ? ouFilter
       : "ALL";
 
@@ -185,13 +195,28 @@ export function RosterPanel() {
     [memberships]
   );
 
-  const activeEmployees = React.useMemo(
-    () => employees.filter((e) => e.emp_lifecycle_status === "ACTIVE"),
+  // Tenant-wide active seat count strictly excludes SEPARATED staff (`emp-010`/`emp-011`)
+  const tenantActiveSeatCount = React.useMemo(
+    () => employees.filter((e) => e.emp_lifecycle_status === "ACTIVE").length,
     [employees]
   );
+
+  // OU-scoped roster rows (Scoped HRBP strictly sees assigned materialized path prefix only)
+  const scopedEmployees = React.useMemo(
+    () =>
+      employees.filter((emp) =>
+        isOuWithinActorScope(activeMember, emp.emp_ou_id, orgUnits)
+      ),
+    [activeMember, employees, orgUnits]
+  );
+
+  const activeEmployees = React.useMemo(
+    () => scopedEmployees.filter((e) => e.emp_lifecycle_status === "ACTIVE"),
+    [scopedEmployees]
+  );
   const terminatedEmployees = React.useMemo(
-    () => employees.filter((e) => e.emp_lifecycle_status === "SEPARATED"),
-    [employees]
+    () => scopedEmployees.filter((e) => e.emp_lifecycle_status === "SEPARATED"),
+    [scopedEmployees]
   );
 
   const directReportCounts = React.useMemo(() => {
@@ -210,7 +235,7 @@ export function RosterPanel() {
   // Filtered rows
   const filteredEmployees = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return employees.filter((emp) => {
+    return scopedEmployees.filter((emp) => {
       const mem = membershipByEmpId.get(emp.emp_id);
       if (statusFilter === "ACTIVE" && emp.emp_lifecycle_status !== "ACTIVE") {
         return false;
@@ -238,24 +263,34 @@ export function RosterPanel() {
       }
       return true;
     });
-  }, [employees, membershipByEmpId, resolvedOuFilter, searchQuery, statusFilter]);
+  }, [
+    membershipByEmpId,
+    resolvedOuFilter,
+    scopedEmployees,
+    searchQuery,
+    statusFilter,
+  ]);
 
   // Select items maps for Base UI Select
   const ouFilterItems = React.useMemo(() => {
-    const map: Record<string, string> = { ALL: "All Organization Units" };
-    for (const unit of orgUnits) {
+    const map: Record<string, string> = {
+      ALL: activeMember.isGlobalScope
+        ? "All Organization Units"
+        : `All Authorized Units (${activeMember.primaryOuPath})`,
+    };
+    for (const unit of authorizedOrgUnits) {
       map[unit.ou_id] = `${unit.ou_name} (${unit.ou_materialized_path})`;
     }
     return map;
-  }, [orgUnits]);
+  }, [activeMember.isGlobalScope, activeMember.primaryOuPath, authorizedOrgUnits]);
 
   const addOuItems = React.useMemo(() => {
     const map: Record<string, string> = {};
-    for (const unit of orgUnits) {
+    for (const unit of authorizedOrgUnits) {
       map[unit.ou_id] = `${unit.ou_name} (${unit.ou_materialized_path})`;
     }
     return map;
-  }, [orgUnits]);
+  }, [authorizedOrgUnits]);
 
   const activeManagerItems = React.useMemo(() => {
     const map: Record<string, string> = {
@@ -287,7 +322,7 @@ export function RosterPanel() {
 
   const csvExceedsSeatCap =
     csvValidation.ok &&
-    activeEmployees.length + csvValidation.validRows.length >
+    tenantActiveSeatCount + csvValidation.validRows.length >
       entitlements.ent_seat_cap;
 
   // Offboarding dialog derived checks
@@ -344,7 +379,11 @@ export function RosterPanel() {
     setAddFullName("");
     setAddJobTitle("");
     setAddEmail("");
-    setAddOuId(orgUnits.find((u) => !u.ou_is_root)?.ou_id ?? orgUnits[0]?.ou_id ?? "");
+    setAddOuId(
+      authorizedOrgUnits.find((u) => !u.ou_is_root)?.ou_id ??
+        authorizedOrgUnits[0]?.ou_id ??
+        ""
+    );
     setAddManagerId(activeEmployees[0]?.emp_id ?? "NONE");
     setAddEmpType("REGULAR");
     setAddTrackAttendance(true);
@@ -384,7 +423,11 @@ export function RosterPanel() {
   const handleOpenCsvImport = () => {
     if (!csvText.trim()) {
       setCsvText(
-        buildValidSampleCsv(orgUnits, employees, domainRecord.dmn_hostname)
+        buildValidSampleCsv(
+          authorizedOrgUnits,
+          employees,
+          domainRecord.dmn_hostname
+        )
       );
     }
     setCsvInlineError(null);
@@ -513,8 +556,9 @@ export function RosterPanel() {
               variant="outline"
               className="rounded-full border-border font-mono text-[11px] font-semibold text-foreground tabular-nums"
             >
-              {activeEmployees.length} / {entitlements.ent_seat_cap} active
-              seats
+              {activeMember.isGlobalScope
+                ? `${tenantActiveSeatCount} / ${entitlements.ent_seat_cap} active seats`
+                : `${activeEmployees.length} scoped active · ${tenantActiveSeatCount} / ${entitlements.ent_seat_cap} tenant seats`}
             </Badge>
           </div>
           <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
@@ -548,6 +592,37 @@ export function RosterPanel() {
           </Button>
         </div>
       </div>
+
+      {/* Scoped HRBP Materialized-Path OU Wall Banner */}
+      {activeMember.isOuScopedHr && (
+        <div
+          role="note"
+          className="flex items-start gap-2.5 rounded-xl border border-brand-indigo/30 bg-brand-indigo-subtle/50 p-4 text-xs leading-relaxed text-foreground"
+        >
+          <ShieldCheck
+            className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+            aria-hidden="true"
+          />
+          <p>
+            <strong className="font-semibold">
+              Assigned OU Scope Active ({activeMember.primaryOuPath} + child
+              units · Rank {activeMember.grp_privilege_rank}):
+            </strong>{" "}
+            Directory rows, reporting changes, and offboarding actions are
+            strictly filtered to your assigned materialized-path prefix.
+            Finance &amp; Executive units remain hidden, and actions targeting
+            equal-or-higher rank staff are blocked under{" "}
+            <code className="rounded bg-card px-1.5 py-0.5 font-mono text-[11px] font-semibold">
+              403_PRIVILEGE_CEILING
+            </code>{" "}
+            and{" "}
+            <code className="rounded bg-card px-1.5 py-0.5 font-mono text-[11px] font-semibold">
+              403_OUT_OF_OU_SCOPE
+            </code>
+            .
+          </p>
+        </div>
+      )}
 
       {/* Explicit Display-Only Metadata Compliance Banner */}
       <div className="flex items-start gap-2.5 rounded-xl border border-border/80 bg-brand-teal-subtle/60 p-4 text-xs leading-relaxed text-accent-foreground">
@@ -1234,7 +1309,7 @@ export function RosterPanel() {
                   onClick={() => {
                     setCsvText(
                       buildValidSampleCsv(
-                        orgUnits,
+                        authorizedOrgUnits,
                         employees,
                         domainRecord.dmn_hostname
                       )

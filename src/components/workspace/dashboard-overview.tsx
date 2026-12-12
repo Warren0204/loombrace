@@ -9,6 +9,7 @@ import {
   Building2,
   CheckCircle2,
   Clock,
+  FileLock2,
   FolderTree,
   Globe,
   Mail,
@@ -53,6 +54,7 @@ export function DashboardOverview() {
     memberships,
     memberGroupScopes,
     employees,
+    activeMember,
     sessionRevocationCount,
     presenceRecords,
     dtrExceptions,
@@ -186,7 +188,11 @@ export function DashboardOverview() {
                 className="gap-1.5 rounded-full bg-brand-indigo-subtle px-2.5 py-1 text-xs font-semibold text-brand-indigo"
               >
                 <Building2 className="size-3.5" aria-hidden="true" />
-                <span>Executive Overview</span>
+                <span>
+                  {activeMember.isOwner
+                    ? "Executive Overview · ORG_OWNER"
+                    : `Global Overview · ${activeMember.grp_code}`}
+                </span>
               </Badge>
               <Badge
                 variant="outline"
@@ -726,32 +732,62 @@ export function DashboardOverview() {
             </CardContent>
           </Card>
 
-          <Card className="flex flex-col justify-between border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
-            <CardHeader className="space-y-2">
-              <div className="flex size-10 items-center justify-center rounded-xl bg-surface-subtle text-foreground">
-                <SlidersHorizontal className="size-5" aria-hidden="true" />
-              </div>
-              <CardTitle className="text-base font-semibold text-foreground">
-                Adjust Company Setup
-              </CardTitle>
-              <CardDescription className="text-xs leading-relaxed text-muted-foreground">
-                Revisit organization timezone, scale preset, dual email security
-                mode, or default Labor Code Art. 85/86 shift break guardrails.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="pt-2">
-              <Link
-                href="/setup"
-                className={cn(
-                  buttonVariants({ variant: "outline" }),
-                  "min-h-11 min-w-11 w-full scroll-mt-24 justify-between rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
-                )}
-              >
-                <span>Open Setup Wizard</span>
-                <ArrowRight className="size-4" aria-hidden="true" />
-              </Link>
-            </CardContent>
-          </Card>
+          {activeMember.isOwner ? (
+            <Card className="flex flex-col justify-between border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+              <CardHeader className="space-y-2">
+                <div className="flex size-10 items-center justify-center rounded-xl bg-surface-subtle text-foreground">
+                  <SlidersHorizontal className="size-5" aria-hidden="true" />
+                </div>
+                <CardTitle className="text-base font-semibold text-foreground">
+                  Adjust Company Setup
+                </CardTitle>
+                <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                  Revisit organization timezone, scale preset, dual email
+                  security mode, or default Labor Code Art. 85/86 shift break
+                  guardrails.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-2">
+                <Link
+                  href="/setup"
+                  className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    "min-h-11 min-w-11 w-full scroll-mt-24 justify-between rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
+                  )}
+                >
+                  <span>Open Setup Wizard</span>
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Link>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="flex flex-col justify-between border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+              <CardHeader className="space-y-2">
+                <div className="flex size-10 items-center justify-center rounded-xl bg-brand-indigo-subtle text-brand-indigo">
+                  <FileLock2 className="size-5" aria-hidden="true" />
+                </div>
+                <CardTitle className="text-base font-semibold text-foreground">
+                  Open HR 201 Vault
+                </CardTitle>
+                <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                  Verify employee 201 uploads and PEME clearances, manage 4-tier
+                  statutory retention and legal holds, and export DOLE packets.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-2">
+                <Link
+                  href="/vault"
+                  className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    "min-h-11 min-w-11 w-full scroll-mt-24 justify-between rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
+                  )}
+                >
+                  <span>Open 201 Vault</span>
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Link>
+              </CardContent>
+            </Card>
+          )}
         </div>
       </section>
     </div>

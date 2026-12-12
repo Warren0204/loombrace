@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   CheckCircle2,
   Clock,
@@ -100,6 +101,16 @@ const DOC_STATUS_META: Record<
     badgeClass:
       "border-status-working-border bg-status-working-bg text-status-working-fg",
     Icon: CheckCircle2,
+  },
+  ARCHIVED_UNFULFILLED: {
+    label: "Archived Slot",
+    badgeClass: "border-border bg-muted text-muted-foreground",
+    Icon: Archive,
+  },
+  DISPOSED: {
+    label: "Disposed",
+    badgeClass: "border-border bg-muted text-muted-foreground",
+    Icon: Lock,
   },
 };
 
@@ -906,9 +917,11 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
                   <div>
                     <dt className="text-muted-foreground">File Metadata</dt>
                     <dd className="mt-0.5 break-all font-mono text-[11px] text-foreground">
-                      {inspectedDoc.doc_file_name
-                        ? `${inspectedDoc.doc_file_name} (${inspectedDoc.doc_file_bytes ? formatBytesReadable(inspectedDoc.doc_file_bytes) : "PDF"})`
-                        : "No file uploaded yet"}
+                      {inspectedDoc.doc_status === "DISPOSED"
+                        ? "Disposed (storage key zeroed per RA 10173 Sec. 27(b))"
+                        : inspectedDoc.doc_file_name
+                          ? `${inspectedDoc.doc_file_name} (${inspectedDoc.doc_file_bytes ? formatBytesReadable(inspectedDoc.doc_file_bytes) : "PDF"})`
+                          : "No file uploaded yet"}
                     </dd>
                   </div>
 
@@ -922,6 +935,9 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
                           {inspectedDoc.doc_waiver_days_remaining} of{" "}
                           {inspectedDoc.doc_waiver_window_days ?? 15} days
                           remaining before HR follow-up escalation
+                          {inspectedDoc.doc_waiver_due_at
+                            ? ` (Due ${inspectedDoc.doc_waiver_due_at})`
+                            : ""}
                         </dd>
                       </div>
                     )}

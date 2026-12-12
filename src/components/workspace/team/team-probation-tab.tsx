@@ -38,7 +38,7 @@ import { cn } from "@/lib/utils";
 import {
   evaluateProbationDay1MutationGuard,
   getReportingRelationship,
-  isEmployeeInReportingTree,
+  isEmployeeInActorTeamScope,
 } from "@/lib/workspace/team-access";
 
 export interface TeamProbationTabProps {
@@ -146,15 +146,18 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
     [employees]
   );
 
-  // Scoped reporting-tree probation plans
+  // Scoped probation plans (Global Preview, Assigned OU Preview, or strict reporting tree)
   const scopedPlans = React.useMemo(() => {
     return probationPlans.filter((plan) =>
-      isEmployeeInReportingTree(activeMember, plan.ppl_emp_id, employees, {
-        includeSelf: false,
-        allowGlobalPreview: true,
-      })
+      isEmployeeInActorTeamScope(
+        activeMember,
+        plan.ppl_emp_id,
+        employees,
+        orgUnits,
+        { includeSelf: false }
+      )
     );
-  }, [activeMember, employees, probationPlans]);
+  }, [activeMember, employees, orgUnits, probationPlans]);
 
   const activePlan = React.useMemo(() => {
     const matched = scopedPlans.find((plan) => plan.ppl_id === selectedPlanId);
@@ -315,13 +318,16 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
                 Math.round((plan.ppl_current_day / plan.ppl_ceiling_days) * 100)
               );
               const isSelected = activePlan?.ppl_id === plan.ppl_id;
-              const rel = activeMember.isGlobalPreview
-                ? "GLOBAL"
-                : getReportingRelationship(
-                    activeMember.emp_id,
-                    emp.emp_id,
-                    employees
-                  );
+              const rel =
+                activeMember.teamScopeMode === "GLOBAL_PREVIEW"
+                  ? "GLOBAL"
+                  : activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+                    ? "OU_SCOPE"
+                    : getReportingRelationship(
+                        activeMember.emp_id,
+                        emp.emp_id,
+                        employees
+                      );
 
               return (
                 <li key={plan.ppl_id}>
@@ -356,7 +362,9 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
                             ? "Direct Report"
                             : rel === "INDIRECT"
                               ? "Indirect Report"
-                              : "Global Preview"}{" "}
+                              : rel === "OU_SCOPE"
+                                ? "Assigned OU"
+                                : "Global Preview"}{" "}
                           · {unitById.get(plan.ppl_ou_id)?.ou_name ?? "Ops"}
                         </p>
                       </div>

@@ -1,0 +1,1380 @@
+"use client";
+
+import * as React from "react";
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  FileCheck2,
+  FileUp,
+  HeartPulse,
+  Layers,
+  Lock,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  XCircle,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import type { HrVaultNoticePayload } from "@/components/workspace/hr-vault-panel";
+import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
+import type {
+  SelfDocumentStatus,
+  VaultAvScanStatus,
+  WorkspaceSelfDocument,
+} from "@/lib/fixtures/workspace-self-service";
+import { cn } from "@/lib/utils";
+import {
+  evaluateOutOfOuScopeProbe,
+  evaluatePresignAnomalyCounter,
+  isOuWithinActorScope,
+  PRESIGN_ANOMALY_THRESHOLD,
+  previewChecklistTemplateSwap,
+  type PresignAnomalySummary,
+  type PresignedGetDescriptor,
+} from "@/lib/workspace/hr-ops";
+import { formatBytesReadable } from "@/lib/workspace/self-service";
+
+export interface VaultVerificationTabProps {
+  readonly onNotify: (notice: HrVaultNoticePayload) => void;
+}
+
+type QueueStatusFilter =
+  | "ALL"
+  | "SUBMITTED"
+  | "NEEDS_RESUBMISSION"
+  | "WAIVED"
+  | "VERIFIED"
+  | "PENDING";
+
+const INPUT_CLASS =
+  "w-full min-h-11 scroll-mt-24 rounded-lg border border-input bg-card px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground transition-colors focus-visible:border-ring aria-invalid:border-destructive";
+
+const STATUS_BADGE_META: Record<
+  SelfDocumentStatus,
+  {
+    readonly label: string;
+    readonly className: string;
+    readonly Icon: React.ComponentType<{ className?: string }>;
+  }
+> = {
+  PENDING: {
+    label: "Pending",
+    className: "border-border bg-surface-subtle text-foreground",
+    Icon: Clock,
+  },
+  SUBMITTED: {
+    label: "Submitted",
+    className: "border-brand-indigo/30 bg-primary-subtle text-brand-indigo",
+    Icon: FileUp,
+  },
+  NEEDS_RESUBMISSION: {
+    label: "Needs Resubmission",
+    className:
+      "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg",
+    Icon: XCircle,
+  },
+  WAIVED: {
+    label: "Waived",
+    className:
+      "border-status-break-border bg-status-break-bg text-status-break-fg",
+    Icon: AlertTriangle,
+  },
+  VERIFIED: {
+    label: "Verified",
+    className:
+      "border-status-working-border bg-status-working-bg text-status-working-fg",
+    Icon: CheckCircle2,
+  },
+  ARCHIVED_UNFULFILLED: {
+    label: "Archived Slot",
+    className: "border-border bg-muted text-muted-foreground",
+    Icon: Clock,
+  },
+  DISPOSED: {
+    label: "Disposed",
+    className: "border-border bg-muted text-muted-foreground",
+    Icon: Lock,
+  },
+};
+
+const AV_BADGE_META: Record<
+  VaultAvScanStatus,
+  { readonly label: string; readonly className: string }
+> = {
+  CLEAN: {
+    label: "AV CLEAN",
+    className:
+      "border-status-working-border bg-status-working-bg text-status-working-fg",
+  },
+  PENDING: {
+    label: "AV PENDING",
+    className:
+      "border-status-break-border bg-status-break-bg text-status-break-fg",
+  },
+  INFECTED: {
+    label: "AV INFECTED",
+    className:
+      "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg",
+  },
+  NOT_APPLICABLE: {
+    label: "No File",
+    className: "border-border bg-surface-subtle text-muted-foreground",
+  },
+};
+
+export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
+  const {
+    activeMember,
+    orgUnits,
+    employees,
+    selfServiceDocuments,
+    checklistTemplates,
+    presignGetEvents,
+    recordPresignedGetAccess,
+    verifyVaultDocument,
+    applyEmployeeChecklistSwap,
+  } = useWorkspaceState();
+
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [statusFilter, setStatusFilter] =
+    React.useState<QueueStatusFilter>("ALL");
+  const [pemeOnly, setPemeOnly] = React.useState(false);
+
+  // Security probe alerts (initialized/updated solely in event handlers)
+  const [ouWallAlert, setOuWallAlert] = React.useState<{
+    readonly tone: "error" | "neutral";
+    readonly code: string;
+    readonly message: string;
+  } | null>(null);
+  const [aal2ProbeAlert, setAal2ProbeAlert] = React.useState<{
+    readonly code: string;
+    readonly message: string;
+  } | null>(null);
+
+  // Document inspector Sheet state
+  const [inspectedDocId, setInspectedDocId] = React.useState<string | null>(
+    null
+  );
+  const [presignedPreview, setPresignedPreview] =
+    React.useState<PresignedGetDescriptor | null>(null);
+  const [sheetAlert, setSheetAlert] = React.useState<{
+    readonly tone: "success" | "error";
+    readonly code?: string;
+    readonly message: string;
+  } | null>(null);
+  const [resubmitReason, setResubmitReason] = React.useState("");
+
+  // Non-Destructive Checklist Template Swap Dialog state
+  const [swapDialogOpen, setSwapDialogOpen] = React.useState(false);
+  const [swapEmpId, setSwapEmpId] = React.useState<string>("emp-007");
+  const [swapTemplateId, setSwapTemplateId] =
+    React.useState<string>("chk-ph-bpo-night");
+
+  const unitById = React.useMemo(
+    () => new Map(orgUnits.map((unit) => [unit.ou_id, unit])),
+    [orgUnits]
+  );
+  const employeeById = React.useMemo(
+    () => new Map(employees.map((emp) => [emp.emp_id, emp])),
+    [employees]
+  );
+
+  // Strictly OU-scoped active verification documents (excludes DISPOSED & ARCHIVED_UNFULFILLED from main queue)
+  const scopedQueueDocs = React.useMemo(() => {
+    return selfServiceDocuments.filter(
+      (doc) =>
+        doc.doc_status !== "DISPOSED" &&
+        doc.doc_status !== "ARCHIVED_UNFULFILLED" &&
+        !doc.tpl_requires_notarization &&
+        isOuWithinActorScope(activeMember, doc.doc_ou_id, orgUnits)
+    );
+  }, [activeMember, orgUnits, selfServiceDocuments]);
+
+  const hiddenOutOfOuDocsCount = React.useMemo(() => {
+    return selfServiceDocuments.filter(
+      (doc) =>
+        doc.doc_status !== "DISPOSED" &&
+        doc.doc_status !== "ARCHIVED_UNFULFILLED" &&
+        !isOuWithinActorScope(activeMember, doc.doc_ou_id, orgUnits)
+    ).length;
+  }, [activeMember, orgUnits, selfServiceDocuments]);
+
+  const filteredDocs = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return scopedQueueDocs.filter((doc) => {
+      if (statusFilter !== "ALL" && doc.doc_status !== statusFilter) {
+        return false;
+      }
+      if (pemeOnly && !doc.doc_is_health_spi) {
+        return false;
+      }
+      if (q.length > 0) {
+        const emp = employeeById.get(doc.doc_emp_id);
+        const haystack = [
+          doc.doc_id,
+          doc.doc_title,
+          doc.doc_tpl_code,
+          emp?.emp_legal_full_name ?? "",
+          emp?.emp_code ?? "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [employeeById, pemeOnly, scopedQueueDocs, searchQuery, statusFilter]);
+
+  const inspectedDoc: WorkspaceSelfDocument | null = React.useMemo(() => {
+    if (!inspectedDocId) return null;
+    return (
+      scopedQueueDocs.find((doc) => doc.doc_id === inspectedDocId) ?? null
+    );
+  }, [inspectedDocId, scopedQueueDocs]);
+
+  // Deterministic rolling 10-minute anomaly summary without calling Date.now() in render
+  const actorPresignEvents = React.useMemo(
+    () =>
+      presignGetEvents.filter(
+        (evt) => evt.actor_mem_id === activeMember.mem_id
+      ),
+    [activeMember.mem_id, presignGetEvents]
+  );
+
+  const presignAnomalySummary: PresignAnomalySummary = React.useMemo(() => {
+    const latestTimestampMs = actorPresignEvents[0]?.timestamp_ms ?? 0;
+    return evaluatePresignAnomalyCounter({
+      events: presignGetEvents,
+      actorMemId: activeMember.mem_id,
+      referenceNowMs: latestTimestampMs,
+    });
+  }, [activeMember.mem_id, actorPresignEvents, presignGetEvents]);
+
+  // Active in-scope employees for Checklist Template Swap
+  const scopedActiveEmployees = React.useMemo(
+    () =>
+      employees.filter(
+        (emp) =>
+          emp.emp_lifecycle_status === "ACTIVE" &&
+          isOuWithinActorScope(activeMember, emp.emp_ou_id, orgUnits)
+      ),
+    [activeMember, employees, orgUnits]
+  );
+
+  const resolvedSwapEmpId = scopedActiveEmployees.some(
+    (emp) => emp.emp_id === swapEmpId
+  )
+    ? swapEmpId
+    : (scopedActiveEmployees[0]?.emp_id ?? "");
+
+  const swapEmployeeItems = React.useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const emp of scopedActiveEmployees) {
+      map[emp.emp_id] = `${emp.emp_legal_full_name} (${emp.emp_code})`;
+    }
+    return map;
+  }, [scopedActiveEmployees]);
+
+  const swapTemplateItems = React.useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const tpl of checklistTemplates) {
+      map[tpl.chk_id] = tpl.chk_name;
+    }
+    return map;
+  }, [checklistTemplates]);
+
+  const activeSwapTemplate = React.useMemo(
+    () =>
+      checklistTemplates.find((tpl) => tpl.chk_id === swapTemplateId) ??
+      checklistTemplates[0],
+    [checklistTemplates, swapTemplateId]
+  );
+
+  const swapPreview = React.useMemo(() => {
+    if (!resolvedSwapEmpId || !activeSwapTemplate) return null;
+    const empDocs = selfServiceDocuments.filter(
+      (doc) => doc.doc_emp_id === resolvedSwapEmpId
+    );
+    return previewChecklistTemplateSwap(empDocs, activeSwapTemplate);
+  }, [activeSwapTemplate, resolvedSwapEmpId, selfServiceDocuments]);
+
+  // Handlers
+  const handleOpenInspector = (doc: WorkspaceSelfDocument) => {
+    setInspectedDocId(doc.doc_id);
+    setPresignedPreview(null);
+    setSheetAlert(null);
+    setResubmitReason(doc.doc_rejection_reason ?? "");
+  };
+
+  const handleCloseInspector = (open: boolean) => {
+    if (!open) {
+      setInspectedDocId(null);
+      setPresignedPreview(null);
+      setSheetAlert(null);
+      setResubmitReason("");
+    }
+  };
+
+  const handleIssuePresignedGet = (
+    doc: WorkspaceSelfDocument,
+    simulateBurstCount = 1
+  ) => {
+    const result = recordPresignedGetAccess({
+      docId: doc.doc_id,
+      simulateBurstCount,
+    });
+
+    if (!result.ok) {
+      setPresignedPreview(null);
+      setSheetAlert({
+        tone: "error",
+        code: result.code,
+        message: result.message,
+      });
+      onNotify({
+        tone: "error",
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+
+    setPresignedPreview(result.descriptor ?? null);
+    setSheetAlert({
+      tone: result.anomaly?.isAnomaly ? "error" : "success",
+      code: result.anomaly?.alertCode ?? undefined,
+      message: result.message,
+    });
+    onNotify({
+      tone: result.anomaly?.isAnomaly ? "error" : "success",
+      code: result.anomaly?.alertCode ?? undefined,
+      message: result.message,
+    });
+  };
+
+  const handleTestOutOfOuFetch403 = () => {
+    const result = evaluateOutOfOuScopeProbe({
+      actor: activeMember,
+      targetOuId: "ou-finance",
+      requestedRecordId: "doc-hr-fin-peme",
+      orgUnits,
+    });
+
+    if (!result.allowed) {
+      setOuWallAlert({
+        tone: "error",
+        code: result.code,
+        message: result.message,
+      });
+      onNotify({
+        tone: "error",
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+
+    setOuWallAlert({
+      tone: "neutral",
+      code: "200_GLOBAL_SCOPE_ACTIVE",
+      message:
+        "Active session holds mgs_scope_type = ALL (/). Switch to Marco Villanueva (PEOPLE_ADMIN · Scoped Ops) in the topbar to verify the 403_OUT_OF_OU_SCOPE wall against Finance & Executive records.",
+    });
+    onNotify({
+      tone: "neutral",
+      message:
+        "Global scope active (All OUs). Switch to Marco Villanueva (Scoped Ops) to test the 403_OUT_OF_OU_SCOPE boundary.",
+    });
+  };
+
+  const handleTestAal2Gate403 = () => {
+    const cleanDoc =
+      scopedQueueDocs.find(
+        (doc) =>
+          doc.doc_file_name !== null &&
+          (doc.doc_av_scan_status ?? "CLEAN") === "CLEAN"
+      ) ?? scopedQueueDocs[0];
+
+    if (!cleanDoc) return;
+
+    const result = recordPresignedGetAccess({
+      docId: cleanDoc.doc_id,
+      overrideAal2Verified: false,
+    });
+
+    if (!result.ok) {
+      setAal2ProbeAlert({
+        code: result.code ?? "403_AAL2_MFA_REQUIRED",
+        message: result.message,
+      });
+      onNotify({
+        tone: "error",
+        code: result.code,
+        message: result.message,
+      });
+    }
+  };
+
+  const handleSimulatePresignBurst = () => {
+    const cleanDoc =
+      scopedQueueDocs.find(
+        (doc) =>
+          doc.doc_file_name !== null &&
+          (doc.doc_av_scan_status ?? "CLEAN") === "CLEAN"
+      ) ?? scopedQueueDocs[0];
+    if (!cleanDoc) return;
+
+    const remainingToTrigger = Math.max(
+      1,
+      PRESIGN_ANOMALY_THRESHOLD + 1 - presignAnomalySummary.rolling10MinCount
+    );
+    const result = recordPresignedGetAccess({
+      docId: cleanDoc.doc_id,
+      simulateBurstCount: remainingToTrigger,
+    });
+
+    onNotify({
+      tone: result.anomaly?.isAnomaly ? "error" : "success",
+      code: result.anomaly?.alertCode ?? result.code,
+      message: result.message,
+    });
+  };
+
+  const handleVerifyDecision = (
+    doc: WorkspaceSelfDocument,
+    decision: "VERIFIED" | "NEEDS_RESUBMISSION" | "WAIVED"
+  ) => {
+    const result = verifyVaultDocument({
+      docId: doc.doc_id,
+      decision,
+      rejectionReason: resubmitReason,
+    });
+
+    setSheetAlert({
+      tone: result.ok ? "success" : "error",
+      code: result.code,
+      message: result.message,
+    });
+    onNotify({
+      tone: result.ok ? "success" : "error",
+      code: result.code,
+      message: result.message,
+    });
+  };
+
+  const handleConfirmChecklistSwap = () => {
+    if (!resolvedSwapEmpId || !activeSwapTemplate) return;
+    const result = applyEmployeeChecklistSwap({
+      empId: resolvedSwapEmpId,
+      targetTemplateId: activeSwapTemplate.chk_id,
+    });
+
+    if (result.ok) {
+      setSwapDialogOpen(false);
+    }
+    onNotify({
+      tone: result.ok ? "success" : "error",
+      code: result.code,
+      message: result.message,
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* 1. Security Boundary, AAL2 & Presign Velocity Controls */}
+      <div className="grid grid-cols-1 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+        {/* OU Scope Wall */}
+        <div className="flex flex-col justify-between gap-3 p-5">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[11px] font-semibold text-brand-teal">
+                OU Isolation Wall
+              </span>
+              <Badge
+                variant="outline"
+                className="rounded-full font-mono text-[10px]"
+              >
+                {activeMember.isGlobalScope
+                  ? "ALL OUs"
+                  : `${hiddenOutOfOuDocsCount} out-of-OU hidden`}
+              </Badge>
+            </div>
+            <h2 className="text-sm font-semibold text-foreground">
+              {activeMember.isGlobalScope
+                ? "Global OU Visibility (/)"
+                : `Scoped to ${activeMember.primaryOuPath}`}
+            </h2>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {activeMember.isGlobalScope
+                ? "Viewing both Operations and Finance & Executive 201 queues. Switch to Marco Villanueva (Scoped Ops) to confirm Finance & Executive rows are excluded."
+                : "Finance & Executive and People & Culture 201 records are strictly excluded. Probe an out-of-OU fetch below to verify 403_OUT_OF_OU_SCOPE."}
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleTestOutOfOuFetch403}
+              className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card px-3 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
+            >
+              <Lock className="size-3.5" aria-hidden="true" />
+              <span>Test Out-of-OU Fetch (403)</span>
+            </Button>
+            {ouWallAlert && (
+              <div
+                role="alert"
+                className={cn(
+                  "rounded-lg border p-2.5 text-[11px] leading-relaxed",
+                  ouWallAlert.tone === "error"
+                    ? "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg"
+                    : "border-border bg-surface-subtle text-foreground"
+                )}
+              >
+                <p className="font-mono font-semibold">{ouWallAlert.code}</p>
+                <p>{ouWallAlert.message}</p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* AAL2 MFA & AV Scan Gate */}
+        <div className="flex flex-col justify-between gap-3 p-5">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[11px] font-semibold text-brand-indigo">
+                NIST SP 800-63B-4 AAL2
+              </span>
+              <Badge
+                variant="secondary"
+                className="rounded-full border border-status-working-border bg-status-working-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-status-working-fg"
+              >
+                AAL2 Active
+              </Badge>
+            </div>
+            <h2 className="text-sm font-semibold text-foreground">
+              PEME SPI &amp; 60s Pre-Signed GET Gate
+            </h2>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Inspecting any binary requires active AAL2 MFA and{" "}
+              <code className="rounded bg-surface-subtle px-1 py-0.5 font-mono text-[11px]">
+                doc_av_scan_status = CLEAN
+              </code>
+              . Pending or infected uploads block with 422.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleTestAal2Gate403}
+              className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
+            >
+              <ShieldAlert className="size-3.5 text-brand-indigo" aria-hidden="true" />
+              <span>Test Unverified AAL2 Probe (403)</span>
+            </Button>
+            {aal2ProbeAlert && (
+              <div
+                role="alert"
+                className="rounded-lg border border-status-overbreak-border bg-status-overbreak-bg p-2.5 text-[11px] leading-relaxed text-status-overbreak-fg"
+              >
+                <p className="font-mono font-semibold">{aal2ProbeAlert.code}</p>
+                <p>{aal2ProbeAlert.message}</p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Rolling 10-Min DOC_PRESIGN_GET Anomaly Counter */}
+        <div className="flex flex-col justify-between gap-3 p-5">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[11px] font-semibold text-foreground">
+                DOC_PRESIGN_GET Velocity
+              </span>
+              <Badge
+                variant="secondary"
+                className={cn(
+                  "rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums",
+                  presignAnomalySummary.isAnomaly
+                    ? "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg"
+                    : "border-border bg-surface-subtle text-foreground"
+                )}
+              >
+                {presignAnomalySummary.rolling10MinCount} /{" "}
+                {presignAnomalySummary.threshold} (10m)
+              </Badge>
+            </div>
+            <h2 className="text-sm font-semibold text-foreground">
+              Bulk Download Anomaly Preview
+            </h2>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Exceeding {PRESIGN_ANOMALY_THRESHOLD} single-object pre-signed
+              downloads in 10 minutes raises a{" "}
+              <code className="rounded bg-surface-subtle px-1 py-0.5 font-mono text-[11px]">
+                VAULT_PRESIGN_BURST_ANOMALY
+              </code>{" "}
+              alert for DPO review.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleSimulatePresignBurst}
+              className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
+            >
+              <Activity className="size-3.5 text-brand-teal" aria-hidden="true" />
+              <span>Simulate Bulk Download Burst (&gt;25)</span>
+            </Button>
+            {presignAnomalySummary.isAnomaly && (
+              <div
+                role="alert"
+                className="rounded-lg border border-status-overbreak-border bg-status-overbreak-bg p-2.5 text-[11px] leading-relaxed text-status-overbreak-fg"
+              >
+                <p className="font-mono font-semibold">
+                  {presignAnomalySummary.alertCode}
+                </p>
+                <p>{presignAnomalySummary.summary}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Queue Filter Bar & Non-Destructive Template Swap Action */}
+      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(4)]">
+        <CardContent className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-end">
+          <div className="space-y-1.5 lg:col-span-4">
+            <label
+              htmlFor="vault-queue-search"
+              className="block text-xs font-semibold text-foreground"
+            >
+              Search 201 queue
+            </label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                id="vault-queue-search"
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Employee name, code, doc ID, or template..."
+                className={cn(INPUT_CLASS, "pl-10")}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5 lg:col-span-5">
+            <span className="block text-xs font-semibold text-foreground">
+              Queue status &amp; PEME filter
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: "ALL", label: "All" },
+                  { id: "SUBMITTED", label: "Submitted" },
+                  { id: "NEEDS_RESUBMISSION", label: "Resubmit" },
+                  { id: "WAIVED", label: "Waived" },
+                  { id: "VERIFIED", label: "Verified" },
+                ] as const
+              ).map((opt) => (
+                <Button
+                  key={opt.id}
+                  type="button"
+                  variant={statusFilter === opt.id ? "default" : "outline"}
+                  aria-pressed={statusFilter === opt.id}
+                  onClick={() => setStatusFilter(opt.id)}
+                  className="min-h-11 min-w-11 scroll-mt-24 rounded-lg px-3 text-xs font-semibold"
+                >
+                  {opt.label}
+                </Button>
+              ))}
+              <Button
+                type="button"
+                variant={pemeOnly ? "default" : "outline"}
+                aria-pressed={pemeOnly}
+                onClick={() => setPemeOnly((prev) => !prev)}
+                className={cn(
+                  "min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg px-3 text-xs font-semibold",
+                  !pemeOnly &&
+                    "border-status-overbreak-border text-status-overbreak-fg hover:bg-status-overbreak-bg"
+                )}
+              >
+                <HeartPulse className="size-3.5" aria-hidden="true" />
+                <span>PEME SPI</span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-3 lg:flex lg:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSwapDialogOpen(true)}
+              className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground lg:w-auto"
+            >
+              <Layers className="size-4 text-brand-indigo" aria-hidden="true" />
+              <span>Swap Checklist Template</span>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* 3. OU-Scoped Employee 201 Verification Queue Table */}
+      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
+        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-1">
+              <CardTitle>
+                <h2 className="font-heading text-lg font-semibold text-foreground">
+                  201 Verification Queue ({filteredDocs.length}{" "}
+                  {filteredDocs.length === 1 ? "document" : "documents"})
+                </h2>
+              </CardTitle>
+              <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                Live-synced with employee self-service (/me). Uploads and
+                e-signatures appear immediately; verification, waiver, and
+                resubmission decisions sync back in real time.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow className="border-border/60 bg-muted/30 hover:bg-muted/30">
+                <TableHead className="px-5 py-3 text-xs font-semibold text-muted-foreground">
+                  Employee &amp; Unit
+                </TableHead>
+                <TableHead className="py-3 text-xs font-semibold text-muted-foreground">
+                  Document &amp; Classification
+                </TableHead>
+                <TableHead className="py-3 text-xs font-semibold text-muted-foreground">
+                  AV Scan &amp; Security
+                </TableHead>
+                <TableHead className="py-3 text-xs font-semibold text-muted-foreground">
+                  Status
+                </TableHead>
+                <TableHead className="px-5 py-3 text-right text-xs font-semibold text-muted-foreground">
+                  Action
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredDocs.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={5}
+                    className="py-10 text-center text-sm text-muted-foreground"
+                  >
+                    No authorized 201 documents match your current filters.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                filteredDocs.map((doc) => {
+                  const emp = employeeById.get(doc.doc_emp_id);
+                  const unit = unitById.get(doc.doc_ou_id);
+                  const statusMeta = STATUS_BADGE_META[doc.doc_status];
+                  const StatusIcon = statusMeta.Icon;
+                  const avStatus = doc.doc_av_scan_status ?? "NOT_APPLICABLE";
+                  const avMeta = AV_BADGE_META[avStatus];
+                  const isOwnDoc = doc.doc_emp_id === activeMember.emp_id;
+
+                  return (
+                    <TableRow
+                      key={doc.doc_id}
+                      className="border-border/60 hover:bg-muted/30"
+                    >
+                      <TableCell className="px-5 py-3.5 align-top whitespace-normal">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-semibold text-foreground">
+                              {emp?.emp_legal_full_name ?? doc.doc_emp_id}
+                            </span>
+                            <Badge
+                              variant="outline"
+                              className="rounded px-1.5 py-0 font-mono text-[10px]"
+                            >
+                              {emp?.emp_code ?? doc.doc_emp_id}
+                            </Badge>
+                            {isOwnDoc && (
+                              <Badge
+                                variant="secondary"
+                                className="rounded border border-status-break-border bg-status-break-bg px-1.5 py-0 text-[10px] font-semibold text-status-break-fg"
+                              >
+                                Self-Owned (403 Verify Lock)
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {unit?.ou_name ?? doc.doc_ou_id} ·{" "}
+                            <code className="font-mono text-[10px] text-brand-teal">
+                              {unit?.ou_materialized_path ?? "—"}
+                            </code>
+                          </p>
+                        </div>
+                      </TableCell>
+
+                      <TableCell className="max-w-sm py-3.5 align-top whitespace-normal">
+                        <div className="space-y-1">
+                          <p className="text-sm font-medium text-foreground">
+                            {doc.doc_title}
+                          </p>
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            {doc.doc_id} · {doc.doc_tpl_code} (
+                            {doc.doc_tpl_version})
+                          </p>
+                          {doc.doc_file_name && (
+                            <p className="font-mono text-[11px] text-foreground">
+                              {doc.doc_file_name}{" "}
+                              {doc.doc_file_bytes
+                                ? `(${formatBytesReadable(doc.doc_file_bytes)})`
+                                : ""}
+                            </p>
+                          )}
+                        </div>
+                      </TableCell>
+
+                      <TableCell className="py-3.5 align-top">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {doc.doc_is_health_spi && (
+                            <Badge
+                              variant="secondary"
+                              className="gap-1 rounded-full border border-status-overbreak-border bg-status-overbreak-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-status-overbreak-fg"
+                            >
+                              <HeartPulse
+                                className="size-3"
+                                aria-hidden="true"
+                              />
+                              <span>HEALTH_PEME · SPI</span>
+                            </Badge>
+                          )}
+                          <Badge
+                            variant="secondary"
+                            className={cn(
+                              "rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold",
+                              avMeta.className
+                            )}
+                          >
+                            {avMeta.label}
+                          </Badge>
+                        </div>
+                      </TableCell>
+
+                      <TableCell className="py-3.5 align-top">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+                              statusMeta.className
+                            )}
+                          >
+                            <StatusIcon className="size-3.5" aria-hidden="true" />
+                            <span>{statusMeta.label}</span>
+                          </span>
+                          {doc.doc_status === "WAIVED" &&
+                            doc.doc_waiver_due_at && (
+                              <span className="rounded-full border border-status-break-border bg-status-break-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-status-break-fg">
+                                Due {doc.doc_waiver_due_at} (
+                                {doc.doc_waiver_days_remaining ?? 15}d)
+                              </span>
+                            )}
+                        </div>
+                      </TableCell>
+
+                      <TableCell className="px-5 py-3.5 text-right align-top">
+                        <Button
+                          type="button"
+                          variant={
+                            doc.doc_status === "SUBMITTED"
+                              ? "default"
+                              : "outline"
+                          }
+                          onClick={() => handleOpenInspector(doc)}
+                          className={cn(
+                            "min-h-11 min-w-28 scroll-mt-24 rounded-lg px-3.5 text-xs font-semibold",
+                            doc.doc_status !== "SUBMITTED" &&
+                              "border-border-strong bg-card text-foreground"
+                          )}
+                        >
+                          Inspect &amp; Review
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      {/* ===================================================================== */}
+      {/* INSPECTOR & VERIFICATION SHEET (60s Pre-Signed GET + Anti-Self-Approval) */}
+      {/* ===================================================================== */}
+      <Sheet open={inspectedDoc !== null} onOpenChange={handleCloseInspector}>
+        <SheetContent
+          side="right"
+          className="w-full max-w-xl overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-xl"
+        >
+          {inspectedDoc && (
+            <>
+              <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge
+                    variant="outline"
+                    className="font-mono text-[11px] font-semibold"
+                  >
+                    {inspectedDoc.doc_id}
+                  </Badge>
+                  {inspectedDoc.doc_is_health_spi && (
+                    <Badge
+                      variant="secondary"
+                      className="gap-1 rounded-full border border-status-overbreak-border bg-status-overbreak-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-status-overbreak-fg"
+                    >
+                      <HeartPulse className="size-3" aria-hidden="true" />
+                      <span>doc_is_health_spi = true (RA 10173 Sec. 26(b))</span>
+                    </Badge>
+                  )}
+                </div>
+                <SheetTitle className="mt-1 text-lg font-semibold text-foreground">
+                  {inspectedDoc.doc_title}
+                </SheetTitle>
+                <SheetDescription className="text-xs leading-relaxed text-muted-foreground">
+                  Owner:{" "}
+                  <strong className="text-foreground">
+                    {employeeById.get(inspectedDoc.doc_emp_id)
+                      ?.emp_legal_full_name ?? inspectedDoc.doc_emp_id}
+                  </strong>{" "}
+                  ·{" "}
+                  {unitById.get(inspectedDoc.doc_ou_id)?.ou_name ??
+                    inspectedDoc.doc_ou_id}{" "}
+                  · Retention: {inspectedDoc.doc_retention_class} (until{" "}
+                  {inspectedDoc.doc_retention_until})
+                </SheetDescription>
+              </SheetHeader>
+
+              <div className="space-y-5 px-6 py-5">
+                {sheetAlert && (
+                  <div
+                    role="alert"
+                    className={cn(
+                      "rounded-xl border p-3.5 text-xs leading-relaxed font-medium",
+                      sheetAlert.tone === "error"
+                        ? "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg"
+                        : "border-status-working-border bg-status-working-bg text-status-working-fg"
+                    )}
+                  >
+                    {sheetAlert.code && (
+                      <p className="mb-1 font-mono text-[11px] font-semibold">
+                        {sheetAlert.code}
+                      </p>
+                    )}
+                    <p>{sheetAlert.message}</p>
+                  </div>
+                )}
+
+                {/* Binary & 60s Pre-Signed GET Section */}
+                <div className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-foreground">
+                      Private R2 Binary &amp; 60s Pre-Signed GET Preview
+                    </h3>
+                    <Badge
+                      variant="secondary"
+                      className={cn(
+                        "rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold",
+                        AV_BADGE_META[
+                          inspectedDoc.doc_av_scan_status ?? "NOT_APPLICABLE"
+                        ].className
+                      )}
+                    >
+                      {
+                        AV_BADGE_META[
+                          inspectedDoc.doc_av_scan_status ?? "NOT_APPLICABLE"
+                        ].label
+                      }
+                    </Badge>
+                  </div>
+
+                  <dl className="space-y-1.5 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted-foreground">Filename</dt>
+                      <dd className="font-mono text-foreground">
+                        {inspectedDoc.doc_file_name ?? "No binary uploaded"}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted-foreground">SHA-256 Digest</dt>
+                      <dd className="font-mono text-foreground">
+                        {inspectedDoc.doc_sha256_preview}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted-foreground">Storage Key</dt>
+                      <dd className="max-w-xs truncate font-mono text-[11px] text-brand-teal">
+                        {inspectedDoc.doc_storage_object_key ?? "null"}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleIssuePresignedGet(inspectedDoc, 1)}
+                    className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card text-xs font-semibold text-foreground"
+                  >
+                    <ShieldCheck
+                      className="size-4 text-brand-teal"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Verify AAL2 &amp; Issue 60s Pre-Signed GET Preview
+                    </span>
+                  </Button>
+
+                  {presignedPreview && (
+                    <div className="space-y-2 rounded-lg border border-status-working-border bg-card p-3 font-mono text-[11px]">
+                      <p className="font-semibold text-status-working-fg">
+                        200 OK · TTL {presignedPreview.ttlSeconds}s (Expires{" "}
+                        {presignedPreview.expiresAtUtc})
+                      </p>
+                      <p className="break-all text-foreground">
+                        GET {presignedPreview.presignedUrl}
+                      </p>
+                      <div className="space-y-0.5 border-t border-border/60 pt-2 text-[10px] text-muted-foreground">
+                        <p>
+                          Cache-Control:{" "}
+                          {presignedPreview.responseHeaders["Cache-Control"]}
+                        </p>
+                        <p>
+                          Content-Disposition:{" "}
+                          {
+                            presignedPreview.responseHeaders[
+                              "Content-Disposition"
+                            ]
+                          }
+                        </p>
+                        <p>
+                          X-Content-Type-Options:{" "}
+                          {
+                            presignedPreview.responseHeaders[
+                              "X-Content-Type-Options"
+                            ]
+                          }
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <Separator className="bg-border/60" />
+
+                {/* HR Verification Decision Section */}
+                <div className="space-y-4">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      HR Verification Actions
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Decisions sync live to the employee&apos;s /me 201 dossier
+                      and append an immutable in-memory audit event.
+                    </p>
+                  </div>
+
+                  {inspectedDoc.doc_emp_id === activeMember.emp_id && (
+                    <div
+                      role="note"
+                      className="flex items-start gap-2 rounded-xl border border-status-break-border bg-status-break-bg/70 p-3 text-xs text-status-break-fg"
+                    >
+                      <ShieldAlert
+                        className="mt-0.5 size-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <p className="leading-relaxed">
+                        <strong>Anti-Self-Approval Active:</strong> This 201
+                        record belongs to your own employee account (
+                        <code className="font-mono">{activeMember.emp_id}</code>
+                        ). Attempting any verification action returns{" "}
+                        <code className="font-mono font-semibold">
+                          403_SELF_VERIFICATION_BLOCKED
+                        </code>
+                        .
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <Button
+                      type="button"
+                      onClick={() =>
+                        handleVerifyDecision(inspectedDoc, "VERIFIED")
+                      }
+                      className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg text-xs font-semibold"
+                    >
+                      <FileCheck2 className="size-4" aria-hidden="true" />
+                      <span>Mark Verified</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        handleVerifyDecision(inspectedDoc, "WAIVED")
+                      }
+                      className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg border-status-break-border bg-card text-xs font-semibold text-status-break-fg hover:bg-status-break-bg"
+                    >
+                      <Clock className="size-4" aria-hidden="true" />
+                      <span>Grant 15-Day Waiver</span>
+                    </Button>
+                  </div>
+
+                  <div className="space-y-2 rounded-xl border border-border/80 bg-surface-subtle/40 p-4">
+                    <label
+                      htmlFor="vault-resubmission-reason"
+                      className="block text-xs font-semibold text-foreground"
+                    >
+                      Resubmission reason (required for Needs Resubmission)
+                    </label>
+                    <textarea
+                      id="vault-resubmission-reason"
+                      rows={3}
+                      value={resubmitReason}
+                      onChange={(event) =>
+                        setResubmitReason(event.target.value)
+                      }
+                      placeholder="Specify exact correction needed (e.g., full-page BIR stamp cropped or AV quarantine re-scan required)..."
+                      className={cn(INPUT_CLASS, "min-h-20")}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        handleVerifyDecision(inspectedDoc, "NEEDS_RESUBMISSION")
+                      }
+                      className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
+                    >
+                      <XCircle className="size-4" aria-hidden="true" />
+                      <span>Request Resubmission</span>
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {/* ===================================================================== */}
+      {/* NON-DESTRUCTIVE CHECKLIST TEMPLATE SWAP DIALOG (US-3.1)               */}
+      {/* ===================================================================== */}
+      <Dialog open={swapDialogOpen} onOpenChange={setSwapDialogOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+              <Layers className="size-4 text-brand-indigo" aria-hidden="true" />
+              <span>Non-Destructive 201 Checklist Template Swap</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              Reassign an employee&apos;s compliance checklist (for example, PH
+              Standard to PH BPO Night-Shift or Global Remote). Previously
+              uploaded and signed 201 files are strictly preserved (zero files
+              deleted).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-1">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="swap-emp-select"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  In-scope employee
+                </label>
+                <Select
+                  items={swapEmployeeItems}
+                  value={resolvedSwapEmpId}
+                  onValueChange={(value) => {
+                    if (value) setSwapEmpId(value);
+                  }}
+                >
+                  <SelectTrigger
+                    id="swap-emp-select"
+                    className="min-h-11 w-full scroll-mt-24 rounded-lg border-input bg-card px-3 text-xs font-medium data-[size=default]:h-11"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(swapEmployeeItems).map(([id, label]) => (
+                      <SelectItem key={id} value={id}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="swap-template-select"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Target checklist template
+                </label>
+                <Select
+                  items={swapTemplateItems}
+                  value={swapTemplateId}
+                  onValueChange={(value) => {
+                    if (value) setSwapTemplateId(value);
+                  }}
+                >
+                  <SelectTrigger
+                    id="swap-template-select"
+                    className="min-h-11 w-full scroll-mt-24 rounded-lg border-input bg-card px-3 text-xs font-medium data-[size=default]:h-11"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(swapTemplateItems).map(([id, label]) => (
+                      <SelectItem key={id} value={id}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {swapPreview && (
+              <div className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">
+                    Non-Destructive Diff Preview
+                  </span>
+                  <Badge
+                    variant="secondary"
+                    className="rounded-full border border-status-working-border bg-status-working-bg px-2.5 py-0.5 font-mono text-[10px] font-semibold text-status-working-fg"
+                  >
+                    {swapPreview.deletedFilesCount} Uploaded Files Deleted ·{" "}
+                    {swapPreview.preservedUploadedCount} Preserved
+                  </Badge>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="font-semibold text-brand-indigo">
+                    + {swapPreview.addedSlots.length} New Missing{" "}
+                    {swapPreview.addedSlots.length === 1 ? "Slot" : "Slots"}
+                  </p>
+                  {swapPreview.addedSlots.length === 0 ? (
+                    <p className="text-muted-foreground">
+                      All target template slots already exist for this employee.
+                    </p>
+                  ) : (
+                    <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
+                      {swapPreview.addedSlots.map((slot) => (
+                        <li key={slot.tpl_code}>
+                          <span className="font-medium text-foreground">
+                            {slot.title}
+                          </span>{" "}
+                          (<code className="font-mono">{slot.tpl_code}</code>)
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+                  <p className="font-semibold text-foreground">
+                    Archived Unfulfilled Pending Slots (
+                    {swapPreview.archivedUnfulfilledDocs.length})
+                  </p>
+                  {swapPreview.archivedUnfulfilledDocs.length === 0 ? (
+                    <p className="text-muted-foreground">
+                      Zero unfulfilled pending slots require archiving.
+                    </p>
+                  ) : (
+                    <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
+                      {swapPreview.archivedUnfulfilledDocs.map((doc) => (
+                        <li key={doc.doc_id}>
+                          {doc.doc_title} (<code>{doc.doc_id}</code>) →{" "}
+                          <code>ARCHIVED_UNFULFILLED</code>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSwapDialogOpen(false)}
+              className="min-h-11 min-w-11 scroll-mt-24 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleConfirmChecklistSwap}
+              className="min-h-11 min-w-11 scroll-mt-24 rounded-lg px-4 text-xs font-semibold"
+            >
+              Apply Non-Destructive Swap
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

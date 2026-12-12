@@ -22,7 +22,7 @@ import { TeamReadinessPemeTab } from "@/components/workspace/team/team-readiness
 import { TeamShiftSchedulerTab } from "@/components/workspace/team/team-shift-scheduler-tab";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
 import { cn } from "@/lib/utils";
-import { isEmployeeInReportingTree } from "@/lib/workspace/team-access";
+import { isEmployeeInActorTeamScope } from "@/lib/workspace/team-access";
 
 type TeamFloorTab = "presence" | "scheduler" | "readiness" | "probation";
 
@@ -76,7 +76,7 @@ function TeamFeedbackBanner({
  * PEME Wall, and Probation Recommendations across 4 accessible tabs.
  */
 export function TeamFloorPanel() {
-  const { activeMember, employees, dtrExceptions, probationPlans } =
+  const { activeMember, orgUnits, employees, dtrExceptions, probationPlans } =
     useWorkspaceState();
   const [activeTab, setActiveTab] = React.useState<TeamFloorTab>("presence");
   const [notice, setNotice] = React.useState<TeamFloorNoticePayload | null>(
@@ -88,24 +88,29 @@ export function TeamFloorPanel() {
       dtrExceptions.filter(
         (exc) =>
           exc.exc_status === "PENDING" &&
-          (activeMember.isGlobalPreview ||
-            isEmployeeInReportingTree(activeMember, exc.exc_emp_id, employees, {
-              includeSelf: true,
-              allowGlobalPreview: false,
-            }))
+          isEmployeeInActorTeamScope(
+            activeMember,
+            exc.exc_emp_id,
+            employees,
+            orgUnits,
+            { includeSelf: true }
+          )
       ).length,
-    [activeMember, dtrExceptions, employees]
+    [activeMember, dtrExceptions, employees, orgUnits]
   );
 
   const scopedProbationCount = React.useMemo(
     () =>
       probationPlans.filter((plan) =>
-        isEmployeeInReportingTree(activeMember, plan.ppl_emp_id, employees, {
-          includeSelf: false,
-          allowGlobalPreview: true,
-        })
+        isEmployeeInActorTeamScope(
+          activeMember,
+          plan.ppl_emp_id,
+          employees,
+          orgUnits,
+          { includeSelf: false }
+        )
       ).length,
-    [activeMember, employees, probationPlans]
+    [activeMember, employees, orgUnits, probationPlans]
   );
 
   return (
@@ -122,16 +127,19 @@ export function TeamFloorPanel() {
                 variant="secondary"
                 className={cn(
                   "gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold",
-                  activeMember.isGlobalPreview
+                  activeMember.teamScopeMode === "GLOBAL_PREVIEW" ||
+                    activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
                     ? "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
                     : "border-brand-teal/30 bg-brand-teal-subtle text-accent-foreground"
                 )}
               >
                 <GitBranch className="size-3.5" aria-hidden="true" />
                 <span>
-                  {activeMember.isGlobalPreview
-                    ? "Team Floor · Global Preview (ORG_OWNER)"
-                    : "Team Floor · PEOPLE_MANAGER"}
+                  {activeMember.teamScopeMode === "GLOBAL_PREVIEW"
+                    ? `Team Floor · Global Preview (${activeMember.grp_code})`
+                    : activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+                      ? `Team Floor · Assigned OU Preview (${activeMember.primaryOuName})`
+                      : "Team Floor · PEOPLE_MANAGER"}
                 </span>
               </Badge>
               <Badge
@@ -150,9 +158,11 @@ export function TeamFloorPanel() {
               Team Floor Operations
             </h1>
             <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-              {activeMember.isGlobalPreview
-                ? "Global preview across all active reporting lines. Switch to Rafael Mendoza (PEOPLE_MANAGER) in the topbar to verify strict reporting-tree scoping and 403 route isolation."
-                : "Reporting-tree supervision for live team breaks, DTR exceptions, guardrailed shift schedules, non-SPI Day-1 readiness, and probation recommendations."}
+              {activeMember.teamScopeMode === "GLOBAL_PREVIEW"
+                ? "Global preview across all active reporting lines. Switch to Scoped HRBP or Rafael Mendoza (PEOPLE_MANAGER) in the topbar to verify strict OU and reporting-tree isolation."
+                : activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+                  ? `Assigned organization unit preview (${activeMember.primaryOuPath} + child units). Finance & Executive staff remain strictly hidden while Sec. 7 shortened meal exceptions work inside authorized units.`
+                  : "Reporting-tree supervision for live team breaks, DTR exceptions, guardrailed shift schedules, non-SPI Day-1 readiness, and probation recommendations."}
             </p>
           </div>
 
@@ -166,9 +176,11 @@ export function TeamFloorPanel() {
                 aria-hidden="true"
               />
               <span>
-                {activeMember.isGlobalPreview
+                {activeMember.teamScopeMode === "GLOBAL_PREVIEW"
                   ? `Global Scope (${activeMember.primaryOuPath})`
-                  : `${activeMember.reportingTreeEmpIds.length} Reports (${activeMember.directReportEmpIds.length}D / ${activeMember.indirectReportEmpIds.length}I)`}
+                  : activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+                    ? `OU Scope (${activeMember.primaryOuPath})`
+                    : `${activeMember.reportingTreeEmpIds.length} Reports (${activeMember.directReportEmpIds.length}D / ${activeMember.indirectReportEmpIds.length}I)`}
               </span>
             </Badge>
           </div>

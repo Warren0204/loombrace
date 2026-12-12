@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils";
 import {
   evaluatePemeAccessGuard,
   getReportingRelationshipByManagerId,
+  isOuWithinActorScope,
 } from "@/lib/workspace/team-access";
 
 export interface TeamReadinessPemeTabProps {
@@ -89,17 +90,22 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
     [employees]
   );
 
-  // Scoped strictly by recursive reporting tree for PEOPLE_MANAGER; all records in Global Preview
+  // Scoped strictly by Global Preview, Assigned OU Preview, or recursive reporting tree for PEOPLE_MANAGER
   const scopedRecords = React.useMemo(() => {
     return onboardingReadiness
       .map((record) => {
-        const relationship = activeMember.isGlobalPreview
-          ? ("GLOBAL" as const)
-          : getReportingRelationshipByManagerId(
-              activeMember.emp_id,
-              record.onb_reports_to_emp_id,
-              employees
-            );
+        const relationship =
+          activeMember.teamScopeMode === "GLOBAL_PREVIEW"
+            ? ("GLOBAL" as const)
+            : activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+              ? isOuWithinActorScope(activeMember, record.onb_ou_id, orgUnits)
+                ? ("OU_SCOPE" as const)
+                : ("NONE" as const)
+              : getReportingRelationshipByManagerId(
+                  activeMember.emp_id,
+                  record.onb_reports_to_emp_id,
+                  employees
+                );
 
         return {
           record,
@@ -112,11 +118,11 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
       })
       .filter((entry) => entry.relationship !== "NONE");
   }, [
-    activeMember.emp_id,
-    activeMember.isGlobalPreview,
+    activeMember,
     employeeById,
     employees,
     onboardingReadiness,
+    orgUnits,
     unitById,
   ]);
 
@@ -213,8 +219,8 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
             </pre>
 
             <p className="text-xs leading-relaxed text-muted-foreground">
-              {activeMember.isGlobalPreview
-                ? "Note: Even while previewing Team Floor as ORG_OWNER, this operational endpoint stays non-SPI. Verified AAL2 HR Vault access is confined strictly to dedicated compliance workflows."
+              {activeMember.teamScopeMode !== "REPORTING_TREE"
+                ? `Note: Even while previewing Team Floor as ${activeMember.grp_code}, this operational endpoint stays strictly non-SPI. Verified AAL2 PEME inspection is confined exclusively to /vault.`
                 : "Medical clearances remain managed exclusively by AAL2-verified HR personnel holding vault.health_peme.read."}
             </p>
           </DialogContent>
@@ -283,7 +289,9 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
                                 ? "Direct Report"
                                 : relationship === "INDIRECT"
                                   ? "Indirect Report"
-                                  : "Global Preview"}
+                                  : relationship === "OU_SCOPE"
+                                    ? "Assigned OU"
+                                    : "Global Preview"}
                             </Badge>
                             <Badge
                               variant="outline"

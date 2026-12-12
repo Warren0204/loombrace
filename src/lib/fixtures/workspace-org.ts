@@ -35,22 +35,30 @@ export type EntitlementStatus = "TRIAL_ACTIVE" | "ACTIVE" | "PAST_DUE";
 export type ShiftPromptMode = "GUIDED" | "STRICT";
 
 export type WorkspaceCapabilityKey =
+  | "dashboard.overview.view"
   | "org.units.manage"
   | "governance.groups.manage"
   | "governance.owners.manage"
   | "governance.scopes.delegate"
   | "roster.staff.manage"
   | "roster.csv.import"
+  | "operations.floor.view"
+  | "operations.policy.manage"
   | "team.floor.view"
   | "attendance.shifts.schedule"
   | "attendance.breaks.monitor"
   | "attendance.dtr.resolve_reports"
   | "attendance.shortened_meal.authorize"
+  | "onboarding.desk.manage"
   | "onboarding.readiness.view_reports"
   | "probation.recommendation.submit"
   | "probation.outcome.finalize"
   | "vault.documents.verify"
   | "vault.health_peme.read"
+  | "vault.retention.manage"
+  | "vault.disposal.execute"
+  | "vault.enf.archive"
+  | "vault.dole_packet.export"
   | "offboarding.revoke.execute"
   | "self.workspace.view"
   | "self.attendance.punch"
@@ -85,6 +93,11 @@ export const PAID_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescriptor[] =
   [
     {
+      key: "dashboard.overview.view",
+      label: "View Organization Overview (/dashboard)",
+      category: "Governance",
+    },
+    {
       key: "org.units.manage",
       label: "Manage Organization Units",
       category: "Governance",
@@ -96,7 +109,7 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
     },
     {
       key: "governance.owners.manage",
-      label: "Manage Owner Continuity",
+      label: "Manage Owner Continuity & Domain Lock",
       category: "Governance",
     },
     {
@@ -118,6 +131,16 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
       key: "offboarding.revoke.execute",
       label: "Execute 1-Click Offboarding",
       category: "Roster",
+    },
+    {
+      key: "operations.floor.view",
+      label: "Access Operations Floor & Payroll DTR",
+      category: "Attendance",
+    },
+    {
+      key: "operations.policy.manage",
+      label: "Edit Global Shift Policy & Chat Webhooks",
+      category: "Attendance",
     },
     {
       key: "team.floor.view",
@@ -145,6 +168,11 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
       category: "Compliance",
     },
     {
+      key: "onboarding.desk.manage",
+      label: "Manage HR Pre-Boarding & Identity Promotion",
+      category: "Compliance",
+    },
+    {
       key: "onboarding.readiness.view_reports",
       label: "View Non-SPI Onboarding Readiness",
       category: "Compliance",
@@ -167,6 +195,26 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
     {
       key: "vault.health_peme.read",
       label: "Read Isolated PEME Records (AAL2)",
+      category: "Compliance",
+    },
+    {
+      key: "vault.retention.manage",
+      label: "Manage 4-Tier Retention & Legal Hold",
+      category: "Compliance",
+    },
+    {
+      key: "vault.disposal.execute",
+      label: "Execute Certified 201 Disposal",
+      category: "Compliance",
+    },
+    {
+      key: "vault.enf.archive",
+      label: "Archive Returned Tier-2 ENF PDF/A",
+      category: "Compliance",
+    },
+    {
+      key: "vault.dole_packet.export",
+      label: "Generate DOLE DO 238-23 Inspection Packet",
       category: "Compliance",
     },
     {
@@ -267,6 +315,8 @@ export interface WorkspacePermissionGroup {
   readonly grp_capabilities: readonly WorkspaceCapabilityKey[];
 }
 
+export type MemberGroupScopeType = "ALL" | "ASSIGNED";
+
 export interface WorkspaceMembership {
   readonly mem_id: string;
   readonly mem_org_id: string;
@@ -274,6 +324,7 @@ export interface WorkspaceMembership {
   readonly mem_primary_grp_code: string;
   readonly mem_status: MembershipStatus;
   readonly mem_aal2_verified: boolean;
+  readonly mem_is_dpo?: boolean;
 }
 
 export interface WorkspaceMemberGroupScope {
@@ -281,6 +332,7 @@ export interface WorkspaceMemberGroupScope {
   readonly mgs_org_id: string;
   readonly mgs_mem_id: string;
   readonly mgs_grp_id: string;
+  readonly mgs_scope_type: MemberGroupScopeType;
   readonly mgs_ou_id: string;
   readonly mgs_include_children: boolean;
   readonly mgs_granted_by_mem_id: string;
@@ -294,10 +346,12 @@ export interface WorkspaceEmployee {
   /** Strictly display-only metadata — never referenced in AuthZ checks. */
   readonly emp_job_title: string;
   readonly emp_email: string;
+  readonly emp_recovery_exit_email?: string | null;
   readonly emp_ou_id: string;
   readonly emp_reports_to_emp_id: string | null;
   readonly emp_employment_type: EmploymentType;
   readonly emp_lifecycle_status: EmployeeLifecycleStatus;
+  readonly emp_separated_at?: string | null;
   readonly is_attendance_tracked: boolean;
 }
 
@@ -369,10 +423,11 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
       grp_code: "ORG_OWNER",
       grp_name: "Organization Owner",
       grp_description:
-        "Full organization governance, continuity protection, billing entitlements, and tenant-wide oversight.",
+        "Full organization governance, continuity protection, DNS domain lock, billing entitlements, and tenant-wide oversight.",
       grp_rank: 100,
       grp_is_system: true,
       grp_capabilities: [
+        "dashboard.overview.view",
         "org.units.manage",
         "governance.groups.manage",
         "governance.owners.manage",
@@ -380,16 +435,23 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "roster.staff.manage",
         "roster.csv.import",
         "offboarding.revoke.execute",
+        "operations.floor.view",
+        "operations.policy.manage",
         "team.floor.view",
         "attendance.shifts.schedule",
         "attendance.breaks.monitor",
         "attendance.dtr.resolve_reports",
         "attendance.shortened_meal.authorize",
+        "onboarding.desk.manage",
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
         "probation.outcome.finalize",
         "vault.documents.verify",
         "vault.health_peme.read",
+        "vault.retention.manage",
+        "vault.disposal.execute",
+        "vault.enf.archive",
+        "vault.dole_packet.export",
         ...SELF_SERVICE_CAPABILITIES,
       ],
     },
@@ -397,24 +459,68 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
       grp_id: "grp-people-admin",
       grp_org_id: WORKSPACE_ORG_ID,
       grp_code: "PEOPLE_ADMIN",
-      grp_name: "People Admin (HRBP)",
+      grp_name: "Global People Admin",
       grp_description:
-        "Scoped or global HR administration covering roster operations, 201 verification, PEME isolation, and offboarding.",
+        "Tenant-wide HR & DPO administration covering 201 vault governance, PEME isolation, Path A onboarding, OU management, and scoped HRBP delegation (excludes owner-only continuity & DNS lock).",
       grp_rank: 80,
       grp_is_system: true,
       grp_capabilities: [
+        "dashboard.overview.view",
+        "org.units.manage",
+        "governance.groups.manage",
+        "governance.scopes.delegate",
         "roster.staff.manage",
         "roster.csv.import",
         "offboarding.revoke.execute",
+        "operations.floor.view",
+        "operations.policy.manage",
+        "team.floor.view",
         "attendance.shifts.schedule",
         "attendance.breaks.monitor",
         "attendance.dtr.resolve_reports",
         "attendance.shortened_meal.authorize",
+        "onboarding.desk.manage",
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
         "probation.outcome.finalize",
         "vault.documents.verify",
         "vault.health_peme.read",
+        "vault.retention.manage",
+        "vault.disposal.execute",
+        "vault.enf.archive",
+        "vault.dole_packet.export",
+        ...SELF_SERVICE_CAPABILITIES,
+      ],
+    },
+    {
+      grp_id: "grp-people-admin-scoped",
+      grp_org_id: WORKSPACE_ORG_ID,
+      grp_code: "PEOPLE_ADMIN_SCOPED",
+      grp_name: "Scoped People Admin (HRBP)",
+      grp_description:
+        "OU-scoped HR Business Partner limited strictly to assigned organization units for 201 vault, PEME, onboarding, roster, and OU-level Sec. 7 attendance exceptions (omits tenant overview & governance).",
+      grp_rank: 70,
+      grp_is_system: true,
+      grp_capabilities: [
+        "roster.staff.manage",
+        "roster.csv.import",
+        "offboarding.revoke.execute",
+        "operations.floor.view",
+        "team.floor.view",
+        "attendance.shifts.schedule",
+        "attendance.breaks.monitor",
+        "attendance.dtr.resolve_reports",
+        "attendance.shortened_meal.authorize",
+        "onboarding.desk.manage",
+        "onboarding.readiness.view_reports",
+        "probation.recommendation.submit",
+        "probation.outcome.finalize",
+        "vault.documents.verify",
+        "vault.health_peme.read",
+        "vault.retention.manage",
+        "vault.disposal.execute",
+        "vault.enf.archive",
+        "vault.dole_packet.export",
         ...SELF_SERVICE_CAPABILITIES,
       ],
     },
@@ -596,6 +702,36 @@ export function createInitialEmployees(): WorkspaceEmployee[] {
       emp_lifecycle_status: "ACTIVE",
       is_attendance_tracked: false,
     },
+    {
+      emp_id: "emp-010",
+      emp_org_id: WORKSPACE_ORG_ID,
+      emp_code: "CW-010",
+      emp_legal_full_name: "Lourdes Pascual",
+      emp_job_title: "Former Operations Coordinator",
+      emp_email: `lourdes.pascual@${WORKSPACE_SYNTHETIC_DOMAIN}`,
+      emp_recovery_exit_email: "lourdes.pascual@personal.example",
+      emp_ou_id: "ou-ops",
+      emp_reports_to_emp_id: null,
+      emp_employment_type: "REGULAR",
+      emp_lifecycle_status: "SEPARATED",
+      emp_separated_at: "2022-05-15",
+      is_attendance_tracked: false,
+    },
+    {
+      emp_id: "emp-011",
+      emp_org_id: WORKSPACE_ORG_ID,
+      emp_code: "CW-011",
+      emp_legal_full_name: "Gabriel Lim",
+      emp_job_title: "Former Treasury Analyst",
+      emp_email: `gabriel.lim@${WORKSPACE_SYNTHETIC_DOMAIN}`,
+      emp_recovery_exit_email: "gabriel.lim@personal.example",
+      emp_ou_id: "ou-finance",
+      emp_reports_to_emp_id: null,
+      emp_employment_type: "REGULAR",
+      emp_lifecycle_status: "SEPARATED",
+      emp_separated_at: "2022-04-01",
+      is_attendance_tracked: false,
+    },
   ];
 }
 
@@ -608,6 +744,7 @@ export function createInitialMemberships(): WorkspaceMembership[] {
       mem_primary_grp_code: "ORG_OWNER",
       mem_status: "ACTIVE",
       mem_aal2_verified: true,
+      mem_is_dpo: false,
     },
     {
       mem_id: "mem-002",
@@ -616,14 +753,16 @@ export function createInitialMemberships(): WorkspaceMembership[] {
       mem_primary_grp_code: "PEOPLE_ADMIN",
       mem_status: "ACTIVE",
       mem_aal2_verified: true,
+      mem_is_dpo: true,
     },
     {
       mem_id: "mem-003",
       mem_org_id: WORKSPACE_ORG_ID,
       mem_emp_id: "emp-003",
-      mem_primary_grp_code: "PEOPLE_ADMIN",
+      mem_primary_grp_code: "PEOPLE_ADMIN_SCOPED",
       mem_status: "ACTIVE",
       mem_aal2_verified: true,
+      mem_is_dpo: false,
     },
     {
       mem_id: "mem-004",
@@ -632,6 +771,7 @@ export function createInitialMemberships(): WorkspaceMembership[] {
       mem_primary_grp_code: "PEOPLE_MANAGER",
       mem_status: "ACTIVE",
       mem_aal2_verified: false,
+      mem_is_dpo: false,
     },
     {
       mem_id: "mem-005",
@@ -640,6 +780,7 @@ export function createInitialMemberships(): WorkspaceMembership[] {
       mem_primary_grp_code: "PEOPLE_MANAGER",
       mem_status: "ACTIVE",
       mem_aal2_verified: false,
+      mem_is_dpo: false,
     },
     {
       mem_id: "mem-006",
@@ -648,6 +789,7 @@ export function createInitialMemberships(): WorkspaceMembership[] {
       mem_primary_grp_code: "EMPLOYEE",
       mem_status: "ACTIVE",
       mem_aal2_verified: false,
+      mem_is_dpo: false,
     },
     {
       mem_id: "mem-007",
@@ -656,6 +798,7 @@ export function createInitialMemberships(): WorkspaceMembership[] {
       mem_primary_grp_code: "EMPLOYEE",
       mem_status: "ACTIVE",
       mem_aal2_verified: false,
+      mem_is_dpo: false,
     },
     {
       mem_id: "mem-008",
@@ -664,6 +807,7 @@ export function createInitialMemberships(): WorkspaceMembership[] {
       mem_primary_grp_code: "EMPLOYEE",
       mem_status: "ACTIVE",
       mem_aal2_verified: false,
+      mem_is_dpo: false,
     },
     {
       mem_id: "mem-009",
@@ -672,6 +816,25 @@ export function createInitialMemberships(): WorkspaceMembership[] {
       mem_primary_grp_code: "EMPLOYEE",
       mem_status: "ACTIVE",
       mem_aal2_verified: false,
+      mem_is_dpo: false,
+    },
+    {
+      mem_id: "mem-010",
+      mem_org_id: WORKSPACE_ORG_ID,
+      mem_emp_id: "emp-010",
+      mem_primary_grp_code: "EMPLOYEE",
+      mem_status: "TERMINATED",
+      mem_aal2_verified: false,
+      mem_is_dpo: false,
+    },
+    {
+      mem_id: "mem-011",
+      mem_org_id: WORKSPACE_ORG_ID,
+      mem_emp_id: "emp-011",
+      mem_primary_grp_code: "EMPLOYEE",
+      mem_status: "TERMINATED",
+      mem_aal2_verified: false,
+      mem_is_dpo: false,
     },
   ];
 }
@@ -683,6 +846,7 @@ export function createInitialMemberGroupScopes(): WorkspaceMemberGroupScope[] {
       mgs_org_id: WORKSPACE_ORG_ID,
       mgs_mem_id: "mem-002",
       mgs_grp_id: "grp-people-admin",
+      mgs_scope_type: "ALL",
       mgs_ou_id: "ou-hq",
       mgs_include_children: true,
       mgs_granted_by_mem_id: WORKSPACE_ACTOR_MEM_ID,
@@ -691,7 +855,8 @@ export function createInitialMemberGroupScopes(): WorkspaceMemberGroupScope[] {
       mgs_id: "mgs-002",
       mgs_org_id: WORKSPACE_ORG_ID,
       mgs_mem_id: "mem-003",
-      mgs_grp_id: "grp-people-admin",
+      mgs_grp_id: "grp-people-admin-scoped",
+      mgs_scope_type: "ASSIGNED",
       mgs_ou_id: "ou-ops",
       mgs_include_children: true,
       mgs_granted_by_mem_id: WORKSPACE_ACTOR_MEM_ID,
@@ -701,6 +866,7 @@ export function createInitialMemberGroupScopes(): WorkspaceMemberGroupScope[] {
       mgs_org_id: WORKSPACE_ORG_ID,
       mgs_mem_id: "mem-005",
       mgs_grp_id: "grp-shift-scheduler",
+      mgs_scope_type: "ASSIGNED",
       mgs_ou_id: "ou-northstar",
       mgs_include_children: false,
       mgs_granted_by_mem_id: WORKSPACE_ACTOR_MEM_ID,
@@ -710,6 +876,7 @@ export function createInitialMemberGroupScopes(): WorkspaceMemberGroupScope[] {
       mgs_org_id: WORKSPACE_ORG_ID,
       mgs_mem_id: "mem-004",
       mgs_grp_id: "grp-people-manager",
+      mgs_scope_type: "ASSIGNED",
       mgs_ou_id: "ou-ops",
       mgs_include_children: true,
       mgs_granted_by_mem_id: WORKSPACE_ACTOR_MEM_ID,

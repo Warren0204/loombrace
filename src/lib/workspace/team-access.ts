@@ -1,11 +1,12 @@
 /**
- * Pure deterministic Decoupled Authorization & Team Floor Policy Engine.
+ * Pure deterministic Decoupled Authorization, OU Scope & Team Floor Policy Engine.
  *
  * Architectural & AppSec Guarantees:
  * - Strictly separates identity from authorization: derives navigation,
- *   reporting-tree membership (recursive `emp_reports_to_emp_id`), and `403`
- *   guards strictly from `permission_groups` (`grp_code`, `grp_rank`),
- *   `membership_group_scopes` (`ou_materialized_path`), and
+ *   OU materialized-path scoping, reporting-tree membership (recursive
+ *   `emp_reports_to_emp_id`), and `403` guards strictly from `permission_groups`
+ *   (`grp_code`, `grp_rank`), `membership_group_scopes` (`mgs_scope_type`,
+ *   `ou_materialized_path`, `mgs_include_children`), AAL2 MFA status, and
  *   `emp_reports_to_emp_id`.
  * - NEVER inspects `emp_job_title` (excluded from all policy input interfaces)
  *   and NEVER branches on hardcoded plan names.
@@ -30,6 +31,7 @@ import {
 import { computeShiftDurationMins } from "@/lib/fixtures/org-setup";
 import type { PermissionGroupCode } from "@/lib/fixtures/sandbox";
 import type {
+  MemberGroupScopeType,
   WorkspaceCapabilityKey,
   WorkspaceMemberGroupScope,
   WorkspaceMembership,
@@ -43,6 +45,8 @@ import {
 
 export type WorkspaceShellRoute =
   | "/dashboard"
+  | "/vault"
+  | "/onboarding"
   | "/governance"
   | "/roster"
   | "/operations"
@@ -50,8 +54,12 @@ export type WorkspaceShellRoute =
   | "/me"
   | "/setup";
 
+export type WorkspaceHomeRoute = "/dashboard" | "/vault" | "/team" | "/me";
+
 export type WorkspaceNavIconKey =
   | "dashboard"
+  | "vault"
+  | "onboarding"
   | "governance"
   | "roster"
   | "operations"
@@ -59,12 +67,27 @@ export type WorkspaceNavIconKey =
   | "me"
   | "setup";
 
+export type TeamScopeMode =
+  | "GLOBAL_PREVIEW"
+  | "ASSIGNED_OU_PREVIEW"
+  | "REPORTING_TREE"
+  | "NONE";
+
 export interface AuthorizedNavItem {
   readonly href: WorkspaceShellRoute;
   readonly label: string;
   readonly description: string;
   readonly iconKey: WorkspaceNavIconKey;
   readonly badgeText?: string;
+}
+
+export interface AuthorizedOuScope {
+  readonly mgs_id: string;
+  readonly mgs_scope_type: MemberGroupScopeType;
+  readonly ou_id: string;
+  readonly ou_name: string;
+  readonly ou_materialized_path: string;
+  readonly mgs_include_children: boolean;
 }
 
 /**
@@ -93,6 +116,9 @@ export interface ActiveMemberContext {
   /** Privilege rank derived directly from `permission_groups.grp_rank`. */
   readonly grp_privilege_rank: number;
   readonly mem_aal2_verified: boolean;
+  readonly mem_is_dpo: boolean;
+  readonly mgs_scope_type: "ALL" | "ASSIGNED" | "SELF";
+  readonly authorizedScopes: readonly AuthorizedOuScope[];
   readonly capabilities: ReadonlySet<WorkspaceCapabilityKey>;
   readonly scopedOuPaths: readonly string[];
   readonly primaryOuId: string;
@@ -100,9 +126,16 @@ export interface ActiveMemberContext {
   readonly primaryOuName: string;
   readonly reportsToEmpId: string | null;
   readonly isAttendanceTracked: boolean;
-  /** True for tenant-wide governance/roster owners previewing `/team` globally. */
+  /** True only for `ORG_OWNER` holding `governance.owners.manage`. */
+  readonly isOwner: boolean;
+  /** True when the actor holds tenant-wide (`ALL`) OU visibility (`ORG_OWNER` or Global `PEOPLE_ADMIN`). */
+  readonly isGlobalScope: boolean;
+  /** True for tenant-wide Global Preview on `/team` (`ORG_OWNER` or Global `PEOPLE_ADMIN`). */
   readonly isGlobalPreview: boolean;
-  readonly homeRoute: "/dashboard" | "/team" | "/me";
+  /** True for OU-scoped HRBP (`PEOPLE_ADMIN_SCOPED`) bound to assigned OUs. */
+  readonly isOuScopedHr: boolean;
+  readonly teamScopeMode: TeamScopeMode;
+  readonly homeRoute: WorkspaceHomeRoute;
   readonly directReportEmpIds: readonly string[];
   readonly indirectReportEmpIds: readonly string[];
   readonly reportingTreeEmpIds: readonly string[];
@@ -115,7 +148,8 @@ export interface SwitchableWorkspaceMember {
   readonly grp_code: string;
   readonly grp_name: string;
   readonly grp_privilege_rank: number;
-  readonly homeRoute: "/dashboard" | "/team" | "/me";
+  readonly homeRoute: WorkspaceHomeRoute;
+  readonly scopeTag: string;
   readonly switcherLabel: string;
 }
 
@@ -124,7 +158,11 @@ export type WorkspaceRouteGuardDecision =
       readonly allowed: true;
       readonly httpStatus: 200;
       readonly route: WorkspaceShellRoute;
-      readonly mode: "STANDARD" | "GLOBAL_PREVIEW" | "SELF_SERVICE";
+      readonly mode:
+        | "STANDARD"
+        | "GLOBAL_PREVIEW"
+        | "ASSIGNED_OU_PREVIEW"
+        | "SELF_SERVICE";
       readonly reason: string;
     }
   | {
@@ -136,7 +174,7 @@ export type WorkspaceRouteGuardDecision =
       readonly actorGroupName: string;
       readonly actorPrivilegeRank: number;
       readonly scopeSummary: string;
-      readonly fallbackRoute: "/dashboard" | "/team" | "/me";
+      readonly fallbackRoute: WorkspaceHomeRoute;
       readonly fallbackLabel: string;
       readonly message: string;
     };
@@ -160,6 +198,7 @@ export type TeamDtrResolutionDecision =
       readonly code:
         | "403_SELF_APPROVAL_BLOCKED"
         | "403_CAPABILITY_REQUIRED"
+        | "403_OUT_OF_OU_SCOPE"
         | "403_OUT_OF_REPORTING_TREE"
         | "422_INVALID_MEMBER_ID";
       readonly message: string;
@@ -169,6 +208,7 @@ export interface TeamShiftScheduleInput {
   readonly actor: ActiveMemberContext;
   readonly targetEmpId: string;
   readonly employees: readonly AuthzEmployeeNode[];
+  readonly orgUnits?: readonly SetupOrgUnit[];
   readonly shiftStartLocal: string;
   readonly shiftEndLocal: string;
   readonly ianaTimezone: string;
@@ -237,6 +277,7 @@ export type ProbationGuardResult =
       readonly httpStatus: 403 | 409;
       readonly code:
         | "403_CAPABILITY_REQUIRED"
+        | "403_OUT_OF_OU_SCOPE"
         | "403_OUT_OF_REPORTING_TREE"
         | "403_SELF_APPROVAL_BLOCKED"
         | "403_FINAL_OUTCOME_HR_ONLY"
@@ -245,17 +286,49 @@ export type ProbationGuardResult =
     };
 
 /**
- * Ordered primary group allowlist for the in-memory Active Member Switcher.
- * Covers `ORG_OWNER`, `PEOPLE_MANAGER`, and `EMPLOYEE` (extensible for
- * `PEOPLE_ADMIN` in future updates).
+ * Ordered 5-persona allowlist for the in-memory Active Member Switcher:
+ * 1. `ORG_OWNER` (`mem-001`)
+ * 2. Global `PEOPLE_ADMIN` (`mem-002` — All OUs, DPO, AAL2)
+ * 3. Scoped `PEOPLE_ADMIN` (`mem-003` — Operations OU, AAL2, Rank 70)
+ * 4. `PEOPLE_MANAGER` (`mem-004`)
+ * 5. `EMPLOYEE` (`mem-007`)
  */
 const SWITCHABLE_GROUP_SEEDS: readonly {
   readonly grpCode: string;
   readonly preferredMemId: string;
+  readonly scopeTag: string;
+  readonly displayGroupLabel: string;
 }[] = [
-  { grpCode: "ORG_OWNER", preferredMemId: "mem-001" },
-  { grpCode: "PEOPLE_MANAGER", preferredMemId: "mem-004" },
-  { grpCode: "EMPLOYEE", preferredMemId: "mem-007" },
+  {
+    grpCode: "ORG_OWNER",
+    preferredMemId: "mem-001",
+    scopeTag: "Global",
+    displayGroupLabel: "ORG_OWNER",
+  },
+  {
+    grpCode: "PEOPLE_ADMIN",
+    preferredMemId: "mem-002",
+    scopeTag: "Global · DPO",
+    displayGroupLabel: "PEOPLE_ADMIN (Global)",
+  },
+  {
+    grpCode: "PEOPLE_ADMIN_SCOPED",
+    preferredMemId: "mem-003",
+    scopeTag: "Operations OU",
+    displayGroupLabel: "PEOPLE_ADMIN (Scoped · Ops)",
+  },
+  {
+    grpCode: "PEOPLE_MANAGER",
+    preferredMemId: "mem-004",
+    scopeTag: "Reporting Tree",
+    displayGroupLabel: "PEOPLE_MANAGER",
+  },
+  {
+    grpCode: "EMPLOYEE",
+    preferredMemId: "mem-007",
+    scopeTag: "Self-Service",
+    displayGroupLabel: "EMPLOYEE",
+  },
 ];
 
 function parseStartLocalToMinutes(timeStr: string): number {
@@ -275,6 +348,66 @@ export function mapOperationalPresenceCode(
   if (status === "ON_MEAL_BREAK") return "ON_MEAL";
   if (status === "OFF_SHIFT") return "CLOCKED_OUT";
   return status;
+}
+
+/**
+ * Checks whether `targetOuId` falls inside the actor's authorized OU scope
+ * derived strictly from `membership_group_scopes` (`mgs_scope_type`,
+ * `ou_materialized_path`, `mgs_include_children`).
+ */
+export function isOuWithinActorScope(
+  actor: Pick<
+    ActiveMemberContext,
+    "isGlobalScope" | "mgs_scope_type" | "authorizedScopes" | "primaryOuId"
+  >,
+  targetOuId: string,
+  orgUnits: readonly SetupOrgUnit[]
+): boolean {
+  if (actor.isGlobalScope || actor.mgs_scope_type === "ALL") {
+    return true;
+  }
+
+  const targetUnit = orgUnits.find((unit) => unit.ou_id === targetOuId);
+  if (!targetUnit) {
+    return false;
+  }
+
+  if (actor.authorizedScopes.length === 0) {
+    return actor.primaryOuId === targetOuId;
+  }
+
+  return actor.authorizedScopes.some((scope) => {
+    if (scope.mgs_scope_type === "ALL" || scope.ou_materialized_path === "/") {
+      return true;
+    }
+    if (scope.ou_id === targetUnit.ou_id) {
+      return true;
+    }
+    if (scope.mgs_include_children) {
+      return targetUnit.ou_materialized_path.startsWith(
+        scope.ou_materialized_path
+      );
+    }
+    return false;
+  });
+}
+
+/**
+ * Filters `orgUnits` strictly to units covered by the actor's authorized scope.
+ */
+export function getAuthorizedOrgUnits(
+  actor: Pick<
+    ActiveMemberContext,
+    "isGlobalScope" | "mgs_scope_type" | "authorizedScopes" | "primaryOuId"
+  >,
+  orgUnits: readonly SetupOrgUnit[]
+): readonly SetupOrgUnit[] {
+  if (actor.isGlobalScope || actor.mgs_scope_type === "ALL") {
+    return orgUnits;
+  }
+  return orgUnits.filter((unit) =>
+    isOuWithinActorScope(actor, unit.ou_id, orgUnits)
+  );
 }
 
 /**
@@ -400,9 +533,48 @@ export function isEmployeeInReportingTree(
 }
 
 /**
+ * Evaluates Team Floor visibility across all 4 authorized modes:
+ * - `ORG_OWNER` & Global `PEOPLE_ADMIN`: Global Preview (all active staff)
+ * - Scoped `PEOPLE_ADMIN`: Assigned OU Preview (`isOuWithinActorScope`)
+ * - `PEOPLE_MANAGER`: Strictly recursive `emp_reports_to_emp_id` reporting tree
+ */
+export function isEmployeeInActorTeamScope(
+  actor: ActiveMemberContext,
+  targetEmpId: string,
+  employees: readonly AuthzEmployeeNode[],
+  orgUnits: readonly SetupOrgUnit[],
+  options?: { readonly includeSelf?: boolean }
+): boolean {
+  const target = employees.find(
+    (emp) => emp.emp_id === targetEmpId && emp.emp_lifecycle_status === "ACTIVE"
+  );
+  if (!target) return false;
+
+  if (actor.teamScopeMode === "GLOBAL_PREVIEW") {
+    return true;
+  }
+
+  if (actor.teamScopeMode === "ASSIGNED_OU_PREVIEW") {
+    if (!options?.includeSelf && target.emp_id === actor.emp_id) {
+      return isOuWithinActorScope(actor, target.emp_ou_id, orgUnits);
+    }
+    return isOuWithinActorScope(actor, target.emp_ou_id, orgUnits);
+  }
+
+  if (actor.teamScopeMode === "REPORTING_TREE") {
+    return isEmployeeInReportingTree(actor, targetEmpId, employees, {
+      includeSelf: options?.includeSelf ?? false,
+      allowGlobalPreview: false,
+    });
+  }
+
+  return false;
+}
+
+/**
  * Resolves the active member's decoupled authorization context strictly from
- * `permission_groups`, `membership_group_scopes`, `org_units`, and recursive
- * `emp_reports_to_emp_id` (zero reliance on `emp_job_title`).
+ * `permission_groups`, `membership_group_scopes`, `org_units`, AAL2 state, and
+ * recursive `emp_reports_to_emp_id` (zero reliance on `emp_job_title`).
  */
 export function resolveActiveMemberContext(params: {
   readonly actorMemId: string;
@@ -447,7 +619,10 @@ export function resolveActiveMemberContext(params: {
     (scope) => scope.mgs_mem_id === activeMembership?.mem_id
   );
 
+  const authorizedScopes: AuthorizedOuScope[] = [];
   const scopedOuPathSet = new Set<string>();
+  let hasAllScopeGrant = false;
+
   for (const scope of memberScopes) {
     const scopeGroup = groupById.get(scope.mgs_grp_id);
     if (scopeGroup) {
@@ -456,34 +631,74 @@ export function resolveActiveMemberContext(params: {
       }
     }
     const unit = unitById.get(scope.mgs_ou_id);
-    if (unit) {
+    if (scope.mgs_scope_type === "ALL") {
+      hasAllScopeGrant = true;
+      scopedOuPathSet.add("/");
+      authorizedScopes.push({
+        mgs_id: scope.mgs_id,
+        mgs_scope_type: "ALL",
+        ou_id: unit?.ou_id ?? scope.mgs_ou_id,
+        ou_name: unit?.ou_name ?? "All Organization Units",
+        ou_materialized_path: "/",
+        mgs_include_children: true,
+      });
+    } else if (unit) {
       scopedOuPathSet.add(unit.ou_materialized_path);
+      authorizedScopes.push({
+        mgs_id: scope.mgs_id,
+        mgs_scope_type: "ASSIGNED",
+        ou_id: unit.ou_id,
+        ou_name: unit.ou_name,
+        ou_materialized_path: unit.ou_materialized_path,
+        mgs_include_children: scope.mgs_include_children,
+      });
     }
   }
 
   const primaryUnit = employee ? unitById.get(employee.emp_ou_id) : undefined;
   const rootUnit = orgUnits.find((u) => u.ou_is_root) ?? orgUnits[0];
 
-  const isGlobalPreview =
-    capabilities.has("org.units.manage") &&
-    capabilities.has("governance.owners.manage") &&
-    capabilities.has("roster.staff.manage");
+  const isOwner = capabilities.has("governance.owners.manage");
+  const isVaultAuthorized = capabilities.has("vault.documents.verify");
+  const isGlobalScope =
+    isOwner ||
+    hasAllScopeGrant ||
+    (isVaultAuthorized && capabilities.has("dashboard.overview.view"));
+  const isOuScopedHr = isVaultAuthorized && !isGlobalScope;
+  const isGlobalPreview = isGlobalScope;
 
-  if (isGlobalPreview && rootUnit) {
-    scopedOuPathSet.add(rootUnit.ou_materialized_path);
+  const mgsScopeType: "ALL" | "ASSIGNED" | "SELF" = isGlobalScope
+    ? "ALL"
+    : authorizedScopes.length > 0
+      ? "ASSIGNED"
+      : "SELF";
+
+  if (isGlobalScope) {
+    scopedOuPathSet.add("/");
   } else if (scopedOuPathSet.size === 0 && primaryUnit) {
     scopedOuPathSet.add(primaryUnit.ou_materialized_path);
   }
 
   const scopedOuPaths = Array.from(scopedOuPathSet);
-  const primaryOuId = primaryUnit?.ou_id ?? rootUnit?.ou_id ?? "ou-hq";
-  const primaryOuPath =
-    scopedOuPaths[0] ??
-    primaryUnit?.ou_materialized_path ??
-    rootUnit?.ou_materialized_path ??
-    "/hq/";
-  const primaryOuName =
-    primaryUnit?.ou_name ?? rootUnit?.ou_name ?? "Headquarters";
+  const primaryAssignedScope = authorizedScopes[0];
+  const primaryOuId = isGlobalScope
+    ? rootUnit?.ou_id ?? "ou-hq"
+    : primaryAssignedScope?.ou_id ??
+      primaryUnit?.ou_id ??
+      rootUnit?.ou_id ??
+      "ou-hq";
+  const primaryOuPath = isGlobalScope
+    ? "/"
+    : primaryAssignedScope?.ou_materialized_path ??
+      primaryUnit?.ou_materialized_path ??
+      rootUnit?.ou_materialized_path ??
+      "/hq/";
+  const primaryOuName = isGlobalScope
+    ? "All Organization Units"
+    : primaryAssignedScope?.ou_name ??
+      primaryUnit?.ou_name ??
+      rootUnit?.ou_name ??
+      "Headquarters";
 
   const empId = employee?.emp_id ?? "";
   const tree = empId
@@ -494,21 +709,37 @@ export function resolveActiveMemberContext(params: {
         allReportEmpIds: [],
       };
 
-  const homeRoute: "/dashboard" | "/team" | "/me" = isGlobalPreview
+  const teamScopeMode: TeamScopeMode = isGlobalScope
+    ? "GLOBAL_PREVIEW"
+    : isOuScopedHr
+      ? "ASSIGNED_OU_PREVIEW"
+      : capabilities.has("team.floor.view")
+        ? "REPORTING_TREE"
+        : "NONE";
+
+  const homeRoute: WorkspaceHomeRoute = isOwner
     ? "/dashboard"
-    : capabilities.has("team.floor.view")
-      ? "/team"
-      : "/me";
+    : isVaultAuthorized
+      ? "/vault"
+      : capabilities.has("team.floor.view")
+        ? "/team"
+        : "/me";
 
   return {
     mem_id: activeMembership?.mem_id ?? actorMemId,
     emp_id: empId,
     emp_code: employee?.emp_code ?? "",
     emp_legal_full_name: employee?.emp_legal_full_name ?? "Workspace Member",
-    grp_code: primaryGroup?.grp_code ?? activeMembership?.mem_primary_grp_code ?? "EMPLOYEE",
+    grp_code:
+      primaryGroup?.grp_code ??
+      activeMembership?.mem_primary_grp_code ??
+      "EMPLOYEE",
     grp_name: primaryGroup?.grp_name ?? "Workspace Member",
     grp_privilege_rank: primaryGroup?.grp_rank ?? 0,
     mem_aal2_verified: activeMembership?.mem_aal2_verified ?? false,
+    mem_is_dpo: activeMembership?.mem_is_dpo === true,
+    mgs_scope_type: mgsScopeType,
+    authorizedScopes,
     capabilities,
     scopedOuPaths,
     primaryOuId,
@@ -516,7 +747,11 @@ export function resolveActiveMemberContext(params: {
     primaryOuName,
     reportsToEmpId: employee?.emp_reports_to_emp_id ?? null,
     isAttendanceTracked: employee?.is_attendance_tracked ?? false,
+    isOwner,
+    isGlobalScope,
     isGlobalPreview,
+    isOuScopedHr,
+    teamScopeMode,
     homeRoute,
     directReportEmpIds: tree.directReportEmpIds,
     indirectReportEmpIds: tree.indirectReportEmpIds,
@@ -525,8 +760,9 @@ export function resolveActiveMemberContext(params: {
 }
 
 /**
- * Returns the switchable active members seeded from the live tenant roster
- * (`ORG_OWNER`, `PEOPLE_MANAGER`, and `EMPLOYEE`).
+ * Returns the 5 switchable active members seeded from the live tenant roster:
+ * `ORG_OWNER`, Global `PEOPLE_ADMIN`, Scoped `PEOPLE_ADMIN`, `PEOPLE_MANAGER`,
+ * and `EMPLOYEE`.
  */
 export function getSwitchableWorkspaceMembers(params: {
   readonly memberships: readonly WorkspaceMembership[];
@@ -557,15 +793,18 @@ export function getSwitchableWorkspaceMembers(params: {
     const group = groupByCode.get(matchedMembership.mem_primary_grp_code);
     if (!emp || emp.emp_lifecycle_status !== "ACTIVE" || !group) continue;
 
-    const isOwner =
-      group.grp_capabilities.includes("org.units.manage") &&
-      group.grp_capabilities.includes("governance.owners.manage");
+    const isOwner = group.grp_capabilities.includes("governance.owners.manage");
+    const isVaultAuthorized = group.grp_capabilities.includes(
+      "vault.documents.verify"
+    );
     const hasTeamFloor = group.grp_capabilities.includes("team.floor.view");
-    const homeRoute: "/dashboard" | "/team" | "/me" = isOwner
+    const homeRoute: WorkspaceHomeRoute = isOwner
       ? "/dashboard"
-      : hasTeamFloor
-        ? "/team"
-        : "/me";
+      : isVaultAuthorized
+        ? "/vault"
+        : hasTeamFloor
+          ? "/team"
+          : "/me";
 
     results.push({
       mem_id: matchedMembership.mem_id,
@@ -575,7 +814,8 @@ export function getSwitchableWorkspaceMembers(params: {
       grp_name: group.grp_name,
       grp_privilege_rank: group.grp_rank,
       homeRoute,
-      switcherLabel: `${emp.emp_legal_full_name} · ${group.grp_code}`,
+      scopeTag: seed.scopeTag,
+      switcherLabel: `${emp.emp_legal_full_name} · ${seed.displayGroupLabel}`,
     });
   }
 
@@ -583,112 +823,160 @@ export function getSwitchableWorkspaceMembers(params: {
 }
 
 /**
- * Derives authorized sidebar destinations strictly from capabilities:
- * - `ORG_OWNER`: Organization routes + Team Floor Preview + My Workspace (`/me`).
- * - `PEOPLE_MANAGER`: Team Floor (`/team`) + My Workspace (`/me`).
- * - `EMPLOYEE`: ONLY My Workspace (`/me`) — strictly omitting Overview, Org &
- *   Governance, Staff Roster, Operations & Presence, Team Floor, Setup Wizard,
- *   and any company-wide 201 Vault.
+ * Derives authorized sidebar destinations strictly from capabilities and
+ * OU scope grants (never `emp_job_title`, never hardcoded plan names):
+ * - `ORG_OWNER`: Overview, 201 Vault, Onboarding Desk, Org & Governance, Staff
+ *   Roster, Operations & Presence, Team Floor (Preview), My Workspace, Setup Wizard.
+ * - Global `PEOPLE_ADMIN`: 201 Vault (Home), Onboarding Desk, Overview, Org &
+ *   Governance (HR Scope), Staff Roster, Operations & Presence, Team Floor
+ *   (Preview), My Workspace.
+ * - Scoped `PEOPLE_ADMIN`: 201 Vault (Home · OU), Onboarding Desk (OU), Staff
+ *   Roster (OU), Operations & Presence (OU), Team Floor (OU Preview), My Workspace.
+ *   Strictly omits Overview, Org & Governance, and Setup Wizard.
+ * - `PEOPLE_MANAGER`: Team Floor (Home), My Workspace.
+ * - `EMPLOYEE`: ONLY My Workspace (`/me`).
  */
 export function getAuthorizedSidebarNav(
   actor: ActiveMemberContext
 ): readonly AuthorizedNavItem[] {
-  if (actor.isGlobalPreview) {
-    const items: AuthorizedNavItem[] = [
-      {
-        href: "/dashboard",
-        label: "Overview",
-        description: "KPIs & org summary",
-        iconKey: "dashboard",
-      },
-      {
-        href: "/governance",
-        label: "Org & Governance",
-        description: "Units, groups & owners",
-        iconKey: "governance",
-      },
-      {
-        href: "/roster",
-        label: "Staff Roster",
-        description: "Directory & reporting tree",
-        iconKey: "roster",
-      },
-      {
-        href: "/operations",
-        label: "Operations & Presence",
-        description: "Live breaks, shifts & DTR",
-        iconKey: "operations",
-      },
-      {
-        href: "/team",
-        label: "Team Floor",
-        description: "Global manager floor preview",
-        iconKey: "team",
-        badgeText: "Preview",
-      },
-    ];
+  const items: AuthorizedNavItem[] = [];
 
-    if (actor.capabilities.has("self.workspace.view")) {
-      items.push({
-        href: "/me",
-        label: "My Workspace",
-        description: "Personal shift, 201 & status",
-        iconKey: "me",
-        badgeText: "Self",
-      });
-    }
+  if (actor.isOwner) {
+    items.push({
+      href: "/dashboard",
+      label: "Overview",
+      description: "KPIs & org summary",
+      iconKey: "dashboard",
+    });
+  }
 
+  if (actor.capabilities.has("vault.documents.verify")) {
+    items.push({
+      href: "/vault",
+      label: "HR 201 Vault",
+      description: actor.isGlobalScope
+        ? "PEME, retention & ENF (All OUs)"
+        : "OU-scoped 201, PEME & disposal",
+      iconKey: "vault",
+      badgeText: actor.isOuScopedHr ? "OU" : undefined,
+    });
+  }
+
+  if (actor.capabilities.has("onboarding.desk.manage")) {
+    items.push({
+      href: "/onboarding",
+      label: "Onboarding Desk",
+      description: actor.isGlobalScope
+        ? "Pre-boarding, IT & promotion"
+        : "OU pre-boarding & promotion",
+      iconKey: "onboarding",
+      badgeText: actor.isOuScopedHr ? "OU" : undefined,
+    });
+  }
+
+  if (!actor.isOwner && actor.capabilities.has("dashboard.overview.view")) {
+    items.push({
+      href: "/dashboard",
+      label: "Overview",
+      description: "Tenant KPIs & seat summary",
+      iconKey: "dashboard",
+    });
+  }
+
+  if (
+    actor.capabilities.has("org.units.manage") &&
+    actor.capabilities.has("governance.groups.manage")
+  ) {
+    items.push({
+      href: "/governance",
+      label: "Org & Governance",
+      description: actor.isOwner
+        ? "Units, groups & owners"
+        : "OU CRUD & HRBP delegation",
+      iconKey: "governance",
+      badgeText: actor.isOwner ? undefined : "HR Scope",
+    });
+  }
+
+  if (actor.capabilities.has("roster.staff.manage")) {
+    items.push({
+      href: "/roster",
+      label: "Staff Roster",
+      description: actor.isGlobalScope
+        ? "Directory & reporting tree"
+        : "Assigned OU directory",
+      iconKey: "roster",
+      badgeText: actor.isOuScopedHr ? "OU" : undefined,
+    });
+  }
+
+  if (actor.capabilities.has("operations.floor.view")) {
+    items.push({
+      href: "/operations",
+      label: "Operations & Presence",
+      description: actor.isGlobalScope
+        ? "Live breaks, shifts & DTR"
+        : "OU presence, DTR & Sec. 7",
+      iconKey: "operations",
+      badgeText: actor.isOuScopedHr ? "OU" : undefined,
+    });
+  }
+
+  if (actor.capabilities.has("team.floor.view")) {
+    items.push({
+      href: "/team",
+      label: "Team Floor",
+      description:
+        actor.teamScopeMode === "GLOBAL_PREVIEW"
+          ? "Global manager floor preview"
+          : actor.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+            ? "Assigned OU floor preview"
+            : "Presence, shifts & probation",
+      iconKey: "team",
+      badgeText:
+        actor.teamScopeMode === "GLOBAL_PREVIEW"
+          ? "Preview"
+          : actor.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+            ? "OU Preview"
+            : undefined,
+    });
+  }
+
+  if (actor.capabilities.has("self.workspace.view")) {
+    items.push({
+      href: "/me",
+      label: "My Workspace",
+      description:
+        actor.homeRoute === "/me"
+          ? "My shift, 201 files & probation"
+          : "Personal shift, 201 & status",
+      iconKey: "me",
+      badgeText: actor.homeRoute === "/me" ? undefined : "Self",
+    });
+  }
+
+  if (actor.isOwner) {
     items.push({
       href: "/setup",
       label: "Setup Wizard",
       description: "Profile & shift defaults",
       iconKey: "setup",
     });
-
-    return items;
   }
 
-  if (actor.capabilities.has("team.floor.view")) {
-    const items: AuthorizedNavItem[] = [
-      {
-        href: "/team",
-        label: "Team Floor",
-        description: "Presence, shifts & probation",
-        iconKey: "team",
-      },
-    ];
-
-    if (actor.capabilities.has("self.workspace.view")) {
-      items.push({
-        href: "/me",
-        label: "My Workspace",
-        description: "Personal shift, 201 & status",
-        iconKey: "me",
-        badgeText: "Self",
-      });
-    }
-
-    return items;
-  }
-
-  if (actor.capabilities.has("self.workspace.view")) {
-    return [
-      {
-        href: "/me",
-        label: "My Workspace",
-        description: "My shift, 201 files & probation",
-        iconKey: "me",
-      },
-    ];
-  }
-
-  return [];
+  return items;
 }
 
 function normalizeShellRoute(pathname: string): WorkspaceShellRoute | null {
   const clean = pathname.split("?")[0]?.replace(/\/+$/, "") || "/";
   if (clean === "/dashboard" || clean.startsWith("/dashboard/")) {
     return "/dashboard";
+  }
+  if (clean === "/vault" || clean.startsWith("/vault/")) {
+    return "/vault";
+  }
+  if (clean === "/onboarding" || clean.startsWith("/onboarding/")) {
+    return "/onboarding";
   }
   if (clean === "/governance" || clean.startsWith("/governance/")) {
     return "/governance";
@@ -711,20 +999,32 @@ function normalizeShellRoute(pathname: string): WorkspaceShellRoute | null {
   return null;
 }
 
-function resolveFallbackLabel(homeRoute: "/dashboard" | "/team" | "/me"): string {
+export function resolveFallbackLabel(homeRoute: WorkspaceHomeRoute): string {
+  if (homeRoute === "/vault") return "Open 201 Vault";
   if (homeRoute === "/me") return "Open My Workspace";
   if (homeRoute === "/team") return "Open Team Floor";
   return "Open Overview";
 }
 
+function buildActorScopeSummary(actor: ActiveMemberContext): string {
+  if (actor.isOwner) {
+    return "Tenant Global Owner Scope (/) · Full Continuity & Governance";
+  }
+  if (actor.isGlobalScope) {
+    return `Global HR Scope (mgs_scope_type = ALL · /)${actor.mem_is_dpo ? " · DPO" : ""} · AAL2 Active`;
+  }
+  if (actor.isOuScopedHr) {
+    return `Assigned OU Scope (${actor.primaryOuPath} + child units) · Rank ${actor.grp_privilege_rank}`;
+  }
+  if (actor.capabilities.has("team.floor.view")) {
+    return `Reporting Tree: ${actor.reportingTreeEmpIds.length} reports (${actor.directReportEmpIds.length} direct, ${actor.indirectReportEmpIds.length} indirect) · Unit Path ${actor.primaryOuPath}`;
+  }
+  return `SELF (+ Dept Presence) · Unit Path ${actor.primaryOuPath} (${actor.primaryOuName})`;
+}
+
 /**
- * Evaluates the locked `(shell)` route matrix strictly from capability grants:
- * - `/me`: Allowed (Home) for `EMPLOYEE`; Allowed (Self-Service) for
- *   `ORG_OWNER` and `PEOPLE_MANAGER`.
- * - `/team`: Allowed (Home) for `PEOPLE_MANAGER`; Allowed (Global Preview) for
- *   `ORG_OWNER`; hard `403 Forbidden` for `EMPLOYEE`.
- * - `/dashboard`, `/governance`, `/roster`, `/operations`, `/setup`: Allowed
- *   for `ORG_OWNER`; hard `403 Forbidden` for `PEOPLE_MANAGER` and `EMPLOYEE`.
+ * Evaluates the locked `(shell)` route matrix strictly from capability grants
+ * and OU scope types across all 5 personas.
  */
 export function evaluateRouteAccess(
   actor: ActiveMemberContext,
@@ -741,14 +1041,22 @@ export function evaluateRouteAccess(
     };
   }
 
-  const hasTeamFloor = actor.capabilities.has("team.floor.view");
-  const scopeSummary = actor.isGlobalPreview
-    ? `Tenant Global Scope (${actor.primaryOuPath})`
-    : hasTeamFloor
-      ? `Reporting Tree: ${actor.reportingTreeEmpIds.length} reports (${actor.directReportEmpIds.length} direct, ${actor.indirectReportEmpIds.length} indirect) · Unit Path ${actor.primaryOuPath}`
-      : `SELF (+ Dept Presence) · Unit Path ${actor.primaryOuPath} (${actor.primaryOuName})`;
-
+  const scopeSummary = buildActorScopeSummary(actor);
   const fallbackLabel = resolveFallbackLabel(actor.homeRoute);
+
+  const deny = (message: string): WorkspaceRouteGuardDecision => ({
+    allowed: false,
+    httpStatus: 403,
+    code: "403_ROUTE_FORBIDDEN",
+    route,
+    actorGroupCode: actor.grp_code,
+    actorGroupName: actor.grp_name,
+    actorPrivilegeRank: actor.grp_privilege_rank,
+    scopeSummary,
+    fallbackRoute: actor.homeRoute,
+    fallbackLabel,
+    message,
+  });
 
   if (route === "/me") {
     if (actor.capabilities.has("self.workspace.view")) {
@@ -763,100 +1071,177 @@ export function evaluateRouteAccess(
           : `Security group ${actor.grp_code} authorized for personal self-service access on /me.`,
       };
     }
+    return deny(
+      `403 Forbidden: Security group ${actor.grp_code} lacks self.workspace.view capability for /me.`
+    );
+  }
 
-    return {
-      allowed: false,
-      httpStatus: 403,
-      code: "403_ROUTE_FORBIDDEN",
-      route,
-      actorGroupCode: actor.grp_code,
-      actorGroupName: actor.grp_name,
-      actorPrivilegeRank: actor.grp_privilege_rank,
-      scopeSummary,
-      fallbackRoute: actor.homeRoute,
-      fallbackLabel,
-      message: `403 Forbidden: Security group ${actor.grp_code} lacks self.workspace.view capability for /me.`,
-    };
+  if (route === "/vault") {
+    if (actor.capabilities.has("vault.documents.verify")) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/vault",
+        mode: actor.isGlobalScope ? "STANDARD" : "ASSIGNED_OU_PREVIEW",
+        reason: actor.isGlobalScope
+          ? `${actor.grp_code} authorized for tenant-wide HR 201 Vault (/vault).`
+          : `${actor.grp_code} authorized for OU-scoped HR 201 Vault (${actor.primaryOuPath}).`,
+      };
+    }
+    return deny(
+      `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks vault.documents.verify capability for /vault.`
+    );
+  }
+
+  if (route === "/onboarding") {
+    if (actor.capabilities.has("onboarding.desk.manage")) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/onboarding",
+        mode: actor.isGlobalScope ? "STANDARD" : "ASSIGNED_OU_PREVIEW",
+        reason: actor.isGlobalScope
+          ? `${actor.grp_code} authorized for tenant-wide HR Onboarding Oversight Desk (/onboarding).`
+          : `${actor.grp_code} authorized for OU-scoped HR Onboarding Oversight Desk (${actor.primaryOuPath}).`,
+      };
+    }
+    return deny(
+      `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks onboarding.desk.manage capability for /onboarding.`
+    );
   }
 
   if (route === "/team") {
-    if (hasTeamFloor || actor.isGlobalPreview) {
+    if (actor.capabilities.has("team.floor.view")) {
+      const mode =
+        actor.teamScopeMode === "GLOBAL_PREVIEW"
+          ? "GLOBAL_PREVIEW"
+          : actor.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+            ? "ASSIGNED_OU_PREVIEW"
+            : "STANDARD";
       return {
         allowed: true,
         httpStatus: 200,
         route: "/team",
-        mode: actor.isGlobalPreview ? "GLOBAL_PREVIEW" : "STANDARD",
-        reason: actor.isGlobalPreview
-          ? "ORG_OWNER authorized for Team Floor global preview."
-          : "PEOPLE_MANAGER authorized for reporting-tree Team Floor.",
+        mode,
+        reason:
+          mode === "GLOBAL_PREVIEW"
+            ? `${actor.grp_code} authorized for Team Floor global preview.`
+            : mode === "ASSIGNED_OU_PREVIEW"
+              ? `${actor.grp_code} authorized for Team Floor assigned OU preview (${actor.primaryOuPath}).`
+              : "PEOPLE_MANAGER authorized for reporting-tree Team Floor.",
       };
     }
-
-    return {
-      allowed: false,
-      httpStatus: 403,
-      code: "403_ROUTE_FORBIDDEN",
-      route,
-      actorGroupCode: actor.grp_code,
-      actorGroupName: actor.grp_name,
-      actorPrivilegeRank: actor.grp_privilege_rank,
-      scopeSummary,
-      fallbackRoute: actor.homeRoute,
-      fallbackLabel,
-      message: `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) is restricted to SELF (+ Dept Presence) on /me and lacks team.floor.view capability for /team.`,
-    };
+    return deny(
+      `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) is restricted to SELF (+ Dept Presence) on /me and lacks team.floor.view capability for /team.`
+    );
   }
 
-  // `/dashboard`, `/governance`, `/roster`, `/operations`, `/setup` require tenant governance/operations authority
-  const routeAllowed =
-    (route === "/dashboard" && actor.isGlobalPreview) ||
-    (route === "/governance" &&
+  if (route === "/dashboard") {
+    if (actor.capabilities.has("dashboard.overview.view")) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/dashboard",
+        mode: "STANDARD",
+        reason: `Security group ${actor.grp_code} authorized for /dashboard.`,
+      };
+    }
+    return deny(
+      actor.isOuScopedHr
+        ? `403 Forbidden: Scoped HRBP (${actor.grp_code}, rank ${actor.grp_privilege_rank}) is bound to ${actor.primaryOuPath} and cannot access tenant-wide Overview (/dashboard).`
+        : `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks dashboard.overview.view capability for /dashboard.`
+    );
+  }
+
+  if (route === "/governance") {
+    if (
       actor.capabilities.has("org.units.manage") &&
-      actor.capabilities.has("governance.groups.manage")) ||
-    (route === "/roster" && actor.capabilities.has("roster.staff.manage")) ||
-    (route === "/operations" && actor.isGlobalPreview) ||
-    (route === "/setup" && actor.isGlobalPreview);
-
-  if (routeAllowed) {
-    return {
-      allowed: true,
-      httpStatus: 200,
-      route,
-      mode: "STANDARD",
-      reason: `Security group ${actor.grp_code} authorized for ${route}.`,
-    };
+      actor.capabilities.has("governance.groups.manage")
+    ) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/governance",
+        mode: "STANDARD",
+        reason: actor.isOwner
+          ? "ORG_OWNER authorized for full Organization & Governance."
+          : "Global PEOPLE_ADMIN authorized for OU CRUD & Scoped HRBP delegation (owner-only controls remain guarded 403).",
+      };
+    }
+    return deny(
+      actor.isOuScopedHr
+        ? `403 Forbidden: Scoped HRBP (${actor.grp_code}, rank ${actor.grp_privilege_rank}) is limited to assigned unit operations (${actor.primaryOuPath}) and cannot access Org & Governance (/governance).`
+        : `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks governance capabilities for /governance.`
+    );
   }
 
-  return {
-    allowed: false,
-    httpStatus: 403,
-    code: "403_ROUTE_FORBIDDEN",
-    route,
-    actorGroupCode: actor.grp_code,
-    actorGroupName: actor.grp_name,
-    actorPrivilegeRank: actor.grp_privilege_rank,
-    scopeSummary,
-    fallbackRoute: actor.homeRoute,
-    fallbackLabel,
-    message:
-      actor.homeRoute === "/me"
-        ? `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) is restricted to SELF (+ Dept Presence) on /me and cannot access ${route}.`
-        : `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) is restricted to reporting-tree operations on /team and cannot access ${route}.`,
-  };
+  if (route === "/roster") {
+    if (actor.capabilities.has("roster.staff.manage")) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/roster",
+        mode: actor.isGlobalScope ? "STANDARD" : "ASSIGNED_OU_PREVIEW",
+        reason: actor.isGlobalScope
+          ? `${actor.grp_code} authorized for tenant-wide Staff Roster (/roster).`
+          : `${actor.grp_code} authorized for OU-scoped Staff Roster (${actor.primaryOuPath}).`,
+      };
+    }
+    return deny(
+      `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks roster.staff.manage capability for /roster.`
+    );
+  }
+
+  if (route === "/operations") {
+    if (actor.capabilities.has("operations.floor.view")) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/operations",
+        mode: actor.isGlobalScope ? "STANDARD" : "ASSIGNED_OU_PREVIEW",
+        reason: actor.isGlobalScope
+          ? `${actor.grp_code} authorized for full Operations & Presence (/operations).`
+          : `${actor.grp_code} authorized for OU-scoped Operations & Presence (${actor.primaryOuPath}; global shift policy & webhooks read-only).`,
+      };
+    }
+    return deny(
+      `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks operations.floor.view capability for /operations.`
+    );
+  }
+
+  if (route === "/setup") {
+    if (actor.isOwner) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/setup",
+        mode: "STANDARD",
+        reason: "ORG_OWNER authorized for Setup Wizard.",
+      };
+    }
+    return deny(
+      `403 Forbidden: Organization Setup Wizard (/setup) requires ORG_OWNER authority.`
+    );
+  }
+
+  return deny(
+    `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) is not authorized to access ${route}.`
+  );
 }
 
 /**
  * Enforces Anti-Self-Approval (reusing `canResolveDtrException()` from
- * `operations-engine.ts`) AND recursive reporting-tree boundaries on DTR
- * exception approvals/rejections.
+ * `operations-engine.ts`) AND OU scope (for Scoped HRBP) or recursive
+ * reporting-tree boundaries (for `PEOPLE_MANAGER`) on DTR exception approvals.
  */
 export function evaluateTeamDtrResolution(params: {
   readonly actor: ActiveMemberContext;
   readonly targetEmpId: string;
   readonly targetMemId: string;
   readonly employees: readonly AuthzEmployeeNode[];
+  readonly orgUnits?: readonly SetupOrgUnit[];
 }): TeamDtrResolutionDecision {
-  const { actor, targetEmpId, targetMemId, employees } = params;
+  const { actor, targetEmpId, targetMemId, employees, orgUnits } = params;
 
   const selfGuard = canResolveDtrException({
     actorMemId: actor.mem_id,
@@ -880,19 +1265,48 @@ export function evaluateTeamDtrResolution(params: {
     };
   }
 
-  if (!actor.isGlobalPreview) {
-    const inTree = isEmployeeInReportingTree(actor, targetEmpId, employees, {
-      includeSelf: false,
-      allowGlobalPreview: false,
-    });
-    if (!inTree) {
+  if (actor.isGlobalScope) {
+    return {
+      ok: true,
+      httpStatus: 200,
+      message:
+        "Authorized global reviewer passed segregation-of-duties verification.",
+    };
+  }
+
+  if (actor.isOuScopedHr) {
+    const targetEmp = employees.find((emp) => emp.emp_id === targetEmpId);
+    if (
+      !targetEmp ||
+      (orgUnits &&
+        !isOuWithinActorScope(actor, targetEmp.emp_ou_id, orgUnits))
+    ) {
       return {
         ok: false,
         httpStatus: 403,
-        code: "403_OUT_OF_REPORTING_TREE",
-        message: `403 Forbidden: Employee ${targetEmpId} is outside ${actor.emp_legal_full_name}'s recursive reporting tree (emp_reports_to_emp_id). Same-OU non-subordinates remain isolated.`,
+        code: "403_OUT_OF_OU_SCOPE",
+        message: `403 Forbidden (403_OUT_OF_OU_SCOPE): Employee ${targetEmpId} is outside your assigned OU scope (${actor.primaryOuPath}).`,
       };
     }
+    return {
+      ok: true,
+      httpStatus: 200,
+      message:
+        "Authorized OU-scoped HRBP passed segregation-of-duties and OU boundary verification.",
+    };
+  }
+
+  const inTree = isEmployeeInReportingTree(actor, targetEmpId, employees, {
+    includeSelf: false,
+    allowGlobalPreview: false,
+  });
+  if (!inTree) {
+    return {
+      ok: false,
+      httpStatus: 403,
+      code: "403_OUT_OF_REPORTING_TREE",
+      message: `403 Forbidden: Employee ${targetEmpId} is outside ${actor.emp_legal_full_name}'s recursive reporting tree (emp_reports_to_emp_id). Same-OU non-subordinates remain isolated.`,
+    };
   }
 
   return {
@@ -903,11 +1317,17 @@ export function evaluateTeamDtrResolution(params: {
   };
 }
 
-function resolveBreakValidatorActorGroup(
+/**
+ * Maps decoupled capability grants onto `break-validator.ts`'s
+ * `PermissionGroupCode` without inspecting display titles. Ensures both
+ * Global `PEOPLE_ADMIN` and Scoped `PEOPLE_ADMIN_SCOPED` authorize Sec. 7
+ * shortened meal exceptions inside their permitted OU scopes.
+ */
+export function resolveBreakValidatorActorGroup(
   actor: ActiveMemberContext
 ): PermissionGroupCode {
   if (actor.capabilities.has("attendance.shortened_meal.authorize")) {
-    return actor.isGlobalPreview ? "ORG_OWNER" : "PEOPLE_ADMIN";
+    return actor.isOwner ? "ORG_OWNER" : "PEOPLE_ADMIN";
   }
   if (actor.grp_code === "PEOPLE_MANAGER") {
     return "PEOPLE_MANAGER";
@@ -921,16 +1341,10 @@ function resolveBreakValidatorActorGroup(
 /**
  * Evaluates a team member's shift & staggered Break 1 / Meal / Break 2 schedule
  * by enforcing:
- * 1. Recursive reporting-tree scope (`403_OUT_OF_REPORTING_TREE` on out-of-tree staff).
+ * 1. OU scope (for Scoped HRBP) or recursive reporting-tree scope (`PEOPLE_MANAGER`).
  * 2. Philippine Labor Code Art. 85 / Art. 86 / IRR Sec. 7 via
- *    `validateShiftBreakPolicy()` and `computeNsdOverlap()` from `break-validator.ts`
- *    (zero duplicated statutory math):
- *    - `403` if `PEOPLE_MANAGER` attempts a 20–59m shortened meal.
- *    - `422` if meal `<20m` or meal start offset `>300m`.
- *    - Unconditional `brk_is_paid = true` on 5–20m short breaks.
- * 3. US-4.1 staggered short-break bounds:
- *    - Break 1 inside `[shift_start + 60m, meal_start - break1_mins - 30m]`
- *    - Break 2 inside `[meal_end + 60m, shift_end - break2_mins - 30m]`
+ *    `validateShiftBreakPolicy()` and `computeNsdOverlap()` from `break-validator.ts`.
+ * 3. US-4.1 staggered short-break bounds.
  */
 export function evaluateTeamShiftSchedule(
   input: TeamShiftScheduleInput
@@ -1036,27 +1450,52 @@ export function evaluateTeamShiftSchedule(
     };
   }
 
-  if (!input.actor.isGlobalPreview) {
-    const inTree = isEmployeeInReportingTree(
-      input.actor,
-      input.targetEmpId,
-      input.employees,
-      { includeSelf: false, allowGlobalPreview: false }
-    );
-    if (!inTree) {
-      return {
-        ok: false,
-        httpStatus: 403,
-        code: "403_OUT_OF_REPORTING_TREE",
-        message: `403 Forbidden: Cannot schedule shifts for ${input.targetEmpId} — employee is outside your recursive reporting tree (emp_reports_to_emp_id).`,
-        shiftDurationMins,
-        netCompensableMins,
-        break1Validation,
-        mealValidation,
-        break2Validation,
-        bounds,
-        nsd,
-      };
+  if (!input.actor.isGlobalScope) {
+    if (input.actor.isOuScopedHr) {
+      const targetEmp = input.employees.find(
+        (emp) => emp.emp_id === input.targetEmpId
+      );
+      if (
+        !targetEmp ||
+        (input.orgUnits &&
+          !isOuWithinActorScope(input.actor, targetEmp.emp_ou_id, input.orgUnits))
+      ) {
+        return {
+          ok: false,
+          httpStatus: 403,
+          code: "403_OUT_OF_OU_SCOPE",
+          message: `403 Forbidden (403_OUT_OF_OU_SCOPE): Cannot schedule shifts for ${input.targetEmpId} — employee is outside your assigned OU scope (${input.actor.primaryOuPath}).`,
+          shiftDurationMins,
+          netCompensableMins,
+          break1Validation,
+          mealValidation,
+          break2Validation,
+          bounds,
+          nsd,
+        };
+      }
+    } else {
+      const inTree = isEmployeeInReportingTree(
+        input.actor,
+        input.targetEmpId,
+        input.employees,
+        { includeSelf: false, allowGlobalPreview: false }
+      );
+      if (!inTree) {
+        return {
+          ok: false,
+          httpStatus: 403,
+          code: "403_OUT_OF_REPORTING_TREE",
+          message: `403 Forbidden: Cannot schedule shifts for ${input.targetEmpId} — employee is outside your recursive reporting tree (emp_reports_to_emp_id).`,
+          shiftDurationMins,
+          netCompensableMins,
+          break1Validation,
+          mealValidation,
+          break2Validation,
+          bounds,
+          nsd,
+        };
+      }
     }
   }
 
@@ -1173,10 +1612,16 @@ export function evaluatePemeAccessGuard(
   actor: ActiveMemberContext,
   targetEmpId: string
 ): PemeAccessGuardResult {
-  const effectiveGroup = actor.isGlobalPreview
-    ? "PEOPLE_MANAGER (Team Floor Boundary)"
-    : actor.grp_code;
-  const effectiveRank = actor.isGlobalPreview ? 50 : actor.grp_privilege_rank;
+  const effectiveGroup =
+    actor.teamScopeMode === "GLOBAL_PREVIEW" ||
+    actor.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+      ? "PEOPLE_MANAGER (Team Floor Boundary)"
+      : actor.grp_code;
+  const effectiveRank =
+    actor.teamScopeMode === "GLOBAL_PREVIEW" ||
+    actor.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+      ? 50
+      : actor.grp_privilege_rank;
 
   return {
     allowed: false,
@@ -1206,8 +1651,9 @@ export function evaluateProbationRecommendationAuth(params: {
   readonly actor: ActiveMemberContext;
   readonly targetEmpId: string;
   readonly employees: readonly AuthzEmployeeNode[];
+  readonly orgUnits?: readonly SetupOrgUnit[];
 }): ProbationGuardResult {
-  const { actor, targetEmpId, employees } = params;
+  const { actor, targetEmpId, employees, orgUnits } = params;
 
   if (actor.emp_id === targetEmpId) {
     return {
@@ -1228,18 +1674,34 @@ export function evaluateProbationRecommendationAuth(params: {
     };
   }
 
-  if (!actor.isGlobalPreview) {
-    const inTree = isEmployeeInReportingTree(actor, targetEmpId, employees, {
-      includeSelf: false,
-      allowGlobalPreview: false,
-    });
-    if (!inTree) {
-      return {
-        ok: false,
-        httpStatus: 403,
-        code: "403_OUT_OF_REPORTING_TREE",
-        message: `403 Forbidden: Probationer ${targetEmpId} is outside your recursive reporting tree (emp_reports_to_emp_id).`,
-      };
+  if (!actor.isGlobalScope) {
+    if (actor.isOuScopedHr) {
+      const targetEmp = employees.find((emp) => emp.emp_id === targetEmpId);
+      if (
+        !targetEmp ||
+        (orgUnits &&
+          !isOuWithinActorScope(actor, targetEmp.emp_ou_id, orgUnits))
+      ) {
+        return {
+          ok: false,
+          httpStatus: 403,
+          code: "403_OUT_OF_OU_SCOPE",
+          message: `403 Forbidden (403_OUT_OF_OU_SCOPE): Probationer ${targetEmpId} is outside your assigned OU scope (${actor.primaryOuPath}).`,
+        };
+      }
+    } else {
+      const inTree = isEmployeeInReportingTree(actor, targetEmpId, employees, {
+        includeSelf: false,
+        allowGlobalPreview: false,
+      });
+      if (!inTree) {
+        return {
+          ok: false,
+          httpStatus: 403,
+          code: "403_OUT_OF_REPORTING_TREE",
+          message: `403 Forbidden: Probationer ${targetEmpId} is outside your recursive reporting tree (emp_reports_to_emp_id).`,
+        };
+      }
     }
   }
 
@@ -1252,13 +1714,15 @@ export function evaluateProbationRecommendationAuth(params: {
 
 /**
  * Enforces hard `403` split blocking non-HR/Owner roles from setting
- * `evl_final_outcome`.
+ * `evl_final_outcome`, plus OU scoping for Scoped HRBP.
  */
 export function evaluateProbationFinalOutcomeAuth(params: {
   readonly actor: ActiveMemberContext;
   readonly targetEmpId: string;
+  readonly employees?: readonly AuthzEmployeeNode[];
+  readonly orgUnits?: readonly SetupOrgUnit[];
 }): ProbationGuardResult {
-  const { actor, targetEmpId } = params;
+  const { actor, targetEmpId, employees, orgUnits } = params;
 
   if (actor.emp_id === targetEmpId) {
     return {
@@ -1277,6 +1741,21 @@ export function evaluateProbationFinalOutcomeAuth(params: {
       code: "403_FINAL_OUTCOME_HR_ONLY",
       message: `403 Forbidden: Security group ${actor.grp_code} cannot issue final statutory probation outcomes (evl_final_outcome). Only PEOPLE_ADMIN or ORG_OWNER may finalize regularization or non-regularization notices under Labor Code Art. 296.`,
     };
+  }
+
+  if (actor.isOuScopedHr && employees && orgUnits) {
+    const targetEmp = employees.find((emp) => emp.emp_id === targetEmpId);
+    if (
+      !targetEmp ||
+      !isOuWithinActorScope(actor, targetEmp.emp_ou_id, orgUnits)
+    ) {
+      return {
+        ok: false,
+        httpStatus: 403,
+        code: "403_OUT_OF_OU_SCOPE",
+        message: `403 Forbidden (403_OUT_OF_OU_SCOPE): Cannot finalize probation outcome for ${targetEmpId} outside your assigned OU scope (${actor.primaryOuPath}).`,
+      };
+    }
   }
 
   return {
