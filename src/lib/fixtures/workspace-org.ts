@@ -51,13 +51,36 @@ export type WorkspaceCapabilityKey =
   | "probation.outcome.finalize"
   | "vault.documents.verify"
   | "vault.health_peme.read"
-  | "offboarding.revoke.execute";
+  | "offboarding.revoke.execute"
+  | "self.workspace.view"
+  | "self.attendance.punch"
+  | "self.presence.view_ou"
+  | "self.dtr.request_correction"
+  | "self.vault.view_own"
+  | "self.probation.acknowledge";
 
 export interface WorkspaceCapabilityDescriptor {
   readonly key: WorkspaceCapabilityKey;
   readonly label: string;
-  readonly category: "Governance" | "Roster" | "Attendance" | "Compliance";
+  readonly category:
+    | "Governance"
+    | "Roster"
+    | "Attendance"
+    | "Compliance"
+    | "Self-Service";
 }
+
+export const SELF_SERVICE_CAPABILITIES: readonly WorkspaceCapabilityKey[] = [
+  "self.workspace.view",
+  "self.attendance.punch",
+  "self.presence.view_ou",
+  "self.dtr.request_correction",
+  "self.vault.view_own",
+  "self.probation.acknowledge",
+] as const;
+
+export const TRIAL_MAX_FILE_BYTES = 5 * 1024 * 1024;
+export const PAID_MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescriptor[] =
   [
@@ -146,6 +169,36 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
       label: "Read Isolated PEME Records (AAL2)",
       category: "Compliance",
     },
+    {
+      key: "self.workspace.view",
+      label: "Access My Workspace (/me)",
+      category: "Self-Service",
+    },
+    {
+      key: "self.attendance.punch",
+      label: "Self-Service Shift Punch & Breaks",
+      category: "Self-Service",
+    },
+    {
+      key: "self.presence.view_ou",
+      label: "View Department Break Presence",
+      category: "Self-Service",
+    },
+    {
+      key: "self.dtr.request_correction",
+      label: "Submit Own DTR Correction Requests",
+      category: "Self-Service",
+    },
+    {
+      key: "self.vault.view_own",
+      label: "View Own 201 Files & Tier-1 E-Sign",
+      category: "Self-Service",
+    },
+    {
+      key: "self.probation.acknowledge",
+      label: "E-Acknowledge Own Probation Standards",
+      category: "Self-Service",
+    },
   ] as const;
 
 export interface WorkspaceOrganizationProfile {
@@ -198,6 +251,7 @@ export interface WorkspaceEntitlements {
   readonly ent_status: EntitlementStatus;
   readonly ent_seat_cap: number;
   readonly ent_max_org_units: number;
+  readonly ent_max_file_bytes: number;
   readonly ent_can_use_webhooks: boolean;
   readonly ent_capabilities: WorkspaceEntitlementCapabilities;
 }
@@ -336,6 +390,7 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "probation.outcome.finalize",
         "vault.documents.verify",
         "vault.health_peme.read",
+        ...SELF_SERVICE_CAPABILITIES,
       ],
     },
     {
@@ -360,6 +415,7 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "probation.outcome.finalize",
         "vault.documents.verify",
         "vault.health_peme.read",
+        ...SELF_SERVICE_CAPABILITIES,
       ],
     },
     {
@@ -378,6 +434,7 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "attendance.dtr.resolve_reports",
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
+        ...SELF_SERVICE_CAPABILITIES,
       ],
     },
     {
@@ -389,7 +446,7 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "Self-service shift punching, break tracking, personal 201 document copy access, and team presence.",
       grp_rank: 20,
       grp_is_system: true,
-      grp_capabilities: [],
+      grp_capabilities: [...SELF_SERVICE_CAPABILITIES],
     },
     {
       grp_id: "grp-preboarding",
@@ -414,6 +471,7 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
       grp_capabilities: [
         "attendance.shifts.schedule",
         "attendance.breaks.monitor",
+        ...SELF_SERVICE_CAPABILITIES,
       ],
     },
   ];
@@ -699,6 +757,7 @@ export function createInitialWorkspaceOrgSnapshot(): WorkspaceOrgSnapshot {
       ent_status: "TRIAL_ACTIVE",
       ent_seat_cap: 50,
       ent_max_org_units: 25,
+      ent_max_file_bytes: TRIAL_MAX_FILE_BYTES,
       ent_can_use_webhooks: true,
       ent_capabilities: {
         custom_permission_groups: true,

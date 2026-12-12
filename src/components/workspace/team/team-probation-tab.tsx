@@ -837,6 +837,21 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
                     </p>
                   </div>
                 )}
+
+              {activePlan.evl_acknowledged_at && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-teal/35 bg-brand-teal-subtle/60 px-3.5 py-2.5 text-xs text-accent-foreground">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Employee E-Acknowledged ({activePlan.evl_acknowledgment_signature})
+                    </span>
+                  </span>
+                  <span className="font-mono text-[11px]">
+                    {activePlan.evl_acknowledged_at} ·{" "}
+                    {activePlan.evl_acknowledgment_sha256}
+                  </span>
+                </div>
+              )}
             </CardContent>
           </Card>
 

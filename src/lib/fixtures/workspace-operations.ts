@@ -35,7 +35,8 @@ export type OutboxJobStatus = "DELIVERED" | "QUEUED";
 export type DtrExceptionType =
   | "MISSED_CLOCK_OUT"
   | "OVERBREAK_VARIANCE"
-  | "LATE_MEAL_START";
+  | "LATE_MEAL_START"
+  | "INTERRUPTED_MEAL";
 
 export type DtrExceptionStatus = "PENDING" | "APPROVED" | "REJECTED";
 

@@ -18,6 +18,7 @@ import type {
 } from "@/lib/fixtures/org-setup";
 import {
   createInitialWorkspaceOperationsState,
+  type DtrExceptionType,
   type PayrollPayPeriod,
   type RealtimeConnectionMode,
   type WebhookProvider,
@@ -29,6 +30,11 @@ import {
   type WorkspaceOutboxJob,
   type WorkspaceWebhookConfig,
 } from "@/lib/fixtures/workspace-operations";
+import {
+  createInitialWorkspaceSelfServiceState,
+  type WorkspaceSelfDocument,
+  type WorkspaceSelfServiceState,
+} from "@/lib/fixtures/workspace-self-service";
 import {
   createInitialWorkspaceOrgSnapshot,
   type EmploymentType,
@@ -79,6 +85,15 @@ import {
   type ActiveMemberContext,
   type SwitchableWorkspaceMember,
 } from "@/lib/workspace/team-access";
+import {
+  buildTier1CertificateOfCompletion,
+  evaluateSelfPresencePunch,
+  validateProbationAcknowledgment,
+  validateSelfDocumentUpload,
+  validateSelfDtrCorrectionSubmission,
+  validateTier1EsignSubmission,
+  type SelfPresencePunchAction,
+} from "@/lib/workspace/self-service";
 import {
   canArchiveOrgUnit,
   canRemoveOrDemoteOwner,
@@ -215,6 +230,31 @@ export interface FinalizeProbationOutcomeInput {
   readonly finalOutcome: ProbationFinalOutcome;
 }
 
+export interface SubmitSelfDtrExceptionInput {
+  readonly shiftDate: string;
+  readonly excType: DtrExceptionType;
+  readonly requestedAdjustment: string;
+}
+
+export interface UploadSelfDocumentInput {
+  readonly docId: string;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly fileBytes: number;
+}
+
+export interface ExecuteSelfTier1EsignInput {
+  readonly docId: string;
+  readonly consentChecked: boolean;
+  readonly typedSignature: string;
+}
+
+export interface AcknowledgeOwnProbationInput {
+  readonly pplId: string;
+  readonly consentChecked: boolean;
+  readonly typedSignature: string;
+}
+
 export interface WorkspaceStateContextValue {
   readonly organization: WorkspaceOrganizationProfile;
   readonly emailPolicy: WorkspaceEmailPolicy;
@@ -242,6 +282,7 @@ export interface WorkspaceStateContextValue {
   readonly onboardingReadiness: readonly WorkspaceOnboardingReadiness[];
   readonly probationPlans: readonly WorkspaceProbationPlan[];
   readonly probationMilestones: readonly WorkspaceProbationMilestone[];
+  readonly selfServiceDocuments: readonly WorkspaceSelfDocument[];
   readonly switchActiveMember: (memId: string) => WorkspaceActionResult;
   readonly applySetupConfiguration: (
     payload: SetupConfigurationPayload
@@ -310,6 +351,21 @@ export interface WorkspaceStateContextValue {
   readonly finalizeProbationOutcome: (
     input: FinalizeProbationOutcomeInput
   ) => WorkspaceActionResult;
+  readonly submitSelfPresencePunch: (
+    action: SelfPresencePunchAction
+  ) => WorkspaceActionResult;
+  readonly submitSelfDtrException: (
+    input: SubmitSelfDtrExceptionInput
+  ) => WorkspaceActionResult;
+  readonly uploadSelfDocumentMetadata: (
+    input: UploadSelfDocumentInput
+  ) => WorkspaceActionResult;
+  readonly executeSelfTier1Esign: (
+    input: ExecuteSelfTier1EsignInput
+  ) => WorkspaceActionResult;
+  readonly acknowledgeOwnProbationEvaluation: (
+    input: AcknowledgeOwnProbationInput
+  ) => WorkspaceActionResult;
   readonly resetWorkspaceState: () => void;
 }
 
@@ -365,6 +421,10 @@ export function WorkspaceStateProvider({
   const [teamFloor, setTeamFloor] = React.useState<WorkspaceTeamFloorState>(
     () => createInitialWorkspaceTeamFloorState()
   );
+  const [selfService, setSelfService] =
+    React.useState<WorkspaceSelfServiceState>(() =>
+      createInitialWorkspaceSelfServiceState()
+    );
 
   const actorRank = React.useMemo(
     () =>
@@ -2281,10 +2341,564 @@ export function WorkspaceStateProvider({
     [activeMember, snapshot.employees, teamFloor.probationPlans]
   );
 
+  const submitSelfPresencePunch = React.useCallback(
+    (action: SelfPresencePunchAction): WorkspaceActionResult => {
+      const targetEmp = snapshot.employees.find(
+        (e) =>
+          e.emp_id === activeMember.emp_id &&
+          e.emp_lifecycle_status === "ACTIVE"
+      );
+      if (!targetEmp) {
+        return {
+          ok: false,
+          code: "404_EMPLOYEE_NOT_FOUND",
+          message: "Active employee record could not be found.",
+        };
+      }
+
+      const existingRecord = operations.presenceRecords.find(
+        (rec) => rec.att_emp_id === activeMember.emp_id
+      );
+      const currentStatus: OperationalPresenceStatus =
+        existingRecord?.att_presence_status ?? "OFF_SHIFT";
+
+      const decision = evaluateSelfPresencePunch({
+        actor: activeMember,
+        targetEmpId: targetEmp.emp_id,
+        isAttendanceTracked: targetEmp.is_attendance_tracked,
+        currentStatus,
+        action,
+      });
+
+      if (!decision.ok) {
+        return {
+          ok: false,
+          code: decision.code,
+          message: decision.message,
+        };
+      }
+
+      const assignedSchedule = teamFloor.teamShiftSchedules.find(
+        (sch) => sch.sch_emp_id === targetEmp.emp_id
+      );
+      const shortBreakMins =
+        assignedSchedule?.brk1_duration_mins ??
+        snapshot.shiftPolicy.shf_short_break_duration_mins;
+      const mealMins =
+        assignedSchedule?.meal_duration_mins ??
+        snapshot.shiftPolicy.shf_meal_duration_mins;
+      const mealIsPaid =
+        assignedSchedule?.meal_is_paid ?? snapshot.shiftPolicy.shf_meal_is_paid;
+      const shiftLabel = assignedSchedule
+        ? `${assignedSchedule.shf_name} (${assignedSchedule.shf_start_local}–${assignedSchedule.shf_end_local})`
+        : existingRecord?.shf_label ??
+          `${snapshot.shiftPolicy.shf_name} (${snapshot.shiftPolicy.shf_start_local}–${snapshot.shiftPolicy.shf_end_local})`;
+      const shiftDate =
+        assignedSchedule?.sch_shift_date ??
+        existingRecord?.att_shift_date ??
+        "2026-12-12";
+      const ianaTimezone =
+        assignedSchedule?.shf_iana_timezone ??
+        existingRecord?.att_iana_timezone ??
+        snapshot.organization.org_default_timezone;
+
+      const unitName =
+        snapshot.orgUnits.find((u) => u.ou_id === targetEmp.emp_ou_id)
+          ?.ou_name ?? activeMember.primaryOuName;
+      const nowUtc = new Date().toISOString();
+      const baseMinutes = 900; // Deterministic 15:00 local anchor for return projection
+      const existingBreakIds = operations.presenceRecords
+        .map((r) => r.brk_active_id)
+        .filter((id): id is string => id !== null);
+
+      let expectedReturnLocal: string | null = null;
+      let nextBreakType: WorkspaceAttendancePresence["brk_type"] = null;
+      let nextPlannedMins: number | null = null;
+      let nextBreakId: string | null = null;
+      let webhookEventType: WebhookSubscribedEvent | null = null;
+      let transitionLabel = decision.message;
+
+      if (action === "START_SHORT_BREAK") {
+        expectedReturnLocal = formatMinutesToLocalTime(
+          baseMinutes + shortBreakMins
+        );
+        nextBreakType = "SHORT_BREAK_PAID";
+        nextPlannedMins = shortBreakMins;
+        nextBreakId = nextSequentialId("brk", existingBreakIds);
+        webhookEventType = "BREAK_STARTED";
+        transitionLabel = `Started ${shortBreakMins}m Paid Break (expected return ${expectedReturnLocal})`;
+      } else if (action === "START_MEAL_BREAK") {
+        expectedReturnLocal = formatMinutesToLocalTime(baseMinutes + mealMins);
+        nextBreakType = mealIsPaid
+          ? "MEAL_SHORTENED_PAID"
+          : "MEAL_REGULAR_UNPAID";
+        nextPlannedMins = mealMins;
+        nextBreakId = nextSequentialId("brk", existingBreakIds);
+        webhookEventType = "BREAK_STARTED";
+        transitionLabel = `Started ${mealMins}m Meal Break (expected return ${expectedReturnLocal})`;
+      } else if (action === "BACK_TO_WORK") {
+        webhookEventType = "BACK_TO_WORK";
+        transitionLabel = "Back to Work — live presence synced to WORKING";
+      } else if (action === "CLOCK_IN") {
+        webhookEventType = "BACK_TO_WORK";
+        transitionLabel = `Clocked In (${shiftDate}, ${ianaTimezone}) — live presence synced to WORKING`;
+      } else {
+        transitionLabel = `Clocked Out (${shiftDate}, ${ianaTimezone}) — live presence synced to CLOCKED_OUT`;
+      }
+
+      const nextRecord: WorkspaceAttendancePresence = existingRecord
+        ? {
+            ...existingRecord,
+            shf_label: shiftLabel,
+            att_shift_date: shiftDate,
+            att_iana_timezone: ianaTimezone,
+            att_presence_status: decision.nextStatus,
+            att_expected_return_local: expectedReturnLocal,
+            att_overbreak_mins: 0,
+            brk_active_id: nextBreakId,
+            brk_type: nextBreakType,
+            brk_planned_mins: nextPlannedMins,
+            att_last_updated_utc: nowUtc,
+          }
+        : {
+            att_id: nextSequentialId(
+              "att",
+              operations.presenceRecords.map((r) => r.att_id)
+            ),
+            att_org_id: snapshot.organization.org_id,
+            att_emp_id: targetEmp.emp_id,
+            shf_id: assignedSchedule?.sch_id ?? "shf-self-001",
+            shf_label: shiftLabel,
+            att_shift_date: shiftDate,
+            att_iana_timezone: ianaTimezone,
+            att_presence_status: decision.nextStatus,
+            att_expected_return_local: expectedReturnLocal,
+            att_overbreak_mins: 0,
+            brk_active_id: nextBreakId,
+            brk_type: nextBreakType,
+            brk_planned_mins: nextPlannedMins,
+            att_last_updated_utc: nowUtc,
+          };
+
+      const endpointCheck = validateWebhookEndpoint(
+        operations.webhookConfig.pol_webhook_url
+      );
+      const shouldDispatchWebhook =
+        webhookEventType !== null &&
+        snapshot.entitlements.ent_can_use_webhooks &&
+        operations.webhookConfig.pol_webhook_enabled &&
+        operations.webhookConfig.pol_webhook_events[webhookEventType] &&
+        endpointCheck.ok;
+
+      let createdOutboxJob: WorkspaceOutboxJob | null = null;
+      if (shouldDispatchWebhook && webhookEventType && endpointCheck.ok) {
+        const dto = buildSpiStrippedPresenceDto(
+          {
+            eventType: webhookEventType,
+            displayName: targetEmp.emp_legal_full_name,
+            presenceStatus: decision.nextStatus,
+            expectedReturnTime: expectedReturnLocal,
+            shiftDate,
+            emittedAtUtc: nowUtc,
+          },
+          unitName
+        );
+        createdOutboxJob = {
+          obx_id: nextSequentialId(
+            "obx",
+            operations.outboxJobs.map((job) => job.obx_id)
+          ),
+          obx_org_id: snapshot.organization.org_id,
+          obx_provider: operations.webhookConfig.pol_webhook_provider,
+          obx_endpoint_host: endpointCheck.hostname,
+          obx_event_type: webhookEventType,
+          obx_status: "DELIVERED",
+          obx_payload_json: JSON.stringify(dto, null, 2),
+          obx_created_at: nowUtc,
+        };
+      }
+
+      setOperations((prev) => ({
+        ...prev,
+        presenceRecords: existingRecord
+          ? prev.presenceRecords.map((rec) =>
+              rec.att_emp_id === targetEmp.emp_id ? nextRecord : rec
+            )
+          : [...prev.presenceRecords, nextRecord],
+        outboxJobs: createdOutboxJob
+          ? [createdOutboxJob, ...prev.outboxJobs]
+          : prev.outboxJobs,
+      }));
+
+      return {
+        ok: true,
+        message: `${targetEmp.emp_legal_full_name}: ${transitionLabel}.`,
+      };
+    },
+    [
+      activeMember,
+      operations.outboxJobs,
+      operations.presenceRecords,
+      operations.webhookConfig,
+      snapshot.employees,
+      snapshot.entitlements.ent_can_use_webhooks,
+      snapshot.orgUnits,
+      snapshot.organization.org_default_timezone,
+      snapshot.organization.org_id,
+      snapshot.shiftPolicy.shf_end_local,
+      snapshot.shiftPolicy.shf_meal_duration_mins,
+      snapshot.shiftPolicy.shf_meal_is_paid,
+      snapshot.shiftPolicy.shf_name,
+      snapshot.shiftPolicy.shf_short_break_duration_mins,
+      snapshot.shiftPolicy.shf_start_local,
+      teamFloor.teamShiftSchedules,
+    ]
+  );
+
+  const submitSelfDtrException = React.useCallback(
+    (input: SubmitSelfDtrExceptionInput): WorkspaceActionResult => {
+      const check = validateSelfDtrCorrectionSubmission({
+        actor: activeMember,
+        shiftDate: input.shiftDate,
+        excType: input.excType,
+        requestedAdjustment: input.requestedAdjustment,
+        employees: snapshot.employees,
+      });
+
+      if (!check.ok) {
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      const nextExcId = nextSequentialId(
+        "exc",
+        operations.dtrExceptions.map((exc) => exc.exc_id)
+      );
+      const nowUtc = new Date().toISOString();
+
+      const createdException: WorkspaceDtrException = {
+        exc_id: nextExcId,
+        exc_org_id: snapshot.organization.org_id,
+        exc_emp_id: activeMember.emp_id,
+        exc_mem_id: activeMember.mem_id,
+        exc_ou_id: activeMember.primaryOuId,
+        att_shift_date: input.shiftDate.trim(),
+        exc_type: input.excType,
+        exc_type_label: check.typeLabel,
+        exc_requested_adjustment: check.cleanedAdjustment,
+        exc_status: "PENDING",
+        exc_submitted_at_utc: nowUtc,
+        exc_resolution_note: null,
+        exc_resolved_by_mem_id: null,
+        exc_resolved_at_utc: null,
+      };
+
+      setOperations((prev) => ({
+        ...prev,
+        dtrExceptions: [createdException, ...prev.dtrExceptions],
+      }));
+
+      return {
+        ok: true,
+        message: `Submitted DTR correction (${nextExcId} · ${check.typeLabel}) as PENDING. Routed strictly to ${check.approver.approverName} for independent review.`,
+      };
+    },
+    [
+      activeMember,
+      operations.dtrExceptions,
+      snapshot.employees,
+      snapshot.organization.org_id,
+    ]
+  );
+
+  const uploadSelfDocumentMetadata = React.useCallback(
+    (input: UploadSelfDocumentInput): WorkspaceActionResult => {
+      const targetDoc = selfService.documents.find(
+        (doc) => doc.doc_id === input.docId
+      );
+      if (!targetDoc) {
+        return {
+          ok: false,
+          code: "404_DOCUMENT_NOT_FOUND",
+          message: "Requested 201 document slot could not be found.",
+        };
+      }
+
+      const check = validateSelfDocumentUpload({
+        actor: activeMember,
+        doc: targetDoc,
+        fileName: input.fileName,
+        mimeType: input.mimeType,
+        fileBytes: input.fileBytes,
+        maxFileBytes: snapshot.entitlements.ent_max_file_bytes,
+      });
+
+      if (!check.ok) {
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      const nowUtc = new Date().toISOString();
+
+      setSelfService((prev) => ({
+        ...prev,
+        documents: prev.documents.map((doc) =>
+          doc.doc_id === input.docId
+            ? {
+                ...doc,
+                doc_status: "SUBMITTED",
+                doc_file_name: check.normalizedFileName,
+                doc_mime_type: check.normalizedMimeType,
+                doc_file_bytes: check.fileBytes,
+                doc_submitted_at_utc: nowUtc,
+                doc_rejection_reason: null,
+                doc_sha256_preview: check.sha256Preview,
+              }
+            : doc
+        ),
+      }));
+
+      return {
+        ok: true,
+        message: check.message,
+      };
+    },
+    [
+      activeMember,
+      selfService.documents,
+      snapshot.entitlements.ent_max_file_bytes,
+    ]
+  );
+
+  const executeSelfTier1Esign = React.useCallback(
+    (input: ExecuteSelfTier1EsignInput): WorkspaceActionResult => {
+      const targetDoc = selfService.documents.find(
+        (doc) => doc.doc_id === input.docId
+      );
+      if (!targetDoc) {
+        return {
+          ok: false,
+          code: "404_DOCUMENT_NOT_FOUND",
+          message: "Requested 201 e-sign document could not be found.",
+        };
+      }
+
+      const check = validateTier1EsignSubmission({
+        actor: activeMember,
+        doc: targetDoc,
+        consentChecked: input.consentChecked,
+        typedSignature: input.typedSignature,
+      });
+
+      if (!check.ok) {
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      const signerEmp = snapshot.employees.find(
+        (emp) => emp.emp_id === activeMember.emp_id
+      );
+      const nowUtc = new Date().toISOString();
+      const esgId =
+        targetDoc.esg_id ??
+        nextSequentialId(
+          "esg-me",
+          selfService.documents
+            .map((d) => d.esg_id)
+            .filter((id): id is string => id !== null)
+        );
+
+      const certificate = buildTier1CertificateOfCompletion({
+        actor: activeMember,
+        signerEmail:
+          signerEmp?.emp_email ??
+          `${activeMember.emp_code.toLowerCase()}@cebuwave.example`,
+        docId: targetDoc.doc_id,
+        esgId,
+        tplCode: targetDoc.doc_tpl_code,
+        tplVersion: targetDoc.doc_tpl_version,
+        typedSignature: check.cleanedSignature,
+        signedAtUtc: nowUtc,
+      });
+
+      const signedFilename = `${activeMember.emp_code}-${targetDoc.doc_tpl_code.toLowerCase()}-signed.pdf`;
+
+      setSelfService((prev) => ({
+        ...prev,
+        documents: prev.documents.map((doc) =>
+          doc.doc_id === input.docId
+            ? {
+                ...doc,
+                doc_status: "VERIFIED",
+                doc_file_name: signedFilename,
+                doc_mime_type: "application/pdf",
+                doc_file_bytes: 284_160,
+                doc_submitted_at_utc: nowUtc,
+                doc_verified_by_name: "RA 8792 Electronic Seal",
+                doc_verified_at_utc: nowUtc,
+                doc_sha256_preview: certificate.esg_pdf_sha256_hash,
+                esg_id: esgId,
+                esg_certificate: certificate,
+              }
+            : doc
+        ),
+      }));
+
+      return {
+        ok: true,
+        message: `Executed Tier-1 RA 8792 e-signature for "${targetDoc.doc_title}". Frozen digest ${certificate.esg_pdf_sha256_hash} and Certificate of Completion saved to your 201 files.`,
+      };
+    },
+    [activeMember, selfService.documents, snapshot.employees]
+  );
+
+  const acknowledgeOwnProbationEvaluation = React.useCallback(
+    (input: AcknowledgeOwnProbationInput): WorkspaceActionResult => {
+      const targetPlan = teamFloor.probationPlans.find(
+        (plan) => plan.ppl_id === input.pplId
+      );
+      if (!targetPlan) {
+        return {
+          ok: false,
+          code: "404_PROBATION_PLAN_NOT_FOUND",
+          message: "Probation plan could not be found.",
+        };
+      }
+
+      const check = validateProbationAcknowledgment({
+        actor: activeMember,
+        plan: targetPlan,
+        consentChecked: input.consentChecked,
+        typedSignature: input.typedSignature,
+      });
+
+      if (!check.ok) {
+        return {
+          ok: false,
+          code: check.code,
+          message: check.message,
+        };
+      }
+
+      const signerEmp = snapshot.employees.find(
+        (emp) => emp.emp_id === activeMember.emp_id
+      );
+      const nowUtc = new Date().toISOString();
+      const receiptDocId = nextSequentialId(
+        "doc-me-evl",
+        selfService.documents.map((d) => d.doc_id)
+      );
+      const receiptEsgId = nextSequentialId(
+        "esg-evl",
+        selfService.documents
+          .map((d) => d.esg_id)
+          .filter((id): id is string => id !== null)
+      );
+
+      const certificate = buildTier1CertificateOfCompletion({
+        actor: activeMember,
+        signerEmail:
+          signerEmp?.emp_email ??
+          `${activeMember.emp_code.toLowerCase()}@cebuwave.example`,
+        docId: receiptDocId,
+        esgId: receiptEsgId,
+        tplCode: "TPL-PROB-EVAL-ACK",
+        tplVersion: targetPlan.ppl_locked_criteria_json.rubricVersion,
+        typedSignature: check.cleanedSignature,
+        signedAtUtc: nowUtc,
+      });
+
+      const recommendationSummary = targetPlan.evl_manager_recommendation
+        ? `Manager Recommendation: ${targetPlan.evl_manager_recommendation}. Supervisor Notes: "${targetPlan.evl_supervisor_notes ?? "Recorded on Team Floor"}".`
+        : "Month-5 Formal Regularization Review acknowledged against locked Day-1 standards (pending manager recommendation entry).";
+
+      const outcomeSummary = targetPlan.evl_final_outcome
+        ? `Final Statutory Outcome: ${targetPlan.evl_final_outcome} (finalized by ${targetPlan.evl_finalized_by_mem_id}).`
+        : "Final statutory outcome remains subject to HR/Owner written notice prior to the 180-day ceiling.";
+
+      const receiptDocument: WorkspaceSelfDocument = {
+        doc_id: receiptDocId,
+        doc_org_id: snapshot.organization.org_id,
+        doc_emp_id: activeMember.emp_id,
+        doc_ou_id: targetPlan.ppl_ou_id,
+        doc_tpl_code: "TPL-PROB-EVAL-ACK",
+        doc_tpl_version: targetPlan.ppl_locked_criteria_json.rubricVersion,
+        doc_title: `Probation Evaluation E-Acknowledgment Receipt (${targetPlan.ppl_track_code})`,
+        doc_status: "VERIFIED",
+        doc_retention_class: "CIVIL_CONTRACT_4Y",
+        doc_retention_until: "2030-12-12",
+        doc_waiver_days_remaining: null,
+        doc_waiver_window_days: null,
+        doc_rejection_reason: null,
+        doc_file_name: `${activeMember.emp_code}-probation-ack-${targetPlan.ppl_id}.pdf`,
+        doc_mime_type: "application/pdf",
+        doc_file_bytes: 214_400,
+        doc_submitted_at_utc: nowUtc,
+        doc_verified_by_name: "RA 8792 Evaluation Receipt Seal",
+        doc_verified_at_utc: nowUtc,
+        doc_sha256_preview: certificate.esg_pdf_sha256_hash,
+        tpl_requires_esign: true,
+        tpl_requires_notarization: false,
+        esg_id: receiptEsgId,
+        esg_tier: "TIER_1_RA8792",
+        esg_body_clauses: [
+          `Locked Day-1 Standards Hash: ${targetPlan.ppl_locked_criteria_sha256} (180-day ceiling ${targetPlan.ppl_ceiling_end_date}).`,
+          recommendationSummary,
+          outcomeSummary,
+        ],
+        esg_certificate: certificate,
+        esg_enf_accredited_providers: [],
+      };
+
+      setTeamFloor((prev) => ({
+        ...prev,
+        probationPlans: prev.probationPlans.map((plan) =>
+          plan.ppl_id === input.pplId
+            ? {
+                ...plan,
+                evl_acknowledged_at: nowUtc,
+                evl_acknowledged_by_mem_id: activeMember.mem_id,
+                evl_acknowledgment_signature: check.cleanedSignature,
+                evl_acknowledgment_sha256: certificate.esg_pdf_sha256_hash,
+                evl_acknowledgment_receipt_doc_id: receiptDocId,
+              }
+            : plan
+        ),
+      }));
+
+      setSelfService((prev) => ({
+        ...prev,
+        documents: [receiptDocument, ...prev.documents],
+      }));
+
+      return {
+        ok: true,
+        message: `Recorded probation evaluation e-acknowledgment (${certificate.esg_pdf_sha256_hash}) and appended receipt ${receiptDocId} to your 201 Vault under CIVIL_CONTRACT_4Y.`,
+      };
+    },
+    [
+      activeMember,
+      selfService.documents,
+      snapshot.employees,
+      snapshot.organization.org_id,
+      teamFloor.probationPlans,
+    ]
+  );
+
   const resetWorkspaceState = React.useCallback(() => {
     setSnapshot(createInitialWorkspaceOrgSnapshot());
     setOperations(createInitialWorkspaceOperationsState());
     setTeamFloor(createInitialWorkspaceTeamFloorState());
+    setSelfService(createInitialWorkspaceSelfServiceState());
   }, []);
 
   const value = React.useMemo<WorkspaceStateContextValue>(
@@ -2315,6 +2929,7 @@ export function WorkspaceStateProvider({
       onboardingReadiness: teamFloor.onboardingReadiness,
       probationPlans: teamFloor.probationPlans,
       probationMilestones: teamFloor.probationMilestones,
+      selfServiceDocuments: selfService.documents,
       switchActiveMember,
       applySetupConfiguration,
       addOrgUnit,
@@ -2340,12 +2955,18 @@ export function WorkspaceStateProvider({
       saveTeamShiftSchedule,
       submitProbationRecommendation,
       finalizeProbationOutcome,
+      submitSelfPresencePunch,
+      submitSelfDtrException,
+      uploadSelfDocumentMetadata,
+      executeSelfTier1Esign,
+      acknowledgeOwnProbationEvaluation,
       resetWorkspaceState,
     }),
     [
       snapshot,
       operations,
       teamFloor,
+      selfService,
       actorRank,
       activeMember,
       switchableMembers,
@@ -2374,6 +2995,11 @@ export function WorkspaceStateProvider({
       saveTeamShiftSchedule,
       submitProbationRecommendation,
       finalizeProbationOutcome,
+      submitSelfPresencePunch,
+      submitSelfDtrException,
+      uploadSelfDocumentMetadata,
+      executeSelfTier1Esign,
+      acknowledgeOwnProbationEvaluation,
       resetWorkspaceState,
     ]
   );

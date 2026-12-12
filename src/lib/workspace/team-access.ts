@@ -47,6 +47,7 @@ export type WorkspaceShellRoute =
   | "/roster"
   | "/operations"
   | "/team"
+  | "/me"
   | "/setup";
 
 export type WorkspaceNavIconKey =
@@ -55,6 +56,7 @@ export type WorkspaceNavIconKey =
   | "roster"
   | "operations"
   | "team"
+  | "me"
   | "setup";
 
 export interface AuthorizedNavItem {
@@ -93,11 +95,14 @@ export interface ActiveMemberContext {
   readonly mem_aal2_verified: boolean;
   readonly capabilities: ReadonlySet<WorkspaceCapabilityKey>;
   readonly scopedOuPaths: readonly string[];
+  readonly primaryOuId: string;
   readonly primaryOuPath: string;
   readonly primaryOuName: string;
+  readonly reportsToEmpId: string | null;
+  readonly isAttendanceTracked: boolean;
   /** True for tenant-wide governance/roster owners previewing `/team` globally. */
   readonly isGlobalPreview: boolean;
-  readonly homeRoute: "/dashboard" | "/team";
+  readonly homeRoute: "/dashboard" | "/team" | "/me";
   readonly directReportEmpIds: readonly string[];
   readonly indirectReportEmpIds: readonly string[];
   readonly reportingTreeEmpIds: readonly string[];
@@ -110,7 +115,7 @@ export interface SwitchableWorkspaceMember {
   readonly grp_code: string;
   readonly grp_name: string;
   readonly grp_privilege_rank: number;
-  readonly homeRoute: "/dashboard" | "/team";
+  readonly homeRoute: "/dashboard" | "/team" | "/me";
   readonly switcherLabel: string;
 }
 
@@ -119,7 +124,7 @@ export type WorkspaceRouteGuardDecision =
       readonly allowed: true;
       readonly httpStatus: 200;
       readonly route: WorkspaceShellRoute;
-      readonly mode: "STANDARD" | "GLOBAL_PREVIEW";
+      readonly mode: "STANDARD" | "GLOBAL_PREVIEW" | "SELF_SERVICE";
       readonly reason: string;
     }
   | {
@@ -131,7 +136,7 @@ export type WorkspaceRouteGuardDecision =
       readonly actorGroupName: string;
       readonly actorPrivilegeRank: number;
       readonly scopeSummary: string;
-      readonly fallbackRoute: "/team" | "/dashboard";
+      readonly fallbackRoute: "/dashboard" | "/team" | "/me";
       readonly fallbackLabel: string;
       readonly message: string;
     };
@@ -241,7 +246,8 @@ export type ProbationGuardResult =
 
 /**
  * Ordered primary group allowlist for the in-memory Active Member Switcher.
- * Extensible for `PEOPLE_ADMIN` and `EMPLOYEE` in future updates.
+ * Covers `ORG_OWNER`, `PEOPLE_MANAGER`, and `EMPLOYEE` (extensible for
+ * `PEOPLE_ADMIN` in future updates).
  */
 const SWITCHABLE_GROUP_SEEDS: readonly {
   readonly grpCode: string;
@@ -249,6 +255,7 @@ const SWITCHABLE_GROUP_SEEDS: readonly {
 }[] = [
   { grpCode: "ORG_OWNER", preferredMemId: "mem-001" },
   { grpCode: "PEOPLE_MANAGER", preferredMemId: "mem-004" },
+  { grpCode: "EMPLOYEE", preferredMemId: "mem-007" },
 ];
 
 function parseStartLocalToMinutes(timeStr: string): number {
@@ -469,6 +476,7 @@ export function resolveActiveMemberContext(params: {
   }
 
   const scopedOuPaths = Array.from(scopedOuPathSet);
+  const primaryOuId = primaryUnit?.ou_id ?? rootUnit?.ou_id ?? "ou-hq";
   const primaryOuPath =
     scopedOuPaths[0] ??
     primaryUnit?.ou_materialized_path ??
@@ -486,9 +494,11 @@ export function resolveActiveMemberContext(params: {
         allReportEmpIds: [],
       };
 
-  const homeRoute: "/dashboard" | "/team" = isGlobalPreview
+  const homeRoute: "/dashboard" | "/team" | "/me" = isGlobalPreview
     ? "/dashboard"
-    : "/team";
+    : capabilities.has("team.floor.view")
+      ? "/team"
+      : "/me";
 
   return {
     mem_id: activeMembership?.mem_id ?? actorMemId,
@@ -501,8 +511,11 @@ export function resolveActiveMemberContext(params: {
     mem_aal2_verified: activeMembership?.mem_aal2_verified ?? false,
     capabilities,
     scopedOuPaths,
+    primaryOuId,
     primaryOuPath,
     primaryOuName,
+    reportsToEmpId: employee?.emp_reports_to_emp_id ?? null,
+    isAttendanceTracked: employee?.is_attendance_tracked ?? false,
     isGlobalPreview,
     homeRoute,
     directReportEmpIds: tree.directReportEmpIds,
@@ -513,8 +526,7 @@ export function resolveActiveMemberContext(params: {
 
 /**
  * Returns the switchable active members seeded from the live tenant roster
- * (`ORG_OWNER` + `PEOPLE_MANAGER`), cleanly extensible for `PEOPLE_ADMIN` and
- * `EMPLOYEE`.
+ * (`ORG_OWNER`, `PEOPLE_MANAGER`, and `EMPLOYEE`).
  */
 export function getSwitchableWorkspaceMembers(params: {
   readonly memberships: readonly WorkspaceMembership[];
@@ -548,6 +560,12 @@ export function getSwitchableWorkspaceMembers(params: {
     const isOwner =
       group.grp_capabilities.includes("org.units.manage") &&
       group.grp_capabilities.includes("governance.owners.manage");
+    const hasTeamFloor = group.grp_capabilities.includes("team.floor.view");
+    const homeRoute: "/dashboard" | "/team" | "/me" = isOwner
+      ? "/dashboard"
+      : hasTeamFloor
+        ? "/team"
+        : "/me";
 
     results.push({
       mem_id: matchedMembership.mem_id,
@@ -556,7 +574,7 @@ export function getSwitchableWorkspaceMembers(params: {
       grp_code: group.grp_code,
       grp_name: group.grp_name,
       grp_privilege_rank: group.grp_rank,
-      homeRoute: isOwner ? "/dashboard" : "/team",
+      homeRoute,
       switcherLabel: `${emp.emp_legal_full_name} · ${group.grp_code}`,
     });
   }
@@ -565,15 +583,18 @@ export function getSwitchableWorkspaceMembers(params: {
 }
 
 /**
- * Derives authorized sidebar destinations strictly from capabilities.
- * `PEOPLE_MANAGER` sees ONLY `/team` (omitting `/dashboard`, `/governance`,
- * `/roster`, `/operations`, `/setup`, and any HR 201 Vault tab).
+ * Derives authorized sidebar destinations strictly from capabilities:
+ * - `ORG_OWNER`: Organization routes + Team Floor Preview + My Workspace (`/me`).
+ * - `PEOPLE_MANAGER`: Team Floor (`/team`) + My Workspace (`/me`).
+ * - `EMPLOYEE`: ONLY My Workspace (`/me`) — strictly omitting Overview, Org &
+ *   Governance, Staff Roster, Operations & Presence, Team Floor, Setup Wizard,
+ *   and any company-wide 201 Vault.
  */
 export function getAuthorizedSidebarNav(
   actor: ActiveMemberContext
 ): readonly AuthorizedNavItem[] {
   if (actor.isGlobalPreview) {
-    return [
+    const items: AuthorizedNavItem[] = [
       {
         href: "/dashboard",
         label: "Overview",
@@ -605,22 +626,58 @@ export function getAuthorizedSidebarNav(
         iconKey: "team",
         badgeText: "Preview",
       },
-      {
-        href: "/setup",
-        label: "Setup Wizard",
-        description: "Profile & shift defaults",
-        iconKey: "setup",
-      },
     ];
+
+    if (actor.capabilities.has("self.workspace.view")) {
+      items.push({
+        href: "/me",
+        label: "My Workspace",
+        description: "Personal shift, 201 & status",
+        iconKey: "me",
+        badgeText: "Self",
+      });
+    }
+
+    items.push({
+      href: "/setup",
+      label: "Setup Wizard",
+      description: "Profile & shift defaults",
+      iconKey: "setup",
+    });
+
+    return items;
   }
 
   if (actor.capabilities.has("team.floor.view")) {
-    return [
+    const items: AuthorizedNavItem[] = [
       {
         href: "/team",
         label: "Team Floor",
         description: "Presence, shifts & probation",
         iconKey: "team",
+      },
+    ];
+
+    if (actor.capabilities.has("self.workspace.view")) {
+      items.push({
+        href: "/me",
+        label: "My Workspace",
+        description: "Personal shift, 201 & status",
+        iconKey: "me",
+        badgeText: "Self",
+      });
+    }
+
+    return items;
+  }
+
+  if (actor.capabilities.has("self.workspace.view")) {
+    return [
+      {
+        href: "/me",
+        label: "My Workspace",
+        description: "My shift, 201 files & probation",
+        iconKey: "me",
       },
     ];
   }
@@ -645,17 +702,29 @@ function normalizeShellRoute(pathname: string): WorkspaceShellRoute | null {
   if (clean === "/team" || clean.startsWith("/team/")) {
     return "/team";
   }
+  if (clean === "/me" || clean.startsWith("/me/")) {
+    return "/me";
+  }
   if (clean === "/setup" || clean.startsWith("/setup/")) {
     return "/setup";
   }
   return null;
 }
 
+function resolveFallbackLabel(homeRoute: "/dashboard" | "/team" | "/me"): string {
+  if (homeRoute === "/me") return "Open My Workspace";
+  if (homeRoute === "/team") return "Open Team Floor";
+  return "Open Overview";
+}
+
 /**
  * Evaluates the locked `(shell)` route matrix strictly from capability grants:
- * - `/team`: Allowed (Home) for `PEOPLE_MANAGER`; Allowed (Global Preview) for `ORG_OWNER`.
- * - `/dashboard`, `/governance`, `/roster`, `/operations`: Allowed for `ORG_OWNER`;
- *   hard `403 Forbidden` for `PEOPLE_MANAGER`.
+ * - `/me`: Allowed (Home) for `EMPLOYEE`; Allowed (Self-Service) for
+ *   `ORG_OWNER` and `PEOPLE_MANAGER`.
+ * - `/team`: Allowed (Home) for `PEOPLE_MANAGER`; Allowed (Global Preview) for
+ *   `ORG_OWNER`; hard `403 Forbidden` for `EMPLOYEE`.
+ * - `/dashboard`, `/governance`, `/roster`, `/operations`, `/setup`: Allowed
+ *   for `ORG_OWNER`; hard `403 Forbidden` for `PEOPLE_MANAGER` and `EMPLOYEE`.
  */
 export function evaluateRouteAccess(
   actor: ActiveMemberContext,
@@ -672,12 +741,46 @@ export function evaluateRouteAccess(
     };
   }
 
+  const hasTeamFloor = actor.capabilities.has("team.floor.view");
   const scopeSummary = actor.isGlobalPreview
     ? `Tenant Global Scope (${actor.primaryOuPath})`
-    : `Reporting Tree: ${actor.reportingTreeEmpIds.length} reports (${actor.directReportEmpIds.length} direct, ${actor.indirectReportEmpIds.length} indirect) · Unit Path ${actor.primaryOuPath}`;
+    : hasTeamFloor
+      ? `Reporting Tree: ${actor.reportingTreeEmpIds.length} reports (${actor.directReportEmpIds.length} direct, ${actor.indirectReportEmpIds.length} indirect) · Unit Path ${actor.primaryOuPath}`
+      : `SELF (+ Dept Presence) · Unit Path ${actor.primaryOuPath} (${actor.primaryOuName})`;
+
+  const fallbackLabel = resolveFallbackLabel(actor.homeRoute);
+
+  if (route === "/me") {
+    if (actor.capabilities.has("self.workspace.view")) {
+      const isHome = actor.homeRoute === "/me";
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/me",
+        mode: isHome ? "STANDARD" : "SELF_SERVICE",
+        reason: isHome
+          ? `Security group ${actor.grp_code} authorized for Daily Self-Service Workspace (/me).`
+          : `Security group ${actor.grp_code} authorized for personal self-service access on /me.`,
+      };
+    }
+
+    return {
+      allowed: false,
+      httpStatus: 403,
+      code: "403_ROUTE_FORBIDDEN",
+      route,
+      actorGroupCode: actor.grp_code,
+      actorGroupName: actor.grp_name,
+      actorPrivilegeRank: actor.grp_privilege_rank,
+      scopeSummary,
+      fallbackRoute: actor.homeRoute,
+      fallbackLabel,
+      message: `403 Forbidden: Security group ${actor.grp_code} lacks self.workspace.view capability for /me.`,
+    };
+  }
 
   if (route === "/team") {
-    if (actor.capabilities.has("team.floor.view") || actor.isGlobalPreview) {
+    if (hasTeamFloor || actor.isGlobalPreview) {
       return {
         allowed: true,
         httpStatus: 200,
@@ -699,8 +802,8 @@ export function evaluateRouteAccess(
       actorPrivilegeRank: actor.grp_privilege_rank,
       scopeSummary,
       fallbackRoute: actor.homeRoute,
-      fallbackLabel: "Open Authorized Home",
-      message: `403 Forbidden: Security group ${actor.grp_code} lacks team.floor.view capability for /team.`,
+      fallbackLabel,
+      message: `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) is restricted to SELF (+ Dept Presence) on /me and lacks team.floor.view capability for /team.`,
     };
   }
 
@@ -733,9 +836,12 @@ export function evaluateRouteAccess(
     actorGroupName: actor.grp_name,
     actorPrivilegeRank: actor.grp_privilege_rank,
     scopeSummary,
-    fallbackRoute: "/team",
-    fallbackLabel: "Open Team Floor",
-    message: `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) is restricted to reporting-tree operations on /team and cannot access ${route}.`,
+    fallbackRoute: actor.homeRoute,
+    fallbackLabel,
+    message:
+      actor.homeRoute === "/me"
+        ? `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) is restricted to SELF (+ Dept Presence) on /me and cannot access ${route}.`
+        : `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) is restricted to reporting-tree operations on /team and cannot access ${route}.`,
   };
 }
 

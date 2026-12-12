@@ -132,6 +132,11 @@ export interface WorkspaceProbationPlan {
   readonly evl_final_outcome: ProbationFinalOutcome | null;
   readonly evl_finalized_by_mem_id: string | null;
   readonly evl_finalized_at_utc: string | null;
+  readonly evl_acknowledged_at: string | null;
+  readonly evl_acknowledged_by_mem_id: string | null;
+  readonly evl_acknowledgment_signature: string | null;
+  readonly evl_acknowledgment_sha256: string | null;
+  readonly evl_acknowledgment_receipt_doc_id: string | null;
 }
 
 export interface WorkspaceProbationMilestone {
@@ -442,6 +447,11 @@ export function createInitialProbationPlans(): WorkspaceProbationPlan[] {
       evl_final_outcome: null,
       evl_finalized_by_mem_id: null,
       evl_finalized_at_utc: null,
+      evl_acknowledged_at: null,
+      evl_acknowledged_by_mem_id: null,
+      evl_acknowledgment_signature: null,
+      evl_acknowledgment_sha256: null,
+      evl_acknowledgment_receipt_doc_id: null,
     },
     {
       ppl_id: "ppl-002",
@@ -490,6 +500,11 @@ export function createInitialProbationPlans(): WorkspaceProbationPlan[] {
       evl_final_outcome: null,
       evl_finalized_by_mem_id: null,
       evl_finalized_at_utc: null,
+      evl_acknowledged_at: null,
+      evl_acknowledged_by_mem_id: null,
+      evl_acknowledgment_signature: null,
+      evl_acknowledgment_sha256: null,
+      evl_acknowledgment_receipt_doc_id: null,
     },
   ];
 }

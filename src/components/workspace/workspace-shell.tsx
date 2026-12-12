@@ -15,6 +15,7 @@ import {
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
+  UserCheck,
   UserCog,
   Users,
 } from "lucide-react";
@@ -65,6 +66,7 @@ const NAV_ICON_MAP: Record<
   roster: Users,
   operations: Clock,
   team: GitBranch,
+  me: UserCheck,
   setup: SlidersHorizontal,
 };
 
@@ -97,6 +99,8 @@ function SidebarNavigationContent({
   onResetWorkspace,
   showMobileMemberSwitcher = false,
 }: SidebarNavigationContentProps) {
+  const hasTeamFloor = activeMember.capabilities.has("team.floor.view");
+
   return (
     <div className="flex h-full flex-col">
       <div className="space-y-4 px-3 py-4">
@@ -107,8 +111,13 @@ function SidebarNavigationContent({
                 className="size-4 shrink-0 text-brand-indigo"
                 aria-hidden="true"
               />
-            ) : (
+            ) : hasTeamFloor ? (
               <GitBranch
+                className="size-4 shrink-0 text-brand-teal"
+                aria-hidden="true"
+              />
+            ) : (
+              <UserCheck
                 className="size-4 shrink-0 text-brand-teal"
                 aria-hidden="true"
               />
@@ -123,7 +132,7 @@ function SidebarNavigationContent({
             <p className="mt-1 font-mono text-[11px] text-muted-foreground tabular-nums">
               {activeEmployeeCount} / {seatCap} active seats
             </p>
-          ) : (
+          ) : hasTeamFloor ? (
             <div className="mt-1 space-y-0.5">
               <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {activeMember.reportingTreeEmpIds.length} team{" "}
@@ -132,6 +141,15 @@ function SidebarNavigationContent({
                   : "reports"}{" "}
                 ({activeMember.directReportEmpIds.length} direct ·{" "}
                 {activeMember.indirectReportEmpIds.length} indirect)
+              </p>
+              <p className="truncate font-mono text-[10px] text-brand-teal">
+                {activeMember.primaryOuPath}
+              </p>
+            </div>
+          ) : (
+            <div className="mt-1 space-y-0.5">
+              <p className="font-mono text-[11px] text-muted-foreground">
+                SELF (+ Dept Presence) · {activeMember.emp_code}
               </p>
               <p className="truncate font-mono text-[10px] text-brand-teal">
                 {activeMember.primaryOuPath}
@@ -177,7 +195,11 @@ function SidebarNavigationContent({
 
         <nav aria-label="Workspace navigation" className="space-y-1">
           <p className="px-2 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-            {activeMember.isGlobalPreview ? "Organization" : "Team Workspace"}
+            {activeMember.isGlobalPreview
+              ? "Organization"
+              : hasTeamFloor
+                ? "Team Workspace"
+                : "My Workspace"}
           </p>
           <ul className="space-y-1">
             {navItems.map((item) => {
@@ -273,10 +295,10 @@ function SidebarNavigationContent({
 
 /**
  * Role-Adapted Production Workspace Shell wrapping `/dashboard`, `/governance`,
- * `/roster`, `/operations`, and `/team`.
+ * `/roster`, `/operations`, `/team`, and `/me`.
  *
  * Enforces the locked `(shell)` route matrix strictly from decoupled
- * `permission_groups`, `membership_group_scopes`, and recursive
+ * `permission_groups`, `membership_group_scopes`, `emp_id`, and recursive
  * `emp_reports_to_emp_id`, keeping active-member selection strictly in React
  * memory while preserving `<HelpSheet />` in the exact top-right slot
  * (WCAG 3.2.6 Consistent Help).
@@ -324,6 +346,13 @@ export function ProductionWorkspaceShell({
     return map;
   }, [switchableMembers]);
 
+  const hasTeamFloor = activeMember.capabilities.has("team.floor.view");
+  const scopePillLabel = activeMember.mem_aal2_verified
+    ? "AAL2"
+    : hasTeamFloor
+      ? "Tree Scope"
+      : "SELF + Dept";
+
   const handleSwitchMember = React.useCallback(
     (nextMemId: string) => {
       if (nextMemId === activeMember.mem_id) return;
@@ -334,9 +363,13 @@ export function ProductionWorkspaceShell({
         return;
       }
 
-      const destination = target?.homeRoute ?? "/team";
+      const destination = target?.homeRoute ?? "/me";
       const destinationLabel =
-        destination === "/team" ? "Team Floor" : "Owner Overview";
+        destination === "/dashboard"
+          ? "Owner Overview"
+          : destination === "/team"
+            ? "Team Floor"
+            : "My Workspace";
 
       setShellAnnouncement(
         `Switched active member to ${target?.displayName ?? nextMemId} (${target?.grp_code ?? "MEMBER"}). Navigated to ${destinationLabel}.`
@@ -423,8 +456,7 @@ export function ProductionWorkspaceShell({
                       className="size-3.5 text-brand-teal"
                       aria-hidden="true"
                     />
-                    {activeMember.grp_code} ·{" "}
-                    {activeMember.mem_aal2_verified ? "AAL2" : "Tree Scope"} (
+                    {activeMember.grp_code} · {scopePillLabel} (
                     {emailPolicy.pol_max_session_hours}h /{" "}
                     {emailPolicy.pol_idle_timeout_minutes}m)
                   </span>
@@ -437,7 +469,9 @@ export function ProductionWorkspaceShell({
               aria-label={
                 activeMember.isGlobalPreview
                   ? "Loombrace Owner Workspace Overview"
-                  : "Loombrace Team Floor"
+                  : hasTeamFloor
+                    ? "Loombrace Team Floor"
+                    : "Loombrace My Workspace"
               }
               className="inline-flex min-h-11 min-w-11 shrink-0 scroll-mt-24 items-center rounded-lg px-1 transition-opacity hover:opacity-90"
             >
@@ -507,8 +541,7 @@ export function ProductionWorkspaceShell({
             >
               <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
               <span>
-                {activeMember.grp_code} ·{" "}
-                {activeMember.mem_aal2_verified ? "AAL2" : "Tree Scope"}
+                {activeMember.grp_code} · {scopePillLabel}
               </span>
               <span className="text-muted-foreground" aria-hidden="true">
                 |

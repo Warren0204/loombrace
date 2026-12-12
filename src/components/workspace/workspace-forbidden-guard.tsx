@@ -120,6 +120,10 @@ export function WorkspaceForbiddenGuard({
               <code className="rounded bg-card px-1 py-0.5 font-mono text-[11px] text-foreground">
                 membership_group_scopes
               </code>
+              ,{" "}
+              <code className="rounded bg-card px-1 py-0.5 font-mono text-[11px] text-foreground">
+                emp_id
+              </code>
               , and recursive{" "}
               <code className="rounded bg-card px-1 py-0.5 font-mono text-[11px] text-foreground">
                 emp_reports_to_emp_id
