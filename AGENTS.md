@@ -18,17 +18,20 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ---
 
-# Loombrace Engineering Constitution (Sprint 0 UI-First)
+# Loombrace Engineering Constitution
 
-All contributors and coding agents working in this repository must follow these rules alongside the domain skill specs in `.agent/skills/`.
+All contributors and coding agents working in this repository must follow these laws alongside the domain skills under `.agents/skills/` and lifecycle guards in `.agents/hooks.json`.
 
-## 1. Sprint 0 Scope & Runtime Baseline
-- **Stack**: Next.js `16.5` (App Router, Turbopack), React `19`, Tailwind CSS `4`, TypeScript (strict), Node.js `26` LTS (`.nvmrc`), and `pnpm` `12`.
-- **UI-First Boundary (Sprint 0)**: Do **not** add Docker, `docker-compose`, PostgreSQL, Drizzle ORM, database migrations, or backend persistence code during Sprint 0. All Sprint 0 screens use typed UI fixtures/view-models and run purely via `pnpm dev`.
-- **Sprint 1+ Activation**: Database schemas, Drizzle, auth persistence, and RLS tests unlock in Sprint 1 and must adhere to the architecture rules below from day one.
+## Runtime & Stack Baseline
+- **Stack**: Next.js 16.5 App Router, React 19.3, Node.js 26 LTS, pnpm 12, TypeScript strict mode, Tailwind CSS v4, shadcn/ui built on @base-ui/react (zero Radix asChild).
+- **Toolchain & Docs**: Pin Node `26` (`.nvmrc`) and `pnpm@12.26.0` (`package.json`, never `corepack`). Style preset is `base-nova` (`components.json`). Verify Next.js 16.5 APIs (`cacheComponents`, `partialPrefetching`, layouts, route props) in `node_modules/next/dist/docs/` before writing code.
 
-## 2. SQL Prefix Naming Standard (Sprint 1+)
-When SQL tables, columns, constraints, indexes, and policies are introduced in Sprint 1+, use lowercase `snake_case` with explicit domain and object prefixes:
+## Law 1 — Phase A UI-First Boundary vs. Phase B+ Persistence
+- **Phase A (Active — UI-First)**: Do **not** add Docker, `docker-compose`, PostgreSQL, Drizzle ORM, database migrations, `.env.local`, or backend persistence code. Run purely via `pnpm dev` with typed DTO-aligned fixtures (`src/lib/fixtures/`) and React-memory-only client state.
+- **Phase B+ (Deferred)**: PostgreSQL schemas, Drizzle ORM, auth persistence, and native RLS tests unlock in Phase B+ and must follow Laws 2–4 from day one.
+
+## Law 2 — SQL Prefix Naming Standard (Phase B+)
+When SQL tables, columns, constraints, indexes, and policies are introduced in Phase B+, use lowercase `snake_case` with explicit domain and object prefixes:
 - **Table domain prefixes**:
   - `iam_` — identity, accounts, sessions, credentials, MFA
   - `org_` — tenants/workspaces, memberships, invitations, custom domains
@@ -43,33 +46,43 @@ When SQL tables, columns, constraints, indexes, and policies are introduced in S
   - Check constraints: `chk_<table>_<rule>`
   - Indexes: `ix_<table>_<cols>` (or `ux_<table>_<cols>` for partial unique indexes)
   - RLS policies: `rls_<table>_<action>_<scope>` (e.g., `rls_app_projects_select_tenant`)
-- Avoid unprefixed ambiguous table names (e.g., never `users`, `plans`, or `logs` without domain prefix).
+- Avoid unprefixed ambiguous table names (never `users`, `plans`, or `logs`).
 
-## 3. Decoupled Authorization (AuthZ)
-- **Separation of concerns**: Keep Authentication (who the actor is) strictly separate from Authorization (what the actor can do on a resource).
-- **Centralized policy layer**: Express permissions as fine-grained capabilities (e.g., `workspace.members.invite`, `billing.subscription.manage`) evaluated in a dedicated authorization module (`src/lib/authz/`), never via ad-hoc role string checks (`user.role === "admin"`) scattered across UI components or route handlers.
-- **UI vs. Enforcement**: UI checks only control presentation (hiding/disabling controls). Every Sprint 1+ server boundary (Server Actions, Route Handlers, queries) must enforce AuthZ independently and pair with PostgreSQL Row-Level Security (RLS) as defense-in-depth.
+## Law 3 — Decoupled Authorization (AuthZ) & Security Baseline
+- **Separation of concerns**: Keep Authentication strictly separate from Authorization. Never inspect display titles (`emp_job_title`) or scatter ad-hoc role checks (`user.role === "admin"`) across UI components or route handlers.
+- **Centralized policy layer**: Express permissions as fine-grained capabilities evaluated in `src/lib/authz/`. UI checks govern presentation only; every Phase B+ server boundary must enforce AuthZ independently and pair with PostgreSQL `FORCE ROW LEVEL SECURITY` (`rls_*`).
+- **AppSec & privacy baseline**: Align with OWASP ASVS 5.0.0 L2, NIST SP 800-63B-4 AAL2, RA 10173 PEME/health SPI isolation, BOLA/BOPLA defense, Privilege Ceiling, Anti-Self-Approval, Multi-Owner Continuity, R2/Ably scoped access, and append-only `aud_` audit logs.
 
-## 4. No Hardcoded Plans or Domains
-- **No hardcoded domains or origins**: Never embed production hostnames, tenant subdomains, or fixed origins in components, config logic, or tests. Derive URLs from environment configuration (`NEXT_PUBLIC_APP_URL`, etc.) or tenant domain records.
-- **No hardcoded plans or tier checks**: Never branch product behavior on plan names (e.g., `if (plan === "pro")`). Gate features strictly through structured entitlement keys and quota limits (e.g., `entitlements.has("custom_domains")`, `limits.maxSeats`) loaded from configuration/fixtures in Sprint 0 and from `bil_` tables in Sprint 1+.
+## Law 4 — No Hardcoded Plans or Domains
+- **No hardcoded domains or origins**: Never embed production hostnames, tenant subdomains, or fixed origins. Derive URLs from environment config (`NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_MARKETING_URL`, `NEXT_PUBLIC_SUPPORT_URL`) or tenant domain records.
+- **No hardcoded plans or tier checks**: Never branch behavior on plan names (`if (plan === "pro")`). Gate features strictly through structured entitlement keys and quota limits (`entitlements.has("...")`, `limits.maxSeats`) from fixtures in Phase A and `bil_` tables in Phase B+.
 
-## 5. Accessibility — WCAG 2.2 AA Baseline
-Every UI component, layout, and flow must meet **WCAG 2.2 Level AA**:
-- **Semantics & landmarks**: Proper document outline (`header`, `nav`, `main`, `footer`, single logical `h1` per view, native `<button>`/`<a>`/`<label>` elements).
-- **Keyboard & focus**: Full keyboard operability with logical tab order, no keyboard traps, visible focus indicators (`>= 2px` outline with `>= 3:1` contrast), and **Focus Not Obscured** (sticky headers/drawers must not hide focused elements).
-- **Target size & spacing**: Interactive targets must be at least `24x24` CSS pixels (prefer `40x40`–`44x44` px for primary controls).
-- **Color & contrast**: Minimum `4.5:1` contrast for normal text, `3:1` for large text and UI components/borders; never convey status or errors by color alone.
-- **Forms, motion & announcements**: Programmatic labels, clear inline error messages bound via `aria-describedby`, `aria-live` regions for async status updates, and respect `prefers-reduced-motion`.
+## Law 5 — Accessibility (WCAG 2.2 Level AA) & Compliance UX
+- **WCAG 2.2 AA**: Maintain semantic landmarks (`header`, `nav`, `main`, `footer`, skip link, single logical `h1`), native interactive elements, full keyboard operability, Focus Not Obscured (SC 2.4.11), visible `:focus-visible` outlines (`>= 2px`, `>= 3:1` contrast), target size `>= 24x24` CSS px (prefer `40x40`–`44x44` px), `4.5:1` normal / `3:1` large text and UI contrast, non-color status cues, `<label htmlFor>` + `aria-describedby` + `aria-live`, and `prefers-reduced-motion`.
+- **Compliance UX locks**: Initialize all consent checkboxes unchecked (`checked={false}`), surface explicit Tier-2 ENF notarization handoff banners for Tier-1 RA 8792 flows, and block shared role mailboxes for accountable user accounts.
 
-## 6. Git & Commit Discipline
-- **Commit message format**: Every commit message must be **2–5 words**, lowercase imperative, concise, and without a trailing period (e.g., `init nextjs ui shell`, `add sprint0 config files`, `build dashboard layout shell`).
-- **Small, focused commits**: Keep unrelated concerns in separate commits and ensure `pnpm typecheck`, `pnpm lint`, and `pnpm build` pass before committing.
+## Law 6 — Git, Commit & Secret Hygiene
+- **Commit format**: Every commit message must be **2–4 words**, **Title Case**, concise, with no trailing punctuation, no conventional prefixes (`feat:`, `fix:`, `chore:`), no `Co-Authored-By`, and zero internal delivery jargon (`sprint`, `phase`, `wave`, `slice`).
+- **Secret & toolchain hygiene**: Never stage or commit `.env` or `.env.local` (only `.env.example`), never invoke `corepack`, and never embed realistic Slack, MS Teams, or Azure webhook URLs. Keep commits small and atomic.
 
-## 7. Skill Specifications
-Consult the relevant role guide in `.agent/skills/` before making changes in that area:
-- `.agent/skills/01-architect.md` — architecture, boundaries, SQL prefixing, entitlements, Sprint 0 vs. Sprint 1+
-- `.agent/skills/02-appsec-owasp.md` — OWASP ASVS/Top 10, decoupled AuthZ, secrets, CSP/headers, RLS
-- `.agent/skills/03-ui-ux-wcag.md` — design system, Tailwind v4 tokens, Next.js 16.5 UI patterns, WCAG 2.2 AA
-- `.agent/skills/04-qa-devsecops.md` — verification gates, CI/CD, SAST/SCA/SBOM, commit discipline
+## Law 7 — Staged Definition of Done
+- **Phase A Verification Gate** (run in exact order before completing changes):
+  1. `pnpm exec next typegen`
+  2. `pnpm typecheck`
+  3. `pnpm lint`
+  4. `pnpm build`
+- **Mandatory Phase A Invariants**:
+  - Use `@base-ui/react` only for shadcn/ui primitives (zero Radix `asChild` prop).
+  - Keep client state in React memory only (zero `localStorage` or `sessionStorage`).
+  - Use low-entropy `.example` Gitleaks-safe fixture placeholders (zero realistic Slack/Teams webhook URLs; strictly scoped `condition = "AND"` `.gitleaks.toml` allowlists only when verified necessary).
+  - Use clean public terminology only (zero internal `sprint`, `phase`, `wave`, or `slice` jargon in visible UI copy or Git commits).
+- **Phase B+ Gate**: Activate Drizzle migrations, server AuthZ enforcement, `security-rls-tests` in CI, and automated accessibility/integration checks.
+
+## Mandatory Skill Routing
+Load the relevant native skill before working in its domain:
+- `.agents/skills/loombrace-architect/SKILL.md` — modular monolith, Drizzle prefix schema, native RLS, `org_units`/reporting trees, deterministic legal engines, Phase A DTO-aligned fixtures
+- `.agents/skills/loombrace-appsec-owasp/SKILL.md` — OWASP ASVS 5.0.0 L2, NIST SP 800-63B-4 AAL2, RA 10173 PEME isolation, BOLA/BOPLA, Privilege Ceiling, Anti-Self-Approval, R2/Ably security, append-only audit logs
+- `.agents/skills/loombrace-ui-ux-wcag/SKILL.md` — W3C WCAG 2.2 Level AA, Tailwind CSS v4 + shadcn/ui (`@base-ui/react`), compliance UX locks, clean public copy
+- `.agents/skills/loombrace-qa-devsecops/SKILL.md` — staged verification, Gitleaks `.example` fixture hygiene, Node 26 + pnpm 12 CI gates, 2–4 word Title Case Git commits
+
 

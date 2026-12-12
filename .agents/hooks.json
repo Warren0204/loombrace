@@ -1,0 +1,33 @@
+{
+  "loombrace-harness": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node hooks/guard-commit-message.mjs",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "write_to_file|replace_file_content|multi_replace_file_content|edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node hooks/guard-sensitive-writes.mjs",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node hooks/verify-phase-a.mjs",
+        "timeout": 120
+      }
+    ]
+  }
+}
