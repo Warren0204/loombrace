@@ -597,10 +597,10 @@ export function RosterPanel() {
       {activeMember.isOuScopedHr && (
         <div
           role="note"
-          className="flex items-start gap-2.5 rounded-xl border border-brand-indigo/30 bg-brand-indigo-subtle/50 p-4 text-xs leading-relaxed text-foreground"
+          className="flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary-subtle/50 p-4 text-xs leading-relaxed text-foreground"
         >
           <ShieldCheck
-            className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+            className="mt-0.5 size-4 shrink-0 text-primary"
             aria-hidden="true"
           />
           <p>
@@ -625,7 +625,7 @@ export function RosterPanel() {
       )}
 
       {/* Explicit Display-Only Metadata Compliance Banner */}
-      <div className="flex items-start gap-2.5 rounded-xl border border-border/80 bg-brand-teal-subtle/60 p-4 text-xs leading-relaxed text-accent-foreground">
+      <div className="flex items-start gap-2.5 rounded-xl border border-border bg-brand-teal-subtle/60 p-4 text-xs leading-relaxed text-accent-foreground">
         <Info className="mt-0.5 size-4 shrink-0 text-brand-teal" aria-hidden="true" />
         <p>
           <strong className="font-semibold">
@@ -674,7 +674,7 @@ export function RosterPanel() {
       </div>
 
       {/* Filter Bar */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(4)]">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(4)]">
         <CardContent className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-end">
           <div className="space-y-1.5 lg:col-span-5">
             <label
@@ -765,8 +765,8 @@ export function RosterPanel() {
       </Card>
 
       {/* Roster Table */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-        <CardHeader className="border-b border-border/60">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+        <CardHeader className="border-b border-border">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle className="text-base font-semibold text-foreground">
@@ -875,7 +875,7 @@ export function RosterPanel() {
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Badge
                               variant="secondary"
-                              className="rounded-md bg-brand-indigo-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-indigo"
+                              className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-primary"
                             >
                               {membership?.mem_primary_grp_code ?? "EMPLOYEE"}
                             </Badge>
@@ -960,7 +960,7 @@ export function RosterPanel() {
                               className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
                             >
                               <GitBranch
-                                className="size-3.5 text-brand-indigo"
+                                className="size-3.5 text-primary"
                                 aria-hidden="true"
                               />
                               <span>Change Manager</span>
@@ -1007,10 +1007,10 @@ export function RosterPanel() {
           side="right"
           className="w-full max-w-lg overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-lg"
         >
-          <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+          <SheetHeader className="border-b border-border px-6 py-5 pr-12">
             <SheetTitle className="flex items-center gap-2 text-lg font-semibold text-foreground">
               <UserPlus
-                className="size-5 text-brand-indigo"
+                className="size-5 text-primary"
                 aria-hidden="true"
               />
               <span>Add Active Employee</span>
@@ -1235,7 +1235,7 @@ export function RosterPanel() {
 
             <label
               htmlFor="add-emp-track-attendance"
-              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border/80 bg-surface-subtle/50 px-3.5 py-2.5 text-xs font-medium text-foreground"
+              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border bg-surface-subtle/50 px-3.5 py-2.5 text-xs font-medium text-foreground"
             >
               <Checkbox
                 id="add-emp-track-attendance"
@@ -1251,7 +1251,7 @@ export function RosterPanel() {
             </label>
           </form>
 
-          <SheetFooter className="flex-row gap-2 border-t border-border/60 bg-muted/30 px-6 py-4">
+          <SheetFooter className="flex-row gap-2 border-t border-border bg-muted/30 px-6 py-4">
             <Button
               type="button"
               variant="outline"
@@ -1279,7 +1279,7 @@ export function RosterPanel() {
           side="right"
           className="w-full max-w-2xl overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-2xl"
         >
-          <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+          <SheetHeader className="border-b border-border px-6 py-5 pr-12">
             <SheetTitle className="flex items-center gap-2 text-lg font-semibold text-foreground">
               <FileSpreadsheet
                 className="size-5 text-brand-teal"
@@ -1295,11 +1295,11 @@ export function RosterPanel() {
           </SheetHeader>
 
           <div className="space-y-5 px-6 py-5">
-            <div className="space-y-2 rounded-xl border border-border/80 bg-surface-subtle/50 p-3.5 text-xs">
+            <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/50 p-3.5 text-xs">
               <p className="font-semibold text-foreground">
                 Required CSV Header Columns
               </p>
-              <code className="block break-all rounded bg-card px-2.5 py-2 font-mono text-[11px] text-brand-indigo ring-1 ring-border/70">
+              <code className="block break-all rounded bg-card px-2.5 py-2 font-mono text-[11px] text-primary ring-1 ring-border/70">
                 {REQUIRED_BULK_CSV_HEADERS.join(",")}
               </code>
               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -1340,7 +1340,7 @@ export function RosterPanel() {
                 className="block text-xs font-semibold text-foreground"
               >
                 CSV payload (active policy:{" "}
-                <span className="font-mono text-brand-indigo">
+                <span className="font-mono text-primary">
                   {emailPolicy.pol_email_mode}
                 </span>
                 {isCorporateDomainMode ? ` · @${domainRecord.dmn_hostname}` : ""}
@@ -1437,7 +1437,7 @@ export function RosterPanel() {
 
               {/* Valid Preview Table */}
               {csvValidation.ok && csvValidation.validRows.length > 0 && (
-                <div className="rounded-xl border border-border/80 bg-card">
+                <div className="rounded-xl border border-border bg-card">
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
@@ -1484,7 +1484,7 @@ export function RosterPanel() {
             </div>
           </div>
 
-          <SheetFooter className="flex-row gap-2 border-t border-border/60 bg-muted/30 px-6 py-4">
+          <SheetFooter className="flex-row gap-2 border-t border-border bg-muted/30 px-6 py-4">
             <Button
               type="button"
               variant="outline"
@@ -1521,7 +1521,7 @@ export function RosterPanel() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
               <GitBranch
-                className="size-4 text-brand-indigo"
+                className="size-4 text-primary"
                 aria-hidden="true"
               />
               <span>Change Reporting Manager</span>
@@ -1723,7 +1723,7 @@ export function RosterPanel() {
             )}
 
             {/* Steps 3 & 4 Summary */}
-            <div className="rounded-xl border border-border/80 bg-surface-subtle/50 p-3.5 text-xs">
+            <div className="rounded-xl border border-border bg-surface-subtle/50 p-3.5 text-xs">
               <p className="font-semibold text-foreground">
                 Atomic actions executed upon confirmation:
               </p>

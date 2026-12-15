@@ -237,8 +237,8 @@ export const ORG_SCALE_PRESETS: readonly OrgScalePreset[] = [
         ou_id: "ou_wave_14_pod",
         ou_org_id: SETUP_DRAFT_ORG_ID,
         ou_parent_id: "ou_northstar_support_account",
-        ou_name: "Wave 14 Pod",
-        ou_slug: "wave-14-pod",
+        ou_name: "Cohort 14 Pod",
+        ou_slug: "cohort-14-pod",
       },
       {
         ou_id: "ou_finance_executive",

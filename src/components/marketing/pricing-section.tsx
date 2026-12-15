@@ -91,7 +91,7 @@ export function PricingSection() {
   return (
     <div className="space-y-8">
       {/* Clean Calculator Bar */}
-      <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-12 lg:items-end">
           {/* Region Selector */}
           <div className="space-y-2 lg:col-span-4">
@@ -243,7 +243,7 @@ export function PricingSection() {
         </div>
 
         {/* Processor Note + Live Calculated Estimate */}
-        <div className="flex flex-col gap-3 border-t border-border/60 bg-muted/30 px-6 py-4 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-col gap-3 border-t border-border bg-muted/30 px-6 py-4 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
             <Receipt
               className="size-4 shrink-0 text-brand-teal"
@@ -294,8 +294,8 @@ export function PricingSection() {
               className={cn(
                 "flex flex-col justify-between overflow-hidden rounded-xl border bg-card",
                 door.emphasized
-                  ? "border-brand-indigo shadow-sm ring-1 ring-brand-indigo/15"
-                  : "border-border/70"
+                  ? "border-primary ring-1 ring-primary/15"
+                  : "border-border"
               )}
             >
               <div className="space-y-6 p-6">
@@ -329,7 +329,7 @@ export function PricingSection() {
                 </div>
 
                 {/* Clean Price Display (Zero nested box) */}
-                <div className="space-y-1.5 border-y border-border/60 py-5">
+                <div className="space-y-1.5 border-y border-border py-5">
                   {isZeroCost && (
                     <>
                       <div className="flex items-baseline gap-1.5">
@@ -452,7 +452,7 @@ export function PricingSection() {
                 </ul>
               </div>
 
-              <div className="flex flex-col gap-2.5 border-t border-border/60 bg-muted/30 p-6">
+              <div className="flex flex-col gap-2.5 border-t border-border bg-muted/30 p-6">
                 <Link
                   href={door.ctaHref}
                   className={cn(

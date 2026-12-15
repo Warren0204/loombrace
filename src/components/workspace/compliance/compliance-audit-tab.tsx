@@ -171,13 +171,13 @@ export function ComplianceAuditTab({
       {/* 1. Live Vault Bulk-Download Anomaly Monitor */}
       <Card
         className={cn(
-          "overflow-hidden border bg-card shadow-xs ring-0",
+          "overflow-hidden border bg-card",
           anomalySummary.isAnomaly
             ? "border-status-overbreak-border"
-            : "border-border/80"
+            : "border-border"
         )}
       >
-        <CardHeader className="flex flex-col gap-4 border-b border-border/60 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+        <CardHeader className="flex flex-col gap-4 border-b border-border p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <Badge
@@ -255,12 +255,12 @@ export function ComplianceAuditTab({
           </p>
 
           {complianceOutboxAlerts.length > 0 && (
-            <div className="space-y-2 border-t border-border/60 pt-3">
+            <div className="space-y-2 border-t border-border pt-3">
               <p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
                 Recent &lt;15m DPO / Owner Security Outbox Alerts (
                 {complianceOutboxAlerts.length})
               </p>
-              <ul className="divide-y divide-border/60 rounded-xl border border-border/70 bg-surface-subtle/40">
+              <ul className="divide-y divide-border rounded-xl border border-border bg-surface-subtle/40">
                 {complianceOutboxAlerts.slice(0, 3).map((alert) => (
                   <li
                     key={alert.obx_id}
@@ -296,8 +296,8 @@ export function ComplianceAuditTab({
       </Card>
 
       {/* 2. Append-Only Audit Trail Table & 405 Immutability Probes */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="space-y-4 border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="space-y-4 border-b border-border p-5 sm:p-6">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -477,7 +477,7 @@ export function ComplianceAuditTab({
           ) : (
             <Table>
               <TableHeader>
-                <TableRow className="border-border/60 hover:bg-transparent">
+                <TableRow className="border-border hover:bg-transparent">
                   <TableHead className="px-5 text-xs font-semibold text-muted-foreground">
                     Audit ID &amp; Timestamp
                   </TableHead>

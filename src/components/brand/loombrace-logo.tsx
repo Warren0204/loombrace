@@ -23,8 +23,8 @@ const WORDMARK_SIZE_CLASSES: Record<LoombraceLogoSize, string> = {
 
 /**
  * Minimal geometric woven L+B emblem for Loombrace.
- * The upright/base indigo frame forms the "L" warp rail, interlocked with
- * dual teal structural brackets forming the "B" weft brace.
+ * The upright/base Deep Petroleum-Teal frame forms the "L" warp rail,
+ * interlocked with dual Oceanic Teal structural brackets forming the "B" weft brace.
  */
 export function LoombraceLogo({
   size = "md",
@@ -71,17 +71,17 @@ export function LoombraceLogo({
           strokeLinejoin="round"
         />
 
-        {/* Woven "L" warp spine & foot rail crossing over the B junction (Deep Indigo) */}
+        {/* Woven "L" warp spine & foot rail crossing over the B junction (Deep Petroleum-Teal) */}
         <path
           d="M9.5 7.5V23.5H20.5"
-          className="stroke-brand-indigo"
+          className="stroke-primary"
           strokeWidth="3"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
 
         {/* Interlock weave node marking the central brace */}
-        <circle cx="15.5" cy="16" r="1.75" className="fill-brand-indigo" />
+        <circle cx="15.5" cy="16" r="1.75" className="fill-primary" />
       </svg>
 
       {showWordmark && (

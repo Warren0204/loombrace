@@ -70,7 +70,7 @@ function getOutboxBadgeClasses(status: OutboxJobStatus): string {
       return "border-status-working-border bg-status-working-bg text-status-working-fg";
     case "PENDING":
     case "PROCESSING":
-      return "border-brand-indigo/35 bg-brand-indigo-subtle text-brand-indigo";
+      return "border-primary/35 bg-primary-subtle text-primary";
     case "FAILED_RETRY":
     case "QUOTA_EXCEEDED":
       return "border-status-break-border bg-status-break-bg text-status-break-fg";
@@ -116,11 +116,11 @@ export function SuperadminBillingOutboxTab({
   return (
     <div className="space-y-5">
       {/* Section 1: Cross-Tenant Billing Subscriptions & Webhook Idempotency */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 pb-4">
+      <Card className="border border-border bg-card">
+        <CardHeader className="border-b border-border pb-4">
           <div className="flex items-center gap-2">
             <CreditCard
-              className="size-4 text-brand-indigo"
+              className="size-4 text-primary"
               aria-hidden="true"
             />
             <CardTitle className="text-base font-semibold text-foreground">
@@ -143,7 +143,7 @@ export function SuperadminBillingOutboxTab({
         <CardContent className="p-0">
           <Table>
             <TableHeader>
-              <TableRow className="border-b border-border/70 bg-surface-subtle/50 hover:bg-surface-subtle/50">
+              <TableRow className="border-b border-border bg-surface-subtle/50 hover:bg-surface-subtle/50">
                 <TableHead className="px-4 py-3 text-xs font-semibold text-muted-foreground">
                   Organization
                 </TableHead>
@@ -168,7 +168,7 @@ export function SuperadminBillingOutboxTab({
               {tenants.map((tenant) => (
                 <TableRow
                   key={tenant.subscription.sub_id}
-                  className="border-b border-border/60"
+                  className="border-b border-border"
                 >
                   <TableCell className="px-4 py-3 text-xs font-semibold text-foreground">
                     {tenant.org_name}
@@ -204,8 +204,8 @@ export function SuperadminBillingOutboxTab({
       </Card>
 
       {/* Section 2: Platform Outbox Jobs Queue (Zero Employee SPI) */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="gap-4 border-b border-border/60 pb-4">
+      <Card className="border border-border bg-card">
+        <CardHeader className="gap-4 border-b border-border pb-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
@@ -266,7 +266,7 @@ export function SuperadminBillingOutboxTab({
         <CardContent className="p-0">
           <Table>
             <TableHeader>
-              <TableRow className="border-b border-border/70 bg-surface-subtle/50 hover:bg-surface-subtle/50">
+              <TableRow className="border-b border-border bg-surface-subtle/50 hover:bg-surface-subtle/50">
                 <TableHead className="px-4 py-3 text-xs font-semibold text-muted-foreground">
                   Job ID &amp; Type
                 </TableHead>
@@ -307,7 +307,7 @@ export function SuperadminBillingOutboxTab({
                   return (
                     <TableRow
                       key={job.obx_id}
-                      className="border-b border-border/60"
+                      className="border-b border-border"
                     >
                       <TableCell className="px-4 py-3.5 align-top">
                         <p className="font-mono text-xs font-semibold text-foreground">
@@ -404,7 +404,7 @@ export function SuperadminBillingOutboxTab({
           side="right"
           className="w-full max-w-md overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-md"
         >
-          <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+          <SheetHeader className="border-b border-border px-6 py-5 pr-12">
             <SheetTitle className="text-base font-semibold text-foreground">
               Zero-PII Outbox Payload Inspector
             </SheetTitle>
@@ -430,7 +430,7 @@ export function SuperadminBillingOutboxTab({
                 </p>
               </div>
 
-              <pre className="overflow-x-auto rounded-lg border border-border/70 bg-surface-subtle/60 p-4 font-mono text-[11px] leading-relaxed text-foreground">
+              <pre className="overflow-x-auto rounded-lg border border-border bg-surface-subtle/60 p-4 font-mono text-[11px] leading-relaxed text-foreground">
                 {inspectedJob.obx_payload_summary_json}
               </pre>
             </div>

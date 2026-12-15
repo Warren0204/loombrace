@@ -24,7 +24,7 @@ All contributors and coding agents working in this repository must follow these 
 
 ## Runtime & Stack Baseline
 - **Stack**: Next.js 16.5 App Router, React 19.3, Node.js 26 LTS, pnpm 12, TypeScript strict mode, Tailwind CSS v4, shadcn/ui built on @base-ui/react (zero Radix asChild).
-- **Toolchain & Docs**: Pin Node `26` (`.nvmrc`) and `pnpm@12.26.0` (`package.json`, never `corepack`). Style preset is `base-nova` (`components.json`). Verify Next.js 16.5 APIs (`cacheComponents`, `partialPrefetching`, layouts, route props) in `node_modules/next/dist/docs/` before writing code.
+- **Toolchain & Docs**: Pin Node `26` (`.nvmrc`) and `pnpm@12.26.0` (`package.json`, never `corepack`). Style preset is `base-nova` (`components.json`). Visual tokens, typography, layout polarity, and anti-slop rules live in `DESIGN.md`. Verify Next.js 16.5 APIs (`cacheComponents`, `partialPrefetching`, layouts, route props) in `node_modules/next/dist/docs/` before writing code.
 
 ## Law 1 — Phase A UI-First Boundary vs. Phase B+ Persistence
 - **Phase A (Active — UI-First)**: Do **not** add Docker, `docker-compose`, PostgreSQL, Drizzle ORM, database migrations, `.env.local`, or backend persistence code. Run purely via `pnpm dev` with typed DTO-aligned fixtures (`src/lib/fixtures/`) and React-memory-only client state.
@@ -82,7 +82,7 @@ When SQL tables, columns, constraints, indexes, and policies are introduced in P
 Load the relevant native skill before working in its domain:
 - `.agents/skills/loombrace-architect/SKILL.md` — modular monolith, Drizzle prefix schema, native RLS, `org_units`/reporting trees, deterministic legal engines, Phase A DTO-aligned fixtures
 - `.agents/skills/loombrace-appsec-owasp/SKILL.md` — OWASP ASVS 5.0.0 L2, NIST SP 800-63B-4 AAL2, RA 10173 PEME isolation, BOLA/BOPLA, Privilege Ceiling, Anti-Self-Approval, R2/Ably security, append-only audit logs
-- `.agents/skills/loombrace-ui-ux-wcag/SKILL.md` — W3C WCAG 2.2 Level AA, Tailwind CSS v4 + shadcn/ui (`@base-ui/react`), compliance UX locks, clean public copy
+- `.agents/skills/loombrace-ui-ux-wcag/SKILL.md` — W3C WCAG 2.2 Level AA, Tailwind CSS v4 + shadcn/ui (`@base-ui/react`), compliance UX locks, clean public copy (paired with root `DESIGN.md`)
 - `.agents/skills/loombrace-qa-devsecops/SKILL.md` — staged verification, Gitleaks `.example` fixture hygiene, Node 26 + pnpm 12 CI gates, 2–4 word Title Case Git commits
 
 

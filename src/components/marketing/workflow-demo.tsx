@@ -196,7 +196,7 @@ export function WorkflowDemo() {
   };
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs">
+    <div className="overflow-hidden rounded-xl border border-border bg-card">
       <Tabs
         value={activeStage}
         onValueChange={(value) => {
@@ -207,7 +207,7 @@ export function WorkflowDemo() {
         className="gap-0"
       >
         {/* Clean Step Tabs Header (WCAG 2.5.7 & 2.5.8: keyboard Tabs, >= 44px, zero drag) */}
-        <div className="border-b border-border/60 bg-muted/40 p-2 sm:p-3">
+        <div className="border-b border-border bg-muted/40 p-2 sm:p-3">
           <TabsList
             aria-label="Four onboarding to live shift workflow stages"
             className="grid h-auto w-full grid-cols-1 gap-1.5 bg-transparent p-0 sm:grid-cols-2 lg:grid-cols-4"
@@ -222,14 +222,14 @@ export function WorkflowDemo() {
                   className={cn(
                     "min-h-12 justify-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-left whitespace-normal transition-colors",
                     isCurrent
-                      ? "border-border bg-card text-foreground shadow-xs"
+                      ? "border-border bg-card text-foreground"
                       : "border-transparent bg-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"
                   )}
                 >
                   <StageIcon
                     className={cn(
                       "size-4 shrink-0",
-                      isCurrent ? "text-brand-indigo" : "text-muted-foreground"
+                      isCurrent ? "text-primary" : "text-muted-foreground"
                     )}
                     aria-hidden="true"
                   />
@@ -276,7 +276,7 @@ export function WorkflowDemo() {
               ))}
             </ul>
 
-            <p className="border-t border-border/60 pt-4 font-mono text-xs text-muted-foreground">
+            <p className="border-t border-border pt-4 font-mono text-xs text-muted-foreground">
               Audit trail: {currentStage.auditEvent}
             </p>
           </div>
@@ -285,8 +285,8 @@ export function WorkflowDemo() {
           <div className="lg:col-span-7">
             {/* STAGE 1: Pre-Board Upload */}
             <TabsContent value="preboard-upload" className="mt-0">
-              <div className="overflow-hidden rounded-xl border border-border/70 bg-background">
-                <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="overflow-hidden rounded-xl border border-border bg-background">
+                <div className="flex flex-col gap-3 border-b border-border bg-muted/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-0.5">
                     <p className="text-sm font-semibold text-foreground">
                       {WORKFLOW_WALKTHROUGH.candidate.name}
@@ -313,7 +313,7 @@ export function WorkflowDemo() {
                 </div>
 
                 <ul
-                  className="divide-y divide-border/50 bg-card"
+                  className="divide-y divide-border bg-card"
                   aria-label="Candidate uploaded pre-boarding items"
                 >
                   {WORKFLOW_WALKTHROUGH.preboardDocuments.map((doc) => {
@@ -342,7 +342,7 @@ export function WorkflowDemo() {
                               />
                             ) : (
                               <FileCheck2
-                                className="size-4 shrink-0 text-brand-indigo"
+                                className="size-4 shrink-0 text-primary"
                                 aria-hidden="true"
                               />
                             )}
@@ -378,8 +378,8 @@ export function WorkflowDemo() {
 
             {/* STAGE 2: HR 201 Verify */}
             <TabsContent value="hr-201-verify" className="mt-0">
-              <div className="overflow-hidden rounded-xl border border-border/70 bg-background">
-                <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="overflow-hidden rounded-xl border border-border bg-background">
+                <div className="flex flex-col gap-3 border-b border-border bg-muted/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-0.5">
                     <p className="text-sm font-semibold text-foreground">
                       Dossier {WORKFLOW_WALKTHROUGH.hrVerifier.dossierId}
@@ -411,7 +411,7 @@ export function WorkflowDemo() {
                 </div>
 
                 <ul
-                  className="divide-y divide-border/50 bg-card"
+                  className="divide-y divide-border bg-card"
                   aria-label="HR 201 verification checklist"
                 >
                   {WORKFLOW_WALKTHROUGH.verificationChecks.map((item) => (
@@ -454,8 +454,8 @@ export function WorkflowDemo() {
 
             {/* STAGE 3: Auto IT Ticket */}
             <TabsContent value="auto-it-ticket" className="mt-0">
-              <div className="overflow-hidden rounded-xl border border-border/70 bg-background">
-                <div className="flex flex-col gap-2 border-b border-border/60 bg-muted/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="overflow-hidden rounded-xl border border-border bg-background">
+                <div className="flex flex-col gap-2 border-b border-border bg-muted/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-0.5">
                     <p className="text-sm font-semibold text-foreground">
                       {WORKFLOW_WALKTHROUGH.itTicket.ticketId} ·{" "}
@@ -475,7 +475,7 @@ export function WorkflowDemo() {
                 </div>
 
                 <ul
-                  className="divide-y divide-border/50 bg-card"
+                  className="divide-y divide-border bg-card"
                   aria-label="Automated IT provisioning checklist"
                 >
                   {WORKFLOW_WALKTHROUGH.itTicket.tasks.map((task) => {
@@ -522,8 +522,8 @@ export function WorkflowDemo() {
 
             {/* STAGE 4: Shift & Live Break Presence */}
             <TabsContent value="shift-live-presence" className="mt-0">
-              <div className="overflow-hidden rounded-xl border border-border/70 bg-background">
-                <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="overflow-hidden rounded-xl border border-border bg-background">
+                <div className="flex flex-col gap-3 border-b border-border bg-muted/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-0.5">
                     <p className="text-sm font-semibold text-foreground">
                       {WORKFLOW_WALKTHROUGH.liveShift.shiftName}
@@ -577,7 +577,7 @@ export function WorkflowDemo() {
                 </div>
 
                 <ul
-                  className="divide-y divide-border/50 bg-card"
+                  className="divide-y divide-border bg-card"
                   aria-label="Live shift presence roster"
                 >
                   {filteredPresenceRecords.map((record) => {
@@ -633,7 +633,7 @@ export function WorkflowDemo() {
       </Tabs>
 
       {/* Clean Footer: Accessible Live Status + Previous/Next Navigation */}
-      <div className="flex flex-col gap-3 border-t border-border/60 bg-muted/30 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-t border-border bg-muted/30 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
         <p
           role="status"
           aria-live="polite"

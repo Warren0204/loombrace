@@ -20,8 +20,8 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
   const externalSupport = isExternalHttpUrl(supportUrl);
 
   return (
-    <footer className="border-t border-border/60 bg-card text-card-foreground">
-      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
+    <footer className="border-t border-border bg-card text-card-foreground">
+      <div className="mx-auto max-w-[1200px] px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-4">
             <Link
@@ -71,7 +71,7 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
               <li>
                 <Link
                   href="/sandbox#trial"
-                  className="inline-flex min-h-10 items-center text-sm font-medium text-brand-indigo transition-colors hover:underline"
+                  className="inline-flex min-h-10 items-center text-sm font-medium text-primary transition-colors hover:underline"
                 >
                   Start 7+7 Free Trial
                 </Link>
@@ -110,7 +110,7 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
               <li>
                 <Link
                   href="/sandbox#guided"
-                  className="inline-flex min-h-10 items-center text-sm font-medium text-brand-indigo transition-colors hover:underline"
+                  className="inline-flex min-h-10 items-center text-sm font-medium text-primary transition-colors hover:underline"
                 >
                   Guided Rollout &amp; DPO Checklist
                 </Link>
@@ -139,7 +139,7 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
           </div>
         </div>
 
-        <Separator className="my-8 bg-border/60" />
+        <Separator className="my-8 bg-border" />
 
         <div className="flex flex-col gap-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
           <p>{SITE_FOOTER_COPY.copyrightNotice}</p>

@@ -183,8 +183,8 @@ export function OnboardingReadinessPanel({
       </div>
 
       {/* Incoming Direct & Indirect Report Readiness Cards */}
-      <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-5 py-4 sm:px-6">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-4 sm:px-6">
           <div className="space-y-0.5">
             <h2 className="text-sm font-semibold text-foreground">
               Incoming Team Hires (Non-SPI Status Only)
@@ -208,7 +208,7 @@ export function OnboardingReadinessPanel({
             No incoming pre-boarding hires in your reporting tree.
           </div>
         ) : (
-          <ul className="divide-y divide-border/60">
+          <ul className="divide-y divide-border">
             {scopedCandidates.map((cand) => {
               const rel = getReportingRelationship(
                 viewerScope.mgs_emp_id,
@@ -231,7 +231,7 @@ export function OnboardingReadinessPanel({
                         <p className="text-sm font-semibold text-foreground">
                           {cand.cand_legal_name}
                         </p>
-                        <span className="rounded-full border border-brand-indigo/30 bg-primary-subtle px-2.5 py-0.5 text-xs font-semibold text-brand-indigo">
+                        <span className="rounded-full border border-primary/30 bg-primary-subtle px-2.5 py-0.5 text-xs font-semibold text-primary">
                           {rel === "DIRECT"
                             ? "Direct Report"
                             : "Indirect Report"}
@@ -293,7 +293,7 @@ export function OnboardingReadinessPanel({
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <UserCheck
-                        className="size-3.5 text-brand-indigo"
+                        className="size-3.5 text-primary"
                         aria-hidden="true"
                       />
                       <span>

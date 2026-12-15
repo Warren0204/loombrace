@@ -140,7 +140,7 @@ export function PreBoardingProfileTab({
       {/* Live Single-Entry Propagation Banner (WCAG 3.3.7) */}
       <div
         role="note"
-        className="flex flex-col gap-3 rounded-2xl border border-brand-teal/30 bg-brand-teal-subtle/70 p-4 sm:flex-row sm:items-start sm:p-5"
+        className="flex flex-col gap-3 rounded-xl border border-brand-teal/30 bg-brand-teal-subtle/70 p-4 sm:flex-row sm:items-start sm:p-5"
       >
         <Sparkles
           className="mt-0.5 size-5 shrink-0 text-brand-teal"
@@ -182,7 +182,7 @@ export function PreBoardingProfileTab({
             )}
           </p>
 
-          <dl className="grid grid-cols-1 gap-2 rounded-xl border border-border/70 bg-card/90 p-3 text-xs sm:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-2 rounded-xl border border-border bg-card/90 p-3 text-xs sm:grid-cols-3">
             <div className="min-w-0">
               <dt className="font-mono text-[10px] font-semibold text-muted-foreground uppercase">
                 {"{{employee_name}}"}
@@ -215,10 +215,10 @@ export function PreBoardingProfileTab({
       </div>
 
       {/* Main Single-Entry Profile Form */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-wrap items-center gap-2">
-            <User className="size-4 text-brand-indigo" aria-hidden="true" />
+            <User className="size-4 text-primary" aria-hidden="true" />
             <CardTitle>
               <h2 className="font-heading text-lg font-semibold text-foreground">
                 Single-Entry Personal &amp; Statutory Details
@@ -605,7 +605,7 @@ export function PreBoardingProfileTab({
               </div>
             </fieldset>
 
-            <div className="flex flex-col gap-3 border-t border-border/60 pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-muted-foreground">
                 {candidate.profileUpdatedAtUtc
                   ? `Last saved: ${candidate.profileUpdatedAtUtc}`
@@ -624,8 +624,8 @@ export function PreBoardingProfileTab({
       </Card>
 
       {/* Inline NIST SP 800-63B-4 >= 15-Char Single-Factor Passphrase Rule Verifier */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <KeyRound
@@ -689,7 +689,7 @@ export function PreBoardingProfileTab({
           <div
             id="pre-passphrase-status"
             aria-live="polite"
-            className="space-y-2.5 rounded-xl border border-border/70 bg-surface-subtle/60 p-4"
+            className="space-y-2.5 rounded-xl border border-border bg-surface-subtle/60 p-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">

@@ -373,14 +373,14 @@ export function TeamShiftSchedulerTab({
   return (
     <div className="space-y-6">
       {/* Tenant Shift Policy Baseline & Guardrail Summary */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(5)]">
         <CardContent className="space-y-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge
                   variant="secondary"
-                  className="gap-1.5 rounded-full bg-brand-indigo-subtle px-2.5 py-0.5 text-xs font-semibold text-brand-indigo"
+                  className="gap-1.5 rounded-full bg-primary-subtle px-2.5 py-0.5 text-xs font-semibold text-primary"
                 >
                   <SlidersHorizontal className="size-3.5" aria-hidden="true" />
                   <span>Active Policy: {shiftPolicy.shf_name}</span>
@@ -449,8 +449,8 @@ export function TeamShiftSchedulerTab({
       </Card>
 
       {/* Reporting-Tree Shift & Staggered Break Schedule Table */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-        <CardHeader className="border-b border-border/60 pb-4">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+        <CardHeader className="border-b border-border pb-4">
           <CardTitle>
             <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground">
               Staggered Team Shift &amp; Break Windows
@@ -597,7 +597,7 @@ export function TeamShiftSchedulerTab({
                             className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
                           >
                             <CalendarClock
-                              className="size-4 text-brand-indigo"
+                              className="size-4 text-primary"
                               aria-hidden="true"
                             />
                             <span>Edit Shift</span>
@@ -624,7 +624,7 @@ export function TeamShiftSchedulerTab({
               onSubmit={handleSaveSchedule}
               className="flex min-h-full flex-col"
             >
-              <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+              <SheetHeader className="border-b border-border px-6 py-5 pr-12">
                 <SheetTitle className="font-heading text-lg font-semibold text-foreground">
                   Schedule Shift &amp; Staggered Breaks
                 </SheetTitle>
@@ -677,7 +677,7 @@ export function TeamShiftSchedulerTab({
                 </div>
 
                 {/* Guardrail Test Scenarios */}
-                <div className="space-y-2 rounded-xl border border-border/60 bg-surface-subtle/50 p-3.5">
+                <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/50 p-3.5">
                   <p className="text-xs font-semibold text-foreground">
                     Statutory Guardrail Verification Presets
                   </p>
@@ -812,7 +812,7 @@ export function TeamShiftSchedulerTab({
                 </div>
 
                 {/* Staggered Break 1 */}
-                <div className="space-y-3 rounded-xl border border-border/70 p-4">
+                <div className="space-y-3 rounded-xl border border-border p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
                       <Coffee
@@ -921,11 +921,11 @@ export function TeamShiftSchedulerTab({
                 </div>
 
                 {/* Meal Period */}
-                <div className="space-y-3 rounded-xl border border-border/70 p-4">
+                <div className="space-y-3 rounded-xl border border-border p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
                       <UtensilsCrossed
-                        className="size-4 text-brand-indigo"
+                        className="size-4 text-primary"
                         aria-hidden="true"
                       />
                       <span>
@@ -1035,7 +1035,7 @@ export function TeamShiftSchedulerTab({
                 </div>
 
                 {/* Staggered Break 2 */}
-                <div className="space-y-3 rounded-xl border border-border/70 p-4">
+                <div className="space-y-3 rounded-xl border border-border p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
                       <Coffee
@@ -1181,7 +1181,7 @@ export function TeamShiftSchedulerTab({
                 )}
               </div>
 
-              <SheetFooter className="border-t border-border/60 bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end">
+              <SheetFooter className="border-t border-border bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end">
                 <Button
                   type="button"
                   variant="outline"

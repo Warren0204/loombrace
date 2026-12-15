@@ -243,7 +243,7 @@ export function OverviewPanel({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <a
           href="#scoped-roster"
-          className="group flex flex-col justify-between gap-4 rounded-xl border border-border/70 bg-card p-5 text-left transition-colors hover:border-brand-indigo/50 hover:bg-muted/20"
+          className="group flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/50 hover:bg-muted/20"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-muted-foreground">
@@ -253,7 +253,7 @@ export function OverviewPanel({
                   ? "Operations OU Roster"
                   : "Tenant Workforce"}
             </span>
-            <Users className="size-4 text-brand-indigo" aria-hidden="true" />
+            <Users className="size-4 text-primary" aria-hidden="true" />
           </div>
           <div className="space-y-1">
             <p className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
@@ -266,7 +266,7 @@ export function OverviewPanel({
             <p className="flex items-center justify-between text-xs text-muted-foreground">
               <span className="truncate">{viewerScope.mgs_scope_badge}</span>
               <ArrowRight
-                className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-brand-indigo"
+                className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
                 aria-hidden="true"
               />
             </p>
@@ -278,7 +278,7 @@ export function OverviewPanel({
           <button
             type="button"
             onClick={() => onNavigateView("onboarding_readiness")}
-            className="group flex flex-col justify-between gap-4 rounded-xl border border-border/70 bg-card p-5 text-left transition-colors hover:border-brand-indigo/50 hover:bg-muted/20"
+            className="group flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/50 hover:bg-muted/20"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-muted-foreground">
@@ -300,7 +300,7 @@ export function OverviewPanel({
               <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span className="truncate">Non-SPI status · PEME isolated</span>
                 <ArrowRight
-                  className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-brand-indigo"
+                  className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
                   aria-hidden="true"
                 />
               </p>
@@ -310,7 +310,7 @@ export function OverviewPanel({
           <button
             type="button"
             onClick={() => onNavigateView("vault")}
-            className="group flex flex-col justify-between gap-4 rounded-xl border border-border/70 bg-card p-5 text-left transition-colors hover:border-brand-indigo/50 hover:bg-muted/20"
+            className="group flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/50 hover:bg-muted/20"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-muted-foreground">
@@ -336,7 +336,7 @@ export function OverviewPanel({
                   {docStats.actionable} pending · {docStats.legalHolds} on hold
                 </span>
                 <ArrowRight
-                  className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-brand-indigo"
+                  className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
                   aria-hidden="true"
                 />
               </p>
@@ -347,7 +347,7 @@ export function OverviewPanel({
         <button
           type="button"
           onClick={() => onNavigateView("presence")}
-          className="group flex flex-col justify-between gap-4 rounded-xl border border-border/70 bg-card p-5 text-left transition-colors hover:border-brand-indigo/50 hover:bg-muted/20"
+          className="group flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/50 hover:bg-muted/20"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-muted-foreground">
@@ -355,7 +355,7 @@ export function OverviewPanel({
                 ? "Shift & Live Break Board"
                 : "Live Shift Presence"}
             </span>
-            <Clock className="size-4 text-brand-indigo" aria-hidden="true" />
+            <Clock className="size-4 text-primary" aria-hidden="true" />
           </div>
           <div className="space-y-1">
             <p className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
@@ -371,7 +371,7 @@ export function OverviewPanel({
                 overbreak · {connectionMode === "wss" ? "WSS" : "30s poll"}
               </span>
               <ArrowRight
-                className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-brand-indigo"
+                className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
                 aria-hidden="true"
               />
             </p>
@@ -385,7 +385,7 @@ export function OverviewPanel({
             "group flex flex-col justify-between gap-4 rounded-xl border p-5 text-left transition-colors",
             day150Alerts.length > 0
               ? "border-status-overbreak-border bg-status-overbreak-bg/30 hover:bg-status-overbreak-bg/50"
-              : "border-border/70 bg-card hover:border-brand-indigo/50 hover:bg-muted/20"
+              : "border-border bg-card hover:border-primary/50 hover:bg-muted/20"
           )}
         >
           <div className="flex items-center justify-between gap-2">
@@ -418,7 +418,7 @@ export function OverviewPanel({
                 {visibleProbation.length === 1 ? "" : "s"}
               </span>
               <ArrowRight
-                className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-brand-indigo"
+                className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
                 aria-hidden="true"
               />
             </p>
@@ -430,9 +430,9 @@ export function OverviewPanel({
       {mode === "ops_hr_desk" && (
         <div
           id="preboarding-handoff-queue"
-          className="scroll-mt-24 overflow-hidden rounded-xl border border-border/70 bg-card"
+          className="scroll-mt-24 overflow-hidden rounded-xl border border-border bg-card"
         >
-          <div className="flex flex-col gap-2 border-b border-border/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="flex flex-col gap-2 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div className="space-y-0.5">
               <h2 className="text-base font-semibold text-foreground">
                 Pre-Boarding Handoff Queue (Operations OU)
@@ -444,13 +444,13 @@ export function OverviewPanel({
               </p>
             </div>
             {excludedPreboardingCount > 0 && (
-              <span className="inline-flex w-fit shrink-0 items-center gap-1 rounded-full border border-brand-indigo/30 bg-primary-subtle px-2.5 py-0.5 text-xs font-semibold text-brand-indigo">
+              <span className="inline-flex w-fit shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary-subtle px-2.5 py-0.5 text-xs font-semibold text-primary">
                 {excludedPreboardingCount} Finance OU hidden
               </span>
             )}
           </div>
 
-          <ul className="divide-y divide-border/60">
+          <ul className="divide-y divide-border">
             {scopedPreboarding.map((cand) => {
               const manager = employeeMap.get(cand.cand_manager_emp_id);
               const ou = ouMap.get(cand.cand_ou_id);
@@ -472,7 +472,7 @@ export function OverviewPanel({
                           cand.cand_stage === "PROMOTED_ACTIVE"
                             ? "border-status-working-border bg-status-working-bg text-status-working-fg"
                             : cand.cand_stage === "IT_PROVISIONING_REQUESTED"
-                              ? "border-brand-indigo/30 bg-primary-subtle text-brand-indigo"
+                              ? "border-primary/30 bg-primary-subtle text-primary"
                               : "border-status-break-border bg-status-break-bg text-status-break-fg"
                         )}
                       >
@@ -553,7 +553,7 @@ export function OverviewPanel({
       )}
 
       {/* Concise Active Role / OU Scope Summary Banner */}
-      <div className="flex flex-col gap-4 rounded-xl border border-border/60 bg-muted/40 p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 rounded-xl border border-border bg-muted/40 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold text-foreground">
@@ -589,7 +589,7 @@ export function OverviewPanel({
               />
             }
           >
-            <Scale className="size-4 text-brand-indigo" aria-hidden="true" />
+            <Scale className="size-4 text-primary" aria-hidden="true" />
             <span>
               Policy Details ({activeGroup.grp_capabilities.length})
             </span>
@@ -625,7 +625,7 @@ export function OverviewPanel({
                 </div>
               </div>
 
-              <div className="space-y-2 border-t border-border/60 pt-4">
+              <div className="space-y-2 border-t border-border pt-4">
                 <p className="font-semibold text-foreground">
                   Enabled Tenant Entitlements (
                   {SANDBOX_ORG.org_entitlements.length} ·{" "}
@@ -654,9 +654,9 @@ export function OverviewPanel({
       {/* Scannable Scoped Roster Preview */}
       <div
         id="scoped-roster"
-        className="scroll-mt-24 overflow-hidden rounded-xl border border-border/70 bg-card"
+        className="scroll-mt-24 overflow-hidden rounded-xl border border-border bg-card"
       >
-        <div className="flex flex-col gap-1 border-b border-border/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="flex flex-col gap-1 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div>
             <h2 className="text-base font-semibold text-foreground">
               {mode === "team_overview"
@@ -669,7 +669,7 @@ export function OverviewPanel({
               {mode === "team_overview"
                 ? "Includes direct and indirect reports under your reporting line. HR 201 files remain isolated."
                 : mode === "ops_hr_desk"
-                  ? "Strictly filtered to /mactan/operations/wave-14. Finance & Executive staff are excluded."
+                  ? "Strictly filtered to /mactan/operations/cohort-14. Finance & Executive staff are excluded."
                   : "Full visibility across all Org Units under /mactan."}
             </p>
           </div>
@@ -680,7 +680,7 @@ export function OverviewPanel({
 
         <Table>
           <TableHeader>
-            <TableRow className="border-border/60 bg-muted/30 hover:bg-muted/30">
+            <TableRow className="border-border bg-muted/30 hover:bg-muted/30">
               <TableHead className="px-5 py-3 text-xs font-semibold text-muted-foreground sm:px-6">
                 Employee
               </TableHead>
@@ -757,7 +757,7 @@ export function OverviewPanel({
       </div>
 
       {/* Executive-Only Governance Quick Link & Deep-Link Evaluation Strip (#trial, #guided, #help) */}
-      <div className="grid grid-cols-1 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/60 bg-card lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-2 lg:divide-x lg:divide-y-0">
         <div id="trial" className="scroll-mt-24 space-y-2 p-5 sm:p-6">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Building2

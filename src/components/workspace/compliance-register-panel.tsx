@@ -95,14 +95,14 @@ export function ComplianceRegisterPanel() {
       {/* Calm Header & DPO / Owner Authorization Metadata */}
       <section
         aria-labelledby="compliance-register-heading"
-        className="rounded-2xl border border-border/80 bg-card p-6 shadow-xs"
+        className="rounded-xl border border-border bg-card p-6"
       >
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge
                 variant="secondary"
-                className="gap-1.5 rounded-full border border-brand-indigo/30 bg-brand-indigo-subtle px-2.5 py-1 text-xs font-semibold text-brand-indigo"
+                className="gap-1.5 rounded-full border border-primary/30 bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-primary"
               >
                 <ShieldAlert className="size-3.5" aria-hidden="true" />
                 <span>

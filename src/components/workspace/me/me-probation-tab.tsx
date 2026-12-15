@@ -179,9 +179,9 @@ export function MeProbationTab({
     (activeEmployee && activeEmployee.emp_employment_type === "REGULAR")
   ) {
     return (
-      <Card className="border border-border/80 bg-card shadow-xs ring-0">
+      <Card className="border border-border bg-card">
         <CardContent className="flex flex-col items-center gap-4 px-6 py-12 text-center">
-          <span className="inline-flex size-12 items-center justify-center rounded-2xl border border-status-working-border bg-status-working-bg text-status-working-fg">
+          <span className="inline-flex size-12 items-center justify-center rounded-xl border border-status-working-border bg-status-working-bg text-status-working-fg">
             <ShieldCheck className="size-6" aria-hidden="true" />
           </span>
           <div className="max-w-lg space-y-1.5">
@@ -224,8 +224,8 @@ export function MeProbationTab({
   return (
     <div className="space-y-6">
       {/* 1. 180-Day Statutory Ceiling Countdown & Live Evaluation Status */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -297,9 +297,9 @@ export function MeProbationTab({
 
           {/* Live Synced Supervisor Notes / Recommendation / HR Final Outcome from `/team` */}
           {(ownPlan.evl_manager_recommendation || ownPlan.evl_final_outcome) && (
-            <div className="space-y-2.5 rounded-xl border border-brand-indigo/30 bg-primary-subtle/40 p-4 text-xs">
+            <div className="space-y-2.5 rounded-xl border border-primary/30 bg-primary-subtle/40 p-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-brand-indigo">
+                <span className="font-semibold text-primary">
                   Live Evaluation Update (Synced from Team Floor)
                 </span>
                 {ownPlan.evl_manager_recommendation && (
@@ -364,8 +364,8 @@ export function MeProbationTab({
       </Card>
 
       {/* 2. Read-Only Locked Day-1 Criteria (`409 Conflict: DAY1_STANDARDS_IMMUTABLE`) */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="flex flex-col gap-3 border-b border-border/60 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="flex flex-col gap-3 border-b border-border p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6">
           <div className="space-y-1">
             <CardTitle>
               <h2 className="font-heading text-base font-semibold text-foreground">
@@ -378,7 +378,7 @@ export function MeProbationTab({
           </div>
           <Badge
             variant="secondary"
-            className="w-fit shrink-0 gap-1.5 rounded-full border border-brand-indigo/30 bg-brand-indigo-subtle px-2.5 py-1 font-mono text-[11px] font-semibold text-brand-indigo"
+            className="w-fit shrink-0 gap-1.5 rounded-full border border-primary/30 bg-primary-subtle px-2.5 py-1 font-mono text-[11px] font-semibold text-primary"
           >
             <FileLock2 className="size-3.5" aria-hidden="true" />
             <span>409 DAY1_STANDARDS_IMMUTABLE</span>
@@ -388,7 +388,7 @@ export function MeProbationTab({
         <CardContent className="p-0">
           <ul
             aria-label="Locked Day-1 probation criteria"
-            className="divide-y divide-border/60 px-5 sm:px-6"
+            className="divide-y divide-border px-5 sm:px-6"
           >
             {ownPlan.ppl_locked_criteria_json.items.map((item) => (
               <li
@@ -413,7 +413,7 @@ export function MeProbationTab({
             ))}
           </ul>
 
-          <div className="space-y-4 border-t border-border/60 bg-muted/30 p-5 sm:p-6">
+          <div className="space-y-4 border-t border-border bg-muted/30 p-5 sm:p-6">
             <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
               <div>
                 <dt className="text-muted-foreground">
@@ -441,7 +441,7 @@ export function MeProbationTab({
               onClick={handleTestDay1Immutable409}
               className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
             >
-              <Lock className="size-3.5 text-brand-indigo" aria-hidden="true" />
+              <Lock className="size-3.5 text-primary" aria-hidden="true" />
               <span>Verify Day-1 Criteria Immutability (409 Conflict)</span>
             </Button>
 
@@ -475,8 +475,8 @@ export function MeProbationTab({
       </Card>
 
       {/* 3. CHECK_IN vs. FORMAL_EVALUATION Milestone Timeline */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <CardTitle>
             <h2 className="font-heading text-base font-semibold text-foreground">
               Probation Milestone Timeline
@@ -496,7 +496,7 @@ export function MeProbationTab({
         </CardHeader>
 
         <CardContent className="p-5 sm:p-6">
-          <ol className="divide-y divide-border/60">
+          <ol className="divide-y divide-border">
             {ownMilestones.map((evl) => {
               const isFormal = evl.evl_kind === "FORMAL_EVALUATION";
               const statusMeta = MILESTONE_STATUS_META[evl.evl_status];
@@ -511,7 +511,7 @@ export function MeProbationTab({
                       className={cn(
                         "mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg",
                         isFormal
-                          ? "bg-brand-indigo-subtle text-brand-indigo"
+                          ? "bg-primary-subtle text-primary"
                           : "bg-brand-teal-subtle text-brand-teal"
                       )}
                     >
@@ -538,8 +538,8 @@ export function MeProbationTab({
                       </p>
                       {evl.evl_day_offset === 150 &&
                         ownPlan.evl_manager_recommendation && (
-                          <p className="rounded-lg border border-brand-indigo/25 bg-primary-subtle/50 px-2.5 py-1.5 text-xs text-foreground">
-                            <strong className="font-mono text-brand-indigo">
+                          <p className="rounded-lg border border-primary/25 bg-primary-subtle/50 px-2.5 py-1.5 text-xs text-foreground">
+                            <strong className="font-mono text-primary">
                               {ownPlan.evl_manager_recommendation}:
                             </strong>{" "}
                             {ownPlan.evl_supervisor_notes}
@@ -598,7 +598,7 @@ export function MeProbationTab({
           </DialogHeader>
 
           <form onSubmit={handleSubmitAck} className="space-y-4">
-            <div className="space-y-2 rounded-xl border border-border/70 bg-surface-subtle/50 p-4 text-xs">
+            <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/50 p-4 text-xs">
               <p className="font-semibold text-foreground">
                 Evaluation Record Summary ({ownPlan.ppl_track_code})
               </p>
@@ -608,7 +608,7 @@ export function MeProbationTab({
               </p>
               {ownPlan.evl_manager_recommendation ? (
                 <div className="rounded-lg bg-card p-2.5 text-foreground">
-                  <p className="font-mono text-[11px] font-semibold text-brand-indigo">
+                  <p className="font-mono text-[11px] font-semibold text-primary">
                     Recommendation: {ownPlan.evl_manager_recommendation}
                   </p>
                   {ownPlan.evl_supervisor_notes && (
@@ -627,7 +627,7 @@ export function MeProbationTab({
             </div>
 
             {/* Pre-unchecked Consent Checkbox (NPC Advisory 2025-02) */}
-            <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-muted/40 p-3.5">
+            <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-3.5">
               <Checkbox
                 id="probation-ack-consent"
                 checked={ackConsentChecked}
@@ -641,8 +641,8 @@ export function MeProbationTab({
                 I confirm receipt of my probation evaluation against the locked
                 Day-1 criteria and consent to record this electronic
                 acknowledgment under{" "}
-                <strong className="text-brand-indigo">RA 8792</strong> and{" "}
-                <strong className="text-brand-indigo">RA 10173</strong>. This
+                <strong className="text-primary">RA 8792</strong> and{" "}
+                <strong className="text-primary">RA 10173</strong>. This
                 acknowledgment confirms receipt and does not waive statutory
                 labor rights.
               </label>
@@ -692,7 +692,7 @@ export function MeProbationTab({
               </div>
             )}
 
-            <DialogFooter className="-mx-6 -mb-6 mt-2 border-t border-border/60 bg-muted/40 px-6 py-4">
+            <DialogFooter className="-mx-6 -mb-6 mt-2 border-t border-border bg-muted/40 px-6 py-4">
               <Button
                 type="button"
                 variant="outline"

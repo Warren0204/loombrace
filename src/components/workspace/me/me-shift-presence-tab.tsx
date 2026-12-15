@@ -101,7 +101,8 @@ const PRESENCE_BADGE_META: Record<
   ON_MEAL: {
     label: "On Meal",
     code: "ON_MEAL",
-    badgeClass: "border-brand-indigo/30 bg-primary-subtle text-brand-indigo",
+    badgeClass:
+      "border-status-meal-border bg-status-meal-bg text-status-meal-fg",
     Icon: UtensilsCrossed,
   },
   OVERBREAK: {
@@ -370,8 +371,8 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
       </div>
 
       {/* 1. Primary Mobile-First Shift & Break Control Console */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -417,7 +418,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
                   />
                 }
               >
-                <FileEdit className="size-4 text-brand-indigo" aria-hidden="true" />
+                <FileEdit className="size-4 text-primary" aria-hidden="true" />
                 <span>Request DTR Correction</span>
               </SheetTrigger>
 
@@ -425,7 +426,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
                 side="right"
                 className="w-full max-w-lg overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-lg"
               >
-                <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+                <SheetHeader className="border-b border-border px-6 py-5 pr-12">
                   <SheetTitle className="font-heading text-base font-semibold text-foreground">
                     Request DTR Correction
                   </SheetTitle>
@@ -575,7 +576,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
                     )}
                   </div>
 
-                  <SheetFooter className="flex flex-col-reverse gap-2 border-t border-border/60 bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end">
+                  <SheetFooter className="flex flex-col-reverse gap-2 border-t border-border bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end">
                     <Button
                       type="button"
                       variant="outline"
@@ -605,7 +606,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
               className="flex items-start gap-2.5 rounded-xl border border-border bg-surface-subtle/70 p-4 text-xs leading-relaxed text-foreground"
             >
               <Info
-                className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+                className="mt-0.5 size-4 shrink-0 text-primary"
                 aria-hidden="true"
               />
               <p id="attendance-exempt-note">
@@ -669,7 +670,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
               className="min-h-11 min-w-11 h-12 scroll-mt-24 justify-center gap-2 rounded-xl border-border-strong bg-card px-4 text-sm font-semibold text-foreground"
             >
               <UtensilsCrossed
-                className="size-4 shrink-0 text-brand-indigo"
+                className="size-4 shrink-0 text-primary"
                 aria-hidden="true"
               />
               <span>Start {mealMins}m Meal</span>
@@ -705,10 +706,10 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
           </div>
 
           {/* Server-UTC Timestamp, IANA Timezone & Overnight Shift-Date Anchor Strip */}
-          <dl className="grid grid-cols-1 gap-3 rounded-xl border border-border/60 bg-surface-subtle/50 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <dl className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-surface-subtle/50 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-0.5">
               <dt className="flex items-center gap-1.5 font-medium text-muted-foreground">
-                <Clock className="size-3.5 text-brand-indigo" aria-hidden="true" />
+                <Clock className="size-3.5 text-primary" aria-hidden="true" />
                 <span>Server-UTC Timestamp</span>
               </dt>
               <dd className="font-mono text-xs font-semibold text-foreground tabular-nums">
@@ -728,7 +729,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
 
             <div className="space-y-0.5">
               <dt className="flex items-center gap-1.5 font-medium text-muted-foreground">
-                <Moon className="size-3.5 text-brand-indigo" aria-hidden="true" />
+                <Moon className="size-3.5 text-primary" aria-hidden="true" />
                 <span>Shift Anchor (att_shift_date)</span>
               </dt>
               <dd className="font-mono text-xs font-semibold text-foreground tabular-nums">
@@ -761,8 +762,8 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
 
       {/* 2. Assigned Shift Schedule, Staggered Breaks & Pan American Interrupted Meal Preview */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0 lg:col-span-7">
-          <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+        <Card className="overflow-hidden border border-border bg-card lg:col-span-7">
+          <CardHeader className="border-b border-border p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="space-y-1">
                 <CardTitle>
@@ -788,7 +789,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
             </div>
           </CardHeader>
 
-          <CardContent className="divide-y divide-border/60 p-0">
+          <CardContent className="divide-y divide-border p-0">
             <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
               <div className="space-y-0.5">
                 <p className="text-sm font-medium text-foreground">
@@ -887,8 +888,8 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
         </Card>
 
         {/* Pan American Interrupted Meal Reclassification Preview */}
-        <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0 lg:col-span-5">
-          <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+        <Card className="overflow-hidden border border-border bg-card lg:col-span-5">
+          <CardHeader className="border-b border-border p-5 sm:p-6">
             <div className="space-y-1">
               <CardTitle>
                 <h2 className="font-heading text-base font-semibold text-foreground">
@@ -907,7 +908,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
           </CardHeader>
 
           <CardContent className="space-y-4 p-5 sm:p-6">
-            <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-surface-subtle/50 p-3.5">
+            <div className="flex items-start gap-3 rounded-xl border border-border bg-surface-subtle/50 p-3.5">
               <Checkbox
                 id="interrupted-meal-toggle"
                 checked={interruptedMealPreview}
@@ -945,7 +946,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
                 mealEvaluation.reclassificationCode ===
                   "PAN_AMERICAN_COMPENSABLE_MEAL"
                   ? "border-status-break-border bg-status-break-bg/70 text-status-break-fg"
-                  : "border-border/70 bg-muted/30 text-foreground"
+                  : "border-border bg-muted/30 text-foreground"
               )}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -976,7 +977,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
                 onClick={() => handleOpenDtrSheet("INTERRUPTED_MEAL")}
                 className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
               >
-                <FileEdit className="size-4 text-brand-indigo" aria-hidden="true" />
+                <FileEdit className="size-4 text-primary" aria-hidden="true" />
                 <span>File Interrupted Meal DTR Correction</span>
               </Button>
             )}
@@ -985,8 +986,8 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
       </div>
 
       {/* 3. Department Live Break Presence Board (Strict Own OU Only, Zero PII) */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-1">
               <CardTitle>
@@ -1059,7 +1060,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
               </p>
             </div>
 
-            <div className="rounded-xl border border-border/70 bg-surface-subtle/60 p-3.5">
+            <div className="rounded-xl border border-border bg-surface-subtle/60 p-3.5">
               <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
                 <span>Clocked Out</span>
                 <CircleOff className="size-4" aria-hidden="true" />
@@ -1071,7 +1072,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
           </div>
 
           {departmentBoard.length === 0 ? (
-            <div className="rounded-xl border border-border/60 bg-surface-subtle/40 px-5 py-8 text-center text-sm text-muted-foreground">
+            <div className="rounded-xl border border-border bg-surface-subtle/40 px-5 py-8 text-center text-sm text-muted-foreground">
               No attendance-tracked staff currently assigned to{" "}
               {activeMember.primaryOuName}.
             </div>
@@ -1090,8 +1091,8 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
                     className={cn(
                       "flex flex-col justify-between gap-3 rounded-xl border p-4",
                       row.isSelf
-                        ? "border-brand-indigo/35 bg-primary-subtle/25"
-                        : "border-border/60 bg-card"
+                        ? "border-primary/35 bg-primary-subtle/25"
+                        : "border-border bg-card"
                     )}
                   >
                     <div className="space-y-1.5">
@@ -1123,7 +1124,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-[11px]">
                       <span className="font-mono text-muted-foreground">
                         {meta.code}
                       </span>
@@ -1155,8 +1156,8 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
       </Card>
 
       {/* 4. My Submitted DTR Correction Requests (Read-Only Status — Zero Self-Approval Controls) */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="space-y-1">
               <CardTitle>
@@ -1184,7 +1185,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
           ) : (
             <ul
               aria-label="My submitted DTR correction requests"
-              className="divide-y divide-border/60"
+              className="divide-y divide-border"
             >
               {ownDtrExceptions.map((exc) => (
                 <li

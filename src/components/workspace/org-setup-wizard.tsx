@@ -662,8 +662,8 @@ export function OrgSetupWizard() {
           {liveAnnouncement}
         </div>
 
-        <Card className="border border-status-working-border bg-card shadow-sm ring-0 [--card-spacing:--spacing(6)]">
-          <CardHeader className="space-y-3 border-b border-border/60">
+        <Card className="border border-status-working-border bg-card [--card-spacing:--spacing(6)]">
+          <CardHeader className="space-y-3 border-b border-border">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Badge
                 variant="secondary"
@@ -699,14 +699,14 @@ export function OrgSetupWizard() {
               {/* 1. Organization Profile */}
               <section
                 aria-labelledby="summary-org-profile"
-                className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4"
+                className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4"
               >
                 <h2
                   id="summary-org-profile"
                   className="flex items-center gap-2 text-sm font-semibold text-foreground"
                 >
                   <Building2
-                    className="size-4 text-brand-indigo"
+                    className="size-4 text-primary"
                     aria-hidden="true"
                   />
                   <span>Organization Profile</span>
@@ -745,7 +745,7 @@ export function OrgSetupWizard() {
               {/* 2. Email Security Policy */}
               <section
                 aria-labelledby="summary-email-policy"
-                className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4"
+                className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4"
               >
                 <h2
                   id="summary-email-policy"
@@ -768,7 +768,7 @@ export function OrgSetupWizard() {
                   </div>
                   <div className="flex items-baseline justify-between gap-3">
                     <dt className="text-muted-foreground">Policy key</dt>
-                    <dd className="text-right font-mono text-[11px] font-semibold text-brand-indigo">
+                    <dd className="text-right font-mono text-[11px] font-semibold text-primary">
                       {emailPolicyMode}
                     </dd>
                   </div>
@@ -827,7 +827,7 @@ export function OrgSetupWizard() {
               {/* 3. Org Units & Paths */}
               <section
                 aria-labelledby="summary-org-units"
-                className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4"
+                className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4"
               >
                 <div className="flex items-center justify-between gap-2">
                   <h2
@@ -835,14 +835,14 @@ export function OrgSetupWizard() {
                     className="flex items-center gap-2 text-sm font-semibold text-foreground"
                   >
                     <FolderTree
-                      className="size-4 text-brand-indigo"
+                      className="size-4 text-primary"
                       aria-hidden="true"
                     />
                     <span>Organization Units</span>
                   </h2>
                   <Badge
                     variant="secondary"
-                    className="rounded-md bg-brand-indigo-subtle px-2 py-0.5 font-mono text-xs font-semibold text-brand-indigo"
+                    className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-xs font-semibold text-primary"
                   >
                     {orgUnits.length}{" "}
                     {orgUnits.length === 1 ? "unit" : "units"}
@@ -853,7 +853,7 @@ export function OrgSetupWizard() {
                   {orgUnits.map((unit) => (
                     <li
                       key={unit.ou_id}
-                      className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-border/60 bg-card px-3 py-2"
+                      className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2"
                     >
                       <span className="font-medium text-foreground">
                         {unit.ou_name}
@@ -869,7 +869,7 @@ export function OrgSetupWizard() {
               {/* 4. Default Shift & Break Guardrails */}
               <section
                 aria-labelledby="summary-shift-guardrails"
-                className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4"
+                className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4"
               >
                 <h2
                   id="summary-shift-guardrails"
@@ -914,7 +914,7 @@ export function OrgSetupWizard() {
                     <dt className="text-muted-foreground">
                       Art. 86 NSD (22:00–06:00)
                     </dt>
-                    <dd className="text-right font-mono font-semibold text-brand-indigo">
+                    <dd className="text-right font-mono font-semibold text-primary">
                       {nsdSummary.netPayableNsdMins}m payable (
                       {nsdSummary.grossNsdOverlapMins}m gross)
                     </dd>
@@ -923,7 +923,7 @@ export function OrgSetupWizard() {
               </section>
             </div>
 
-            <div className="rounded-xl border border-border/70 bg-brand-teal-subtle/60 p-4 text-xs leading-relaxed text-accent-foreground">
+            <div className="rounded-xl border border-border bg-brand-teal-subtle/60 p-4 text-xs leading-relaxed text-accent-foreground">
               <p>
                 <strong className="font-semibold">Workspace ready:</strong> Your
                 organization profile, unit hierarchy, email security policy, and
@@ -955,7 +955,7 @@ export function OrgSetupWizard() {
                 onClick={() => handleEditSetup(1)}
                 className="min-h-11 min-w-11 flex-1 scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-5 text-sm font-medium text-foreground"
               >
-                <Edit3 className="size-4 text-brand-indigo" aria-hidden="true" />
+                <Edit3 className="size-4 text-primary" aria-hidden="true" />
                 <span>Edit Setup Steps</span>
               </Button>
             </div>
@@ -980,7 +980,7 @@ export function OrgSetupWizard() {
           <div className="space-y-1">
             <Badge
               variant="secondary"
-              className="gap-1.5 rounded-full bg-brand-indigo-subtle px-2.5 py-1 text-xs font-semibold text-brand-indigo"
+              className="gap-1.5 rounded-full bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-primary"
             >
               <ShieldCheck className="size-3.5" aria-hidden="true" />
               <span>Organization Setup</span>
@@ -1020,7 +1020,7 @@ export function OrgSetupWizard() {
                     className={cn(
                       "min-h-11 min-w-11 h-auto w-full scroll-mt-24 justify-start gap-2.5 rounded-xl px-3.5 py-2.5 text-left whitespace-normal transition-colors",
                       isCurrent
-                        ? "border-brand-indigo bg-brand-indigo-subtle/70 text-foreground ring-1 ring-brand-indigo hover:bg-brand-indigo-subtle/80"
+                        ? "border-primary bg-primary-subtle/70 text-foreground ring-1 ring-primary hover:bg-primary-subtle/80"
                         : isCompleted
                           ? "border-status-working-border bg-status-working-bg/50 text-foreground hover:bg-status-working-bg"
                           : isReachable
@@ -1033,7 +1033,7 @@ export function OrgSetupWizard() {
                       className={cn(
                         "flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold",
                         isCurrent
-                          ? "bg-brand-indigo text-primary-foreground"
+                          ? "bg-primary text-primary-foreground"
                           : isCompleted
                             ? "bg-status-working-dot text-white"
                             : "bg-muted text-muted-foreground"
@@ -1068,8 +1068,8 @@ export function OrgSetupWizard() {
       </div>
 
       {/* Active Step Card */}
-      <Card className="border border-border/80 bg-card shadow-sm ring-0 [--card-spacing:--spacing(6)]">
-        <CardHeader className="space-y-1.5 border-b border-border/60">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+        <CardHeader className="space-y-1.5 border-b border-border">
           <CardTitle>
             <h2
               ref={stepHeadingRef}
@@ -1250,7 +1250,7 @@ export function OrgSetupWizard() {
                         className={cn(
                           "min-h-11 min-w-11 h-auto scroll-mt-24 flex-col items-start justify-between gap-3 rounded-xl p-4 text-left whitespace-normal transition-colors",
                           selected
-                            ? "border-brand-indigo bg-brand-indigo-subtle/60 text-foreground ring-1 ring-brand-indigo"
+                            ? "border-primary bg-primary-subtle/60 text-foreground ring-1 ring-primary"
                             : "border-border-strong bg-card text-foreground hover:bg-muted/50"
                         )}
                       >
@@ -1261,7 +1261,7 @@ export function OrgSetupWizard() {
                             </span>
                             {selected && (
                               <CheckCircle2
-                                className="size-4 shrink-0 text-brand-indigo"
+                                className="size-4 shrink-0 text-primary"
                                 aria-hidden="true"
                               />
                             )}
@@ -1269,7 +1269,7 @@ export function OrgSetupWizard() {
 
                           <Badge
                             variant="secondary"
-                            className="rounded-md bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo"
+                            className="rounded-md bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-primary"
                           >
                             {preset.org_headcount_band} ·{" "}
                             {preset.ou_seed_units.length}{" "}
@@ -1283,7 +1283,7 @@ export function OrgSetupWizard() {
                           </p>
                         </div>
 
-                        <div className="w-full space-y-1 border-t border-border/60 pt-2.5">
+                        <div className="w-full space-y-1 border-t border-border pt-2.5">
                           <span className="block text-[11px] font-semibold text-foreground">
                             Seeded paths
                           </span>
@@ -1312,7 +1312,7 @@ export function OrgSetupWizard() {
           {currentStep === 2 && (
             <div className="space-y-5">
               {/* Top Controls & Governance Note */}
-              <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface-subtle/50 p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-semibold text-foreground">
@@ -1321,7 +1321,7 @@ export function OrgSetupWizard() {
                     </span>
                     <Badge
                       variant="secondary"
-                      className="rounded-md bg-brand-indigo-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo"
+                      className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-primary"
                     >
                       {orgUnits.length}{" "}
                       {orgUnits.length === 1 ? "unit" : "units"} · Max depth{" "}
@@ -1345,7 +1345,7 @@ export function OrgSetupWizard() {
                 </Button>
               </div>
 
-              <div className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-brand-teal-subtle/60 p-3.5 text-xs leading-relaxed text-accent-foreground">
+              <div className="flex items-start gap-2.5 rounded-xl border border-border bg-brand-teal-subtle/60 p-3.5 text-xs leading-relaxed text-accent-foreground">
                 <ShieldCheck
                   className="mt-0.5 size-4 shrink-0 text-brand-teal"
                   aria-hidden="true"
@@ -1410,10 +1410,10 @@ export function OrgSetupWizard() {
                     <li
                       key={unit.ou_id}
                       className={cn(
-                        "rounded-xl border border-border/80 bg-card p-4 transition-colors",
+                        "rounded-xl border border-border bg-card p-4 transition-colors",
                         indentClass,
                         unit.ou_depth > 0 &&
-                          "border-l-4 border-l-brand-indigo/40"
+                          "border-l-4 border-l-primary/40"
                       )}
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -1425,7 +1425,7 @@ export function OrgSetupWizard() {
                             {unit.ou_is_root && (
                               <Badge
                                 variant="secondary"
-                                className="gap-1 rounded-md bg-brand-indigo-subtle px-2 py-0.5 text-[11px] font-semibold text-brand-indigo"
+                                className="gap-1 rounded-md bg-primary-subtle px-2 py-0.5 text-[11px] font-semibold text-primary"
                               >
                                 <Lock className="size-3" aria-hidden="true" />
                                 <span>Root HQ</span>
@@ -1534,7 +1534,7 @@ export function OrgSetupWizard() {
                               setTreeDraftName("");
                             }
                           }}
-                          className="mt-4 space-y-3 rounded-lg border border-brand-indigo/40 bg-brand-indigo-subtle/30 p-3.5"
+                          className="mt-4 space-y-3 rounded-lg border border-primary/40 bg-primary-subtle/30 p-3.5"
                         >
                           <div className="space-y-1.5">
                             <label
@@ -1623,7 +1623,7 @@ export function OrgSetupWizard() {
                     className={cn(
                       "min-h-11 min-w-11 h-auto scroll-mt-24 flex-col items-start justify-start gap-2.5 rounded-xl p-4 text-left whitespace-normal transition-colors",
                       emailPolicyMode === "PERSONAL_EMAIL_MFA_REQUIRED"
-                        ? "border-brand-indigo bg-brand-indigo-subtle/60 text-foreground ring-1 ring-brand-indigo"
+                        ? "border-primary bg-primary-subtle/60 text-foreground ring-1 ring-primary"
                         : "border-border-strong bg-card text-foreground hover:bg-muted/50"
                     )}
                   >
@@ -1632,13 +1632,13 @@ export function OrgSetupWizard() {
                         <span className="block text-sm font-semibold text-foreground">
                           Flexible SME Mode
                         </span>
-                        <code className="block font-mono text-[11px] font-semibold text-brand-indigo">
+                        <code className="block font-mono text-[11px] font-semibold text-primary">
                           PERSONAL_EMAIL_MFA_REQUIRED
                         </code>
                       </div>
                       {emailPolicyMode === "PERSONAL_EMAIL_MFA_REQUIRED" && (
                         <CheckCircle2
-                          className="size-4 shrink-0 text-brand-indigo"
+                          className="size-4 shrink-0 text-primary"
                           aria-hidden="true"
                         />
                       )}
@@ -1699,7 +1699,7 @@ export function OrgSetupWizard() {
 
               {/* Mode-Specific Policy Configuration Panel */}
               {emailPolicyMode === "PERSONAL_EMAIL_MFA_REQUIRED" ? (
-                <div className="space-y-5 rounded-xl border border-border/80 bg-surface-subtle/50 p-5">
+                <div className="space-y-5 rounded-xl border border-border bg-surface-subtle/50 p-5">
                   <div className="space-y-1">
                     <h3 className="text-sm font-semibold text-foreground">
                       Flexible SME Mode guardrails
@@ -1711,7 +1711,7 @@ export function OrgSetupWizard() {
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="rounded-lg border border-border/70 bg-card p-3.5">
+                    <div className="rounded-lg border border-border bg-card p-3.5">
                       <p className="flex items-center gap-2 text-xs font-semibold text-foreground">
                         <ShieldCheck
                           className="size-4 text-status-working-dot"
@@ -1728,10 +1728,10 @@ export function OrgSetupWizard() {
                       </p>
                     </div>
 
-                    <div className="rounded-lg border border-border/70 bg-card p-3.5">
+                    <div className="rounded-lg border border-border bg-card p-3.5">
                       <p className="flex items-center gap-2 text-xs font-semibold text-foreground">
                         <Lock
-                          className="size-4 text-brand-indigo"
+                          className="size-4 text-primary"
                           aria-hidden="true"
                         />
                         <span>1-click offboarding kill switch</span>
@@ -1744,7 +1744,7 @@ export function OrgSetupWizard() {
                     </div>
                   </div>
 
-                  <div className="space-y-2 border-t border-border/60 pt-4">
+                  <div className="space-y-2 border-t border-border pt-4">
                     <span
                       id="setup-idle-timeout-label"
                       className="block text-xs font-semibold text-foreground"
@@ -1784,7 +1784,7 @@ export function OrgSetupWizard() {
                   </div>
                 </div>
               ) : (
-                <div className="space-y-5 rounded-xl border border-border/80 bg-surface-subtle/50 p-5">
+                <div className="space-y-5 rounded-xl border border-border bg-surface-subtle/50 p-5">
                   <div className="space-y-1.5">
                     <label
                       htmlFor="setup-corporate-domain"
@@ -1903,7 +1903,7 @@ export function OrgSetupWizard() {
                             >
                               TXT
                             </Badge>
-                            <code className="min-w-0 flex-1 break-all rounded-lg border border-border/70 bg-surface-subtle px-3 py-2 font-mono text-xs font-semibold text-foreground">
+                            <code className="min-w-0 flex-1 break-all rounded-lg border border-border bg-surface-subtle px-3 py-2 font-mono text-xs font-semibold text-foreground">
                               {domainValidation.dnsTxtHost}
                             </code>
                             <Button
@@ -1944,7 +1944,7 @@ export function OrgSetupWizard() {
                             TXT Record Value (synthetic preview placeholder)
                           </dt>
                           <dd className="flex flex-wrap items-center gap-2">
-                            <code className="min-w-0 flex-1 break-all rounded-lg border border-border/70 bg-surface-subtle px-3 py-2 font-mono text-xs font-semibold text-brand-teal">
+                            <code className="min-w-0 flex-1 break-all rounded-lg border border-border bg-surface-subtle px-3 py-2 font-mono text-xs font-semibold text-brand-teal">
                               {ORG_SETUP_DEFAULTS.dmn_verification_record_value}
                             </code>
                             <Button
@@ -1983,7 +1983,7 @@ export function OrgSetupWizard() {
 
                       <p className="flex items-start gap-2 rounded-lg bg-surface-subtle/80 px-3 py-2.5 text-xs text-muted-foreground">
                         <Clock
-                          className="mt-0.5 size-3.5 shrink-0 text-brand-indigo"
+                          className="mt-0.5 size-3.5 shrink-0 text-primary"
                           aria-hidden="true"
                         />
                         <span>
@@ -2071,7 +2071,7 @@ export function OrgSetupWizard() {
                         className={cn(
                           "min-h-11 min-w-11 h-auto scroll-mt-24 flex-col items-start gap-0.5 rounded-lg px-3.5 py-2.5 text-left whitespace-normal",
                           isActive
-                            ? "border-brand-indigo bg-brand-indigo-subtle/60 text-foreground ring-1 ring-brand-indigo"
+                            ? "border-primary bg-primary-subtle/60 text-foreground ring-1 ring-primary"
                             : "border-border-strong bg-card text-foreground hover:bg-muted/50"
                         )}
                       >
@@ -2089,7 +2089,7 @@ export function OrgSetupWizard() {
 
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
                 {/* Left Column: Shift & Break Controls */}
-                <div className="space-y-5 rounded-xl border border-border/80 bg-surface-subtle/40 p-5 lg:col-span-7">
+                <div className="space-y-5 rounded-xl border border-border bg-surface-subtle/40 p-5 lg:col-span-7">
                   <div className="space-y-1.5">
                     <label
                       htmlFor="setup-shift-name"
@@ -2162,7 +2162,7 @@ export function OrgSetupWizard() {
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                         <UtensilsCrossed
-                          className="size-4 text-brand-indigo"
+                          className="size-4 text-primary"
                           aria-hidden="true"
                         />
                         <span>Meal period guardrails</span>
@@ -2301,8 +2301,8 @@ export function OrgSetupWizard() {
                       className={cn(
                         "space-y-3 rounded-xl border p-3.5 transition-colors",
                         isShortenedMealWindow
-                          ? "border-brand-indigo/60 bg-brand-indigo-subtle/40"
-                          : "border-border/80 bg-card"
+                          ? "border-primary/60 bg-primary-subtle/40"
+                          : "border-border bg-card"
                       )}
                     >
                       <div className="flex min-h-11 items-start gap-3">
@@ -2337,7 +2337,7 @@ export function OrgSetupWizard() {
                       </div>
 
                       {sec7Authorized && (
-                        <div className="space-y-1.5 border-t border-border/60 pt-3">
+                        <div className="space-y-1.5 border-t border-border pt-3">
                           <label
                             htmlFor="setup-sec7-reason"
                             className="block text-xs font-semibold text-foreground"
@@ -2513,12 +2513,12 @@ export function OrgSetupWizard() {
                     </div>
 
                     {/* Meal Evaluation Detail */}
-                    <div className="space-y-1.5 rounded-lg border border-border/70 bg-card p-3 text-xs">
+                    <div className="space-y-1.5 rounded-lg border border-border bg-card p-3 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-foreground">
                           Meal evaluation
                         </span>
-                        <code className="font-mono text-[11px] font-semibold text-brand-indigo">
+                        <code className="font-mono text-[11px] font-semibold text-primary">
                           {mealValidation.resolvedBreakType ??
                             mealValidation.code}
                         </code>
@@ -2532,7 +2532,7 @@ export function OrgSetupWizard() {
                     </div>
 
                     {/* Short Break Evaluation Detail */}
-                    <div className="space-y-1.5 rounded-lg border border-border/70 bg-card p-3 text-xs">
+                    <div className="space-y-1.5 rounded-lg border border-border bg-card p-3 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-foreground">
                           Short break evaluation
@@ -2552,11 +2552,11 @@ export function OrgSetupWizard() {
                   </div>
 
                   {/* Paid / Unpaid Breakdown */}
-                  <div className="space-y-3 rounded-xl border border-border/80 bg-card p-4">
+                  <div className="space-y-3 rounded-xl border border-border bg-card p-4">
                     <h3 className="text-xs font-semibold text-foreground">
                       Paid vs. unpaid shift breakdown
                     </h3>
-                    <dl className="divide-y divide-border/60 text-xs">
+                    <dl className="divide-y divide-border text-xs">
                       <div className="flex items-baseline justify-between gap-2 py-2">
                         <dt className="text-muted-foreground">
                           Gross shift window
@@ -2588,7 +2588,7 @@ export function OrgSetupWizard() {
                         <dt className="font-semibold text-foreground">
                           Net compensable work
                         </dt>
-                        <dd className="font-mono font-semibold text-brand-indigo tabular-nums">
+                        <dd className="font-mono font-semibold text-primary tabular-nums">
                           {netCompensableMins}m (
                           {formatDurationHoursMinutes(netCompensableMins)})
                         </dd>
@@ -2597,11 +2597,11 @@ export function OrgSetupWizard() {
                   </div>
 
                   {/* Night Shift Differential (NSD) Live Card */}
-                  <div className="space-y-3 rounded-xl border border-border/80 bg-brand-indigo-subtle/35 p-4">
+                  <div className="space-y-3 rounded-xl border border-border bg-primary-subtle/35 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                         <Moon
-                          className="size-4 text-brand-indigo"
+                          className="size-4 text-primary"
                           aria-hidden="true"
                         />
                         <span>Night Shift Differential (10 PM–6 AM)</span>
@@ -2611,7 +2611,7 @@ export function OrgSetupWizard() {
                         className={cn(
                           "rounded-full border px-2 py-0.5 text-[11px] font-semibold",
                           nsdSummary.qualifiesForNsdPremium
-                            ? "border-brand-indigo/30 bg-card text-brand-indigo"
+                            ? "border-primary/30 bg-card text-primary"
                             : "border-border bg-card text-muted-foreground"
                         )}
                       >
@@ -2622,7 +2622,7 @@ export function OrgSetupWizard() {
                     </div>
 
                     <dl className="grid grid-cols-2 gap-2.5 text-xs">
-                      <div className="rounded-lg border border-border/70 bg-card p-2.5">
+                      <div className="rounded-lg border border-border bg-card p-2.5">
                         <dt className="text-[11px] text-muted-foreground">
                           Gross 22:00–06:00
                         </dt>
@@ -2630,11 +2630,11 @@ export function OrgSetupWizard() {
                           {nsdSummary.grossNsdOverlapMins}m
                         </dd>
                       </div>
-                      <div className="rounded-lg border border-border/70 bg-card p-2.5">
+                      <div className="rounded-lg border border-border bg-card p-2.5">
                         <dt className="text-[11px] text-muted-foreground">
                           Net payable NSD
                         </dt>
-                        <dd className="mt-0.5 font-mono text-sm font-semibold text-brand-indigo tabular-nums">
+                        <dd className="mt-0.5 font-mono text-sm font-semibold text-primary tabular-nums">
                           {nsdSummary.netPayableNsdMins}m
                         </dd>
                       </div>
@@ -2663,7 +2663,7 @@ export function OrgSetupWizard() {
                   "flex min-h-11 items-start gap-3 rounded-xl border p-4 transition-colors",
                   !ownerAttestationChecked && stepError
                     ? "border-destructive bg-status-overbreak-bg/40"
-                    : "border-border/80 bg-background"
+                    : "border-border bg-background"
                 )}
               >
                 <Checkbox

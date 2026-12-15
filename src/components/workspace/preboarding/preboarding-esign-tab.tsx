@@ -147,14 +147,14 @@ function SignEnvelopeDialogBody({
         <div
           tabIndex={0}
           aria-label={`${envelope.title} document preview`}
-          className="max-h-56 overflow-y-auto rounded-xl border border-border/80 bg-surface-subtle/60 p-3.5 font-sans text-xs leading-relaxed whitespace-pre-wrap text-foreground"
+          className="max-h-56 overflow-y-auto rounded-xl border border-border bg-surface-subtle/60 p-3.5 font-sans text-xs leading-relaxed whitespace-pre-wrap text-foreground"
         >
           {renderedDocument}
         </div>
       </div>
 
       {/* Explicit Pre-Unchecked NPC Advisory 2025-02 Consent Checkbox */}
-      <div className="rounded-xl border border-border/80 bg-card p-3.5">
+      <div className="rounded-xl border border-border bg-card p-3.5">
         <div className="flex items-start gap-3">
           <Checkbox
             id="pre-esign-consent-checkbox"
@@ -311,7 +311,7 @@ export function PreBoardingEsignTab({
       {!profileComplete && (
         <div
           role="alert"
-          className="flex flex-col gap-3 rounded-2xl border border-status-break-border bg-status-break-bg p-4 text-status-break-fg sm:flex-row sm:items-center sm:justify-between sm:p-5"
+          className="flex flex-col gap-3 rounded-xl border border-status-break-border bg-status-break-bg p-4 text-status-break-fg sm:flex-row sm:items-center sm:justify-between sm:p-5"
         >
           <div className="flex items-start gap-2.5">
             <AlertTriangle
@@ -358,7 +358,7 @@ export function PreBoardingEsignTab({
           </div>
           <Badge
             variant="secondary"
-            className="w-fit rounded-full border border-brand-indigo/30 bg-brand-indigo-subtle px-3 py-1 font-mono text-xs font-semibold text-brand-indigo"
+            className="w-fit rounded-full border border-primary/30 bg-primary-subtle px-3 py-1 font-mono text-xs font-semibold text-primary"
           >
             {tier1Envelopes.filter((e) => e.esg_certificate !== null).length} /{" "}
             {tier1Envelopes.length} Signed
@@ -374,13 +374,13 @@ export function PreBoardingEsignTab({
               <Card
                 key={env.env_id}
                 className={cn(
-                  "border bg-card shadow-xs ring-0",
+                  "border bg-card",
                   isSigned
                     ? "border-status-working-border/80"
-                    : "border-border/80"
+                    : "border-border"
                 )}
               >
-                <CardHeader className="border-b border-border/60 p-4 sm:p-5">
+                <CardHeader className="border-b border-border p-4 sm:p-5">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
@@ -390,7 +390,7 @@ export function PreBoardingEsignTab({
                             "gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
                             isSigned
                               ? "border-status-working-border bg-status-working-bg text-status-working-fg"
-                              : "border-brand-indigo/30 bg-primary-subtle text-brand-indigo"
+                              : "border-primary/30 bg-primary-subtle text-primary"
                           )}
                         >
                           {isSigned ? (
@@ -456,9 +456,9 @@ export function PreBoardingEsignTab({
                 <CardContent className="space-y-3 p-4 sm:p-5">
                   {/* Immutable Day-1 Regularization Criteria Preview */}
                   {env.lockedCriteriaSnapshot && (
-                    <div className="space-y-2 rounded-xl border border-brand-indigo/25 bg-brand-indigo-subtle/40 p-3.5">
+                    <div className="space-y-2 rounded-xl border border-primary/25 bg-primary-subtle/40 p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-indigo">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
                           <Lock className="size-3.5" aria-hidden="true" />
                           <span>
                             Immutable Day-1 Regularization Rubric (
@@ -494,7 +494,7 @@ export function PreBoardingEsignTab({
                   )}
 
                   {/* Auto-Filled Excerpt */}
-                  <div className="rounded-xl border border-border/70 bg-surface-subtle/50 p-3.5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  <div className="rounded-xl border border-border bg-surface-subtle/50 p-3.5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
                     {renderedPreview}
                   </div>
 
@@ -542,7 +542,7 @@ export function PreBoardingEsignTab({
         {tier2Envelopes.map((env) => (
           <Card
             key={env.env_id}
-            className="border border-status-break-border bg-card shadow-xs ring-0"
+            className="border border-status-break-border bg-card"
           >
             <CardHeader className="space-y-3 p-4 sm:p-5">
               {/* Unremovable SC A.M. No. 24-10-14-SC Statutory Banner */}
@@ -689,7 +689,7 @@ export function PreBoardingEsignTab({
                 </DialogDescription>
               </DialogHeader>
 
-              <dl className="divide-y divide-border/60 rounded-xl border border-border/70 bg-surface-subtle/50 px-4 text-xs">
+              <dl className="divide-y divide-border rounded-xl border border-border bg-surface-subtle/50 px-4 text-xs">
                 <div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:justify-between">
                   <dt className="font-medium text-muted-foreground">
                     Envelope Reference
@@ -735,7 +735,7 @@ export function PreBoardingEsignTab({
                   <dt className="font-medium text-muted-foreground">
                     SHA-256 Digest (esg_pdf_sha256_hash)
                   </dt>
-                  <dd className="font-mono font-semibold text-brand-indigo">
+                  <dd className="font-mono font-semibold text-primary">
                     {certEnvelope.esg_certificate.esg_pdf_sha256_hash}
                   </dd>
                 </div>

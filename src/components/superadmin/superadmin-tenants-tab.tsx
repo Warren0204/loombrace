@@ -120,7 +120,7 @@ function getEntitlementBadgeClasses(status: PlatformEntitlementStatus): string {
     case "SUBSCRIBED_ACTIVE":
       return "border-status-working-border bg-status-working-bg text-status-working-fg";
     case "GUIDED_PILOT":
-      return "border-brand-indigo/35 bg-brand-indigo-subtle text-brand-indigo";
+      return "border-primary/35 bg-primary-subtle text-primary";
     case "TRIAL_ACTIVE":
       return "border-brand-teal/35 bg-brand-teal-subtle text-accent-foreground";
     case "PAST_DUE_GRACE":
@@ -478,8 +478,8 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
 
   return (
     <div className="space-y-4">
-      <Card className="border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="gap-4 border-b border-border/60 pb-4">
+      <Card className="border border-border bg-card">
+        <CardHeader className="gap-4 border-b border-border pb-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <CardTitle className="text-base font-semibold text-foreground">
@@ -594,7 +594,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
         <CardContent className="p-0">
           <Table>
             <TableHeader>
-              <TableRow className="border-b border-border/70 bg-surface-subtle/50 hover:bg-surface-subtle/50">
+              <TableRow className="border-b border-border bg-surface-subtle/50 hover:bg-surface-subtle/50">
                 <TableHead className="px-4 py-3 text-xs font-semibold text-muted-foreground">
                   Organization
                 </TableHead>
@@ -649,7 +649,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
                   return (
                     <TableRow
                       key={tenant.org_id}
-                      className="border-b border-border/60"
+                      className="border-b border-border"
                     >
                       <TableCell className="px-4 py-3.5 align-top whitespace-normal">
                         <div className="space-y-1">
@@ -772,7 +772,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
                             DNS: {tenant.domain.dmn_status}
                           </Badge>
                           {ent.ent_overrides_json && (
-                            <p className="rounded bg-brand-indigo-subtle px-2 py-1 font-mono text-[10px] font-semibold text-brand-indigo">
+                            <p className="rounded bg-primary-subtle px-2 py-1 font-mono text-[10px] font-semibold text-primary">
                               Override:{" "}
                               {ent.ent_overrides_json.currency ??
                                 tenant.subscription.sub_currency}{" "}
@@ -856,7 +856,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
           side="right"
           className="w-full max-w-lg overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-lg"
         >
-          <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+          <SheetHeader className="border-b border-border px-6 py-5 pr-12">
             <SheetTitle className="text-lg font-semibold text-foreground">
               Provision Guided Pilot Organization
             </SheetTitle>
@@ -1116,7 +1116,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
               </div>
             </div>
 
-            <SheetFooter className="border-t border-border/60 bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end">
+            <SheetFooter className="border-t border-border bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end">
               <Button
                 type="button"
                 variant="outline"
@@ -1147,7 +1147,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
           side="right"
           className="w-full max-w-lg overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-lg"
         >
-          <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+          <SheetHeader className="border-b border-border px-6 py-5 pr-12">
             <SheetTitle className="text-lg font-semibold text-foreground">
               Offline Invoice &amp; Entitlement Overrides
             </SheetTitle>
@@ -1343,7 +1343,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
                 </div>
               </div>
 
-              <div className="space-y-3 rounded-xl border border-border/70 bg-surface-subtle/50 p-4">
+              <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4">
                 <h3 className="text-xs font-semibold text-foreground">
                   Contract Grandfathering (ent_overrides_json)
                 </h3>
@@ -1422,14 +1422,14 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
                   <p className="text-[11px] font-medium text-muted-foreground">
                     Live ent_overrides_json Preview
                   </p>
-                  <pre className="overflow-x-auto rounded-lg border border-border/60 bg-card p-3 font-mono text-[11px] text-foreground">
+                  <pre className="overflow-x-auto rounded-lg border border-border bg-card p-3 font-mono text-[11px] text-foreground">
                     {JSON.stringify(draftOverridesObject, null, 2)}
                   </pre>
                 </div>
               </div>
             </div>
 
-            <SheetFooter className="border-t border-border/60 bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end">
+            <SheetFooter className="border-t border-border bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end">
               <Button
                 type="button"
                 variant="outline"
@@ -1513,7 +1513,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
               />
             </div>
 
-            <div className="flex items-start gap-3 rounded-lg border border-border/70 bg-surface-subtle/50 p-3">
+            <div className="flex items-start gap-3 rounded-lg border border-border bg-surface-subtle/50 p-3">
               <Checkbox
                 id="suspend-confirmation-checkbox"
                 checked={suspendConfirmed}

@@ -108,7 +108,7 @@ export interface WorkflowWalkthroughFixture {
 
 export const WORKFLOW_WALKTHROUGH: WorkflowWalkthroughFixture = {
   tenantLabel: "Northstar Support Ops · Sample PH BPO",
-  waveLabel: "Wave 14 · Ortigas & BGC Hybrid Pod",
+  waveLabel: "Cohort 14 · Ortigas & BGC Hybrid Pod",
   candidate: {
     name: "Camille Reyes",
     employeeCode: "EMP-2026-0412",
@@ -314,7 +314,7 @@ export const WORKFLOW_WALKTHROUGH: WorkflowWalkthroughFixture = {
       {
         id: "it-sso",
         taskLabel: "Create SSO identity & bind Tier-2 Support capability group",
-        assetTag: "SSO-WAVE14-0412",
+        assetTag: "SSO-COHORT14-0412",
         ownerGroup: "IAM Automation",
         statusLabel: "Provisioned",
         slaTarget: "T-12h",
@@ -338,7 +338,7 @@ export const WORKFLOW_WALKTHROUGH: WorkflowWalkthroughFixture = {
         id: "emp-0412",
         employeeCode: "EMP-2026-0412",
         name: "Camille Reyes",
-        roleTitle: "Tier-2 Support · Wave 14 (Day 1)",
+        roleTitle: "Tier-2 Support · Cohort 14 (Day 1)",
         pod: "Ortigas Pod A",
         shiftWindow: "22:00–07:00 PHT",
         status: "working",

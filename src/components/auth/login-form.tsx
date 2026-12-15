@@ -137,8 +137,8 @@ export function LoginForm() {
 
   return (
     <div className="w-full max-w-lg">
-      <Card className="border border-border/80 bg-card shadow-sm ring-0 [--card-spacing:--spacing(6)]">
-        <CardHeader className="space-y-3 border-b border-border/60">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+        <CardHeader className="space-y-3 border-b border-border">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Badge
               variant="secondary"
@@ -167,11 +167,11 @@ export function LoginForm() {
 
         <CardContent className="space-y-5 pt-2">
           {/* Quick synthetic owner prefill helper for evaluators */}
-          <div className="flex flex-col gap-2.5 rounded-lg border border-border/70 bg-surface-subtle/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-surface-subtle/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-0.5 text-xs">
               <p className="flex items-center gap-1.5 font-semibold text-foreground">
                 <Sparkles
-                  className="size-3.5 shrink-0 text-brand-indigo"
+                  className="size-3.5 shrink-0 text-primary"
                   aria-hidden="true"
                 />
                 <span>Evaluation sample owner</span>
@@ -251,7 +251,7 @@ export function LoginForm() {
                   onClick={handleToggleForgot}
                   aria-expanded={forgotOpen}
                   aria-controls="forgot-password-panel"
-                  className="min-h-11 min-w-11 scroll-mt-24 gap-1 px-1.5 text-xs font-semibold text-brand-indigo"
+                  className="min-h-11 min-w-11 scroll-mt-24 gap-1 px-1.5 text-xs font-semibold text-primary"
                 >
                   <span>Forgot password?</span>
                   {forgotOpen ? (
@@ -320,7 +320,7 @@ export function LoginForm() {
                   className="flex items-center gap-2 text-sm font-semibold text-foreground"
                 >
                   <KeyRound
-                    className="size-4 text-brand-indigo"
+                    className="size-4 text-primary"
                     aria-hidden="true"
                   />
                   <span>Request a password recovery link</span>
@@ -445,7 +445,7 @@ export function LoginForm() {
               New to Loombrace?{" "}
               <Link
                 href="/signup"
-                className="inline-flex min-h-11 items-center font-semibold text-brand-indigo underline-offset-4 hover:underline"
+                className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
               >
                 Create owner account
               </Link>

@@ -440,8 +440,8 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
       )}
 
       {/* Main OU-Scoped Triage Table */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <CardTitle>
@@ -472,7 +472,7 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
         <CardContent className="p-0">
           <Table>
             <TableHeader>
-              <TableRow className="border-border/60 hover:bg-transparent">
+              <TableRow className="border-border hover:bg-transparent">
                 <TableHead className="px-5 text-xs font-semibold text-muted-foreground">
                   Employee &amp; Unit
                 </TableHead>
@@ -548,7 +548,7 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
                             : `(${triage.daysRemaining}d left)`}
                         </p>
                         {plan.ppl_extended_end_date && (
-                          <p className="font-mono text-[11px] font-semibold text-brand-indigo">
+                          <p className="font-mono text-[11px] font-semibold text-primary">
                             Extended via {plan.ppl_extension_doc_id}
                           </p>
                         )}
@@ -655,7 +655,7 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
         >
           {inspectedPlan && inspectedEmployee && inspectedTriage && (
             <>
-              <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+              <SheetHeader className="border-b border-border px-6 py-5 pr-12">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge
                     variant="outline"
@@ -694,12 +694,12 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
 
               <div className="space-y-5 px-6 py-5">
                 {/* 1. Sealed Day-1 Criteria + 409 Mutation Probe */}
-                <section className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/40 p-4">
+                <section className="space-y-3 rounded-xl border border-border bg-surface-subtle/40 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-0.5">
                       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                         <FileLock2
-                          className="size-4 text-brand-indigo"
+                          className="size-4 text-primary"
                           aria-hidden="true"
                         />
                         <span>Locked Day-1 Regularization Criteria</span>
@@ -711,13 +711,13 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
                     </div>
                     <Badge
                       variant="secondary"
-                      className="rounded-full border border-brand-indigo/30 bg-brand-indigo-subtle px-2.5 py-0.5 font-mono text-[10px] font-semibold text-brand-indigo"
+                      className="rounded-full border border-primary/30 bg-primary-subtle px-2.5 py-0.5 font-mono text-[10px] font-semibold text-primary"
                     >
                       409 IMMUTABLE
                     </Badge>
                   </div>
 
-                  <ul className="divide-y divide-border/60 rounded-lg border border-border/70 bg-card px-3.5">
+                  <ul className="divide-y divide-border rounded-lg border border-border bg-card px-3.5">
                     {inspectedPlan.ppl_locked_criteria_json.items.map(
                       (item) => (
                         <li
@@ -752,7 +752,7 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
                     className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
                   >
                     <Lock
-                      className="size-3.5 text-brand-indigo"
+                      className="size-3.5 text-primary"
                       aria-hidden="true"
                     />
                     <span>Test Mutate Locked Criteria (409)</span>
@@ -780,11 +780,11 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
                 </section>
 
                 {/* 2. Live Supervisor Notes (/team) & Employee E-Ack (/me) */}
-                <section className="space-y-3 rounded-xl border border-border/80 bg-card p-4 text-xs">
+                <section className="space-y-3 rounded-xl border border-border bg-card p-4 text-xs">
                   <h3 className="text-sm font-semibold text-foreground">
                     Live Supervisor &amp; Employee Evaluation Sync
                   </h3>
-                  <dl className="divide-y divide-border/60">
+                  <dl className="divide-y divide-border">
                     <div className="py-2.5">
                       <dt className="font-medium text-muted-foreground">
                         Supervisor Recommendation (from Team Floor)
@@ -855,7 +855,7 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
                   <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     Milestone Schedule ({inspectedMilestones.length})
                   </h3>
-                  <ol className="divide-y divide-border/60 rounded-xl border border-border/80 bg-card px-4">
+                  <ol className="divide-y divide-border rounded-xl border border-border bg-card px-4">
                     {inspectedMilestones.map((evl) => (
                       <li key={evl.evl_id} className="space-y-1 py-3 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -875,7 +875,7 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
                 </section>
               </div>
 
-              <SheetFooter className="flex-row gap-2 border-t border-border/60 bg-muted/30 px-6 py-4">
+              <SheetFooter className="flex-row gap-2 border-t border-border bg-muted/30 px-6 py-4">
                 <Button
                   type="button"
                   variant="outline"
@@ -1009,9 +1009,9 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
 
                 {/* Mariwasa Bilateral Extension Controls */}
                 {selectedOutcome === "EXTEND_PROBATION" && (
-                  <div className="space-y-3 rounded-xl border border-brand-indigo/30 bg-primary-subtle/40 p-4">
+                  <div className="space-y-3 rounded-xl border border-primary/30 bg-primary-subtle/40 p-4">
                     <div className="space-y-1">
-                      <p className="text-xs font-semibold text-brand-indigo">
+                      <p className="text-xs font-semibold text-primary">
                         Mariwasa Bilateral Extension Guardrails
                       </p>
                       <p className="text-xs leading-relaxed text-muted-foreground">
@@ -1120,7 +1120,7 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
                 </div>
 
                 {/* Unchecked-by-default statutory confirmation checkbox */}
-                <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-muted/40 p-3.5">
+                <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-3.5">
                   <Checkbox
                     id="probation-statutory-confirm"
                     checked={confirmationChecked}
@@ -1164,7 +1164,7 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
                   </div>
                 )}
 
-                <DialogFooter className="-mx-6 -mb-6 mt-2 border-t border-border/60 bg-muted/40 px-6 py-4">
+                <DialogFooter className="-mx-6 -mb-6 mt-2 border-t border-border bg-muted/40 px-6 py-4">
                   <Button
                     type="button"
                     variant="outline"

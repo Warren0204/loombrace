@@ -88,7 +88,7 @@ const STATUS_META: Record<
   },
   SUBMITTED: {
     label: "Submitted",
-    badgeClass: "border-brand-indigo/30 bg-primary-subtle text-brand-indigo",
+    badgeClass: "border-primary/30 bg-primary-subtle text-primary",
     Icon: FileSignature,
   },
   NEEDS_RESUBMISSION: {
@@ -304,18 +304,18 @@ export function VaultPanel({
       {isScopedOuAdmin && (
         <div
           role="note"
-          className="flex flex-col gap-3 rounded-xl border border-brand-indigo/25 bg-primary-subtle/50 px-5 py-4 text-xs sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-3 rounded-xl border border-primary/25 bg-primary-subtle/50 px-5 py-4 text-xs sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="flex items-start gap-2.5">
             <ShieldCheck
-              className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+              className="mt-0.5 size-4 shrink-0 text-primary"
               aria-hidden="true"
             />
             <p className="leading-relaxed text-foreground">
-              <strong className="font-semibold text-brand-indigo">
+              <strong className="font-semibold text-primary">
                 Operations OU scope active:
               </strong>{" "}
-              Showing Operations / Wave 14 records only (
+              Showing Operations / Cohort 14 records only (
               {scopedVisibility.excludedOutOfOu} Finance &amp; Executive items
               hidden). Click any PEME record to view its AAL2 MFA seal.
             </p>
@@ -331,7 +331,7 @@ export function VaultPanel({
       {isEmployeeSelfService && (
         <div
           role="note"
-          className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/40 px-5 py-4 text-xs"
+          className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 px-5 py-4 text-xs"
         >
           <ShieldCheck
             className="mt-0.5 size-4 shrink-0 text-brand-teal"
@@ -349,8 +349,8 @@ export function VaultPanel({
       )}
 
       {/* Segmented Filter Bar + Airy Document Table */}
-      <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-        <div className="flex flex-col gap-3 border-b border-border/60 p-4 sm:px-6 sm:py-4">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex flex-col gap-3 border-b border-border p-4 sm:px-6 sm:py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-foreground">
               {isEmployeeSelfService ? "My 201 Dossier" : "Verification Queue"}
@@ -413,7 +413,7 @@ export function VaultPanel({
         ) : (
           <Table>
             <TableHeader>
-              <TableRow className="border-border/60 bg-muted/30 hover:bg-muted/30">
+              <TableRow className="border-border bg-muted/30 hover:bg-muted/30">
                 <TableHead className="px-5 py-3 text-xs font-semibold text-muted-foreground sm:px-6">
                   {isEmployeeSelfService ? "Document" : "Employee & Document"}
                 </TableHead>
@@ -582,12 +582,12 @@ export function VaultPanel({
 
       {/* Sleek 2-Track Electronic Signature & Notarization Quick Strip */}
       {(tier1Envelope || tier2Envelope) && (
-        <div className="grid grid-cols-1 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70 bg-card lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+        <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-2 lg:divide-x lg:divide-y-0">
           {tier1Envelope && (
             <div className="flex flex-col justify-between gap-4 p-5 sm:p-6">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-brand-indigo">
+                  <span className="text-xs font-semibold text-primary">
                     Tier-1 Electronic Signature · RA 8792
                   </span>
                   <span
@@ -595,7 +595,7 @@ export function VaultPanel({
                       "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
                       tier1Envelope.esg_signed
                         ? "border-status-working-border bg-status-working-bg text-status-working-fg"
-                        : "border-brand-indigo/30 bg-primary-subtle text-brand-indigo"
+                        : "border-primary/30 bg-primary-subtle text-primary"
                     )}
                   >
                     {tier1Envelope.esg_signed ? (
@@ -711,7 +711,7 @@ export function VaultPanel({
         >
           {inspectedDoc && inspectedItem && (
             <>
-              <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+              <SheetHeader className="border-b border-border px-6 py-5 pr-12">
                 <div className="flex flex-wrap items-center gap-2 pb-1">
                   {(() => {
                     const meta = STATUS_META[inspectedDoc.doc_status];
@@ -1009,12 +1009,12 @@ export function VaultPanel({
                           className="cursor-pointer text-xs leading-relaxed text-foreground"
                         >
                           I acknowledge the{" "}
-                          <strong className="text-brand-indigo">
+                          <strong className="text-primary">
                             RA 10173
                           </strong>{" "}
                           Data Privacy Notice and freely consent to execute this
                           document electronically under{" "}
-                          <strong className="text-brand-indigo">RA 8792</strong>{" "}
+                          <strong className="text-primary">RA 8792</strong>{" "}
                           (NPC Advisory 2025-02 affirmative opt-in).
                         </label>
                       </div>

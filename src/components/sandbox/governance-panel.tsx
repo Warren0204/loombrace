@@ -265,11 +265,11 @@ export function GovernancePanel({
       </div>
 
       {/* 1. AD-Style Org Unit Hierarchy Tree */}
-      <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-        <div className="flex flex-col gap-1 border-b border-border/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex flex-col gap-1 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex items-center gap-2">
             <FolderTree
-              className="size-4 text-brand-indigo"
+              className="size-4 text-primary"
               aria-hidden="true"
             />
             <h2 className="text-sm font-semibold text-foreground">
@@ -283,7 +283,7 @@ export function GovernancePanel({
 
         <ul
           aria-label="Organization unit hierarchy"
-          className="divide-y divide-border/60"
+          className="divide-y divide-border"
         >
           {orgUnits.map((ou) => {
             const segments = ou.ou_materialized_path.split("/").filter(Boolean);
@@ -345,7 +345,7 @@ export function GovernancePanel({
                           {ou.ou_name}
                         </p>
                         {depth === 0 && (
-                          <span className="rounded-full border border-brand-indigo/30 bg-primary-subtle px-2 py-0.5 text-[11px] font-semibold text-brand-indigo">
+                          <span className="rounded-full border border-primary/30 bg-primary-subtle px-2 py-0.5 text-[11px] font-semibold text-primary">
                             Root
                           </span>
                         )}
@@ -380,8 +380,8 @@ export function GovernancePanel({
       </div>
 
       {/* 2. Multi-Owner Continuity Guard (trg_protect_last_org_owner) */}
-      <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-        <div className="flex flex-col gap-3 border-b border-border/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="space-y-0.5">
             <h2 className="text-sm font-semibold text-foreground">
               Multi-Owner Continuity Guard
@@ -406,7 +406,7 @@ export function GovernancePanel({
             }}
             className="min-h-11 shrink-0 gap-2 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
           >
-            <UserPlus className="size-4 text-brand-indigo" aria-hidden="true" />
+            <UserPlus className="size-4 text-primary" aria-hidden="true" />
             <span>
               {hasBackupOwner ? "Backup Owner Assigned" : "Add Backup Owner"}
             </span>
@@ -415,7 +415,7 @@ export function GovernancePanel({
 
         <ul
           aria-label="Active organization owners"
-          className="divide-y divide-border/60"
+          className="divide-y divide-border"
         >
           {orgOwners.map((owner) => {
             const wouldTrigger409 =
@@ -466,7 +466,7 @@ export function GovernancePanel({
         </ul>
 
         {ownerGuardFeedback && (
-          <div className="border-t border-border/60 bg-muted/30 px-5 py-4 sm:px-6">
+          <div className="border-t border-border bg-muted/30 px-5 py-4 sm:px-6">
             <div
               role="alert"
               className={cn(
@@ -504,7 +504,7 @@ export function GovernancePanel({
       {/* 3. DNS TXT Domain Lock + Entitlements Summary (Zero Hardcoded Plan Names) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* DNS TXT Domain Lock */}
-        <div className="flex flex-col justify-between gap-4 rounded-xl border border-border/70 bg-card p-5 sm:p-6">
+        <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 sm:p-6">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -559,10 +559,10 @@ export function GovernancePanel({
         </div>
 
         {/* Fixture-Driven Entitlements & Quotas */}
-        <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5 sm:p-6">
+        <div className="space-y-4 rounded-xl border border-border bg-card p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <Layers className="size-4 text-brand-indigo" aria-hidden="true" />
+              <Layers className="size-4 text-primary" aria-hidden="true" />
               <span>Active Entitlements &amp; Limits</span>
             </h2>
             <span className="font-mono text-xs text-muted-foreground tabular-nums">

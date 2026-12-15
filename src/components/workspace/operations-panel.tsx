@@ -144,8 +144,9 @@ const PRESENCE_STATUS_META: Record<
   },
   ON_MEAL_BREAK: {
     label: "On Meal Break",
-    badgeClass: "border-brand-indigo/30 bg-primary-subtle text-brand-indigo",
-    dotClass: "bg-brand-indigo",
+    badgeClass:
+      "border-status-meal-border bg-status-meal-bg text-status-meal-fg",
+    dotClass: "bg-status-meal-dot",
     Icon: UtensilsCrossed,
   },
   OVERBREAK: {
@@ -848,7 +849,7 @@ export function OperationsPanel() {
       <div className="space-y-1.5">
         <Badge
           variant="secondary"
-          className="gap-1.5 rounded-full bg-brand-indigo-subtle px-2.5 py-1 text-xs font-semibold text-brand-indigo"
+          className="gap-1.5 rounded-full bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-primary"
         >
           <Clock className="size-3.5" aria-hidden="true" />
           <span>Operations &amp; Presence</span>
@@ -867,10 +868,10 @@ export function OperationsPanel() {
       {activeMember.isOuScopedHr && (
         <div
           role="note"
-          className="flex items-start gap-2.5 rounded-xl border border-brand-indigo/30 bg-brand-indigo-subtle/50 p-4 text-xs leading-relaxed text-foreground"
+          className="flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary-subtle/50 p-4 text-xs leading-relaxed text-foreground"
         >
           <Lock
-            className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+            className="mt-0.5 size-4 shrink-0 text-primary"
             aria-hidden="true"
           />
           <p>
@@ -944,7 +945,7 @@ export function OperationsPanel() {
         {/* =================================================================== */}
         <TabsContent value="presence" className="space-y-6">
           {/* Top Status Bar: OU Filter, Connection Mode Toggle & Live KPIs */}
-          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+          <Card className="border border-border bg-card [--card-spacing:--spacing(5)]">
             <CardContent className="space-y-5">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
                 <div className="w-full space-y-1.5 lg:max-w-xs">
@@ -1066,8 +1067,8 @@ export function OperationsPanel() {
           </Card>
 
           {/* Presence Grid */}
-          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-            <CardHeader className="border-b border-border/60">
+          <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+            <CardHeader className="border-b border-border">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-1">
                   <CardTitle>
@@ -1110,7 +1111,7 @@ export function OperationsPanel() {
                     return (
                       <li
                         key={employee.emp_id}
-                        className="flex flex-col justify-between gap-4 rounded-xl border border-border/80 bg-card p-4 shadow-2xs"
+                        className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-4 shadow-2xs"
                       >
                         <div className="space-y-2.5">
                           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1150,7 +1151,7 @@ export function OperationsPanel() {
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-surface-subtle/60 px-3 py-2 text-xs text-muted-foreground">
                             <span className="inline-flex items-center gap-1.5 font-mono text-foreground">
                               <Clock
-                                className="size-3.5 text-brand-indigo"
+                                className="size-3.5 text-primary"
                                 aria-hidden="true"
                               />
                               <span>{record.att_shift_date}</span>
@@ -1250,7 +1251,7 @@ export function OperationsPanel() {
 
               {/* Attendance-Exempt Executive Indicator */}
               {exemptActiveEmployees.length > 0 && (
-                <div className="rounded-xl border border-border/80 bg-surface-subtle/50 p-3.5">
+                <div className="rounded-xl border border-border bg-surface-subtle/50 p-3.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <UserCheck
                       className="size-4 shrink-0 text-brand-teal"
@@ -1277,13 +1278,13 @@ export function OperationsPanel() {
           </Card>
 
           {/* Outbound Chat Webhook Card (Gated Strictly via organization_entitlements) */}
-          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-            <CardHeader className="border-b border-border/60">
+          <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+            <CardHeader className="border-b border-border">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-1">
                   <CardTitle className="flex items-center gap-2">
                     <Webhook
-                      className="size-4 text-brand-indigo"
+                      className="size-4 text-primary"
                       aria-hidden="true"
                     />
                     <h2 className="font-heading text-lg font-semibold text-foreground">
@@ -1398,7 +1399,7 @@ export function OperationsPanel() {
 
                     <label
                       htmlFor="webhook-enabled-toggle"
-                      className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border/80 bg-surface-subtle/50 px-3 py-2 text-xs"
+                      className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border bg-surface-subtle/50 px-3 py-2 text-xs"
                     >
                       <Checkbox
                         id="webhook-enabled-toggle"
@@ -1464,7 +1465,7 @@ export function OperationsPanel() {
                       <legend className="text-xs font-semibold text-foreground">
                         Subscribed Presence Events
                       </legend>
-                      <div className="space-y-1.5 rounded-xl border border-border/80 bg-surface-subtle/40 p-2.5">
+                      <div className="space-y-1.5 rounded-xl border border-border bg-surface-subtle/40 p-2.5">
                         {WEBHOOK_EVENT_META.map((ev) => {
                           const checkboxId = `webhook-ev-${ev.eventType.toLowerCase()}`;
                           return (
@@ -1557,7 +1558,7 @@ export function OperationsPanel() {
                         return (
                           <li
                             key={job.obx_id}
-                            className="rounded-xl border border-border/80 bg-surface-subtle/40 p-3"
+                            className="rounded-xl border border-border bg-surface-subtle/40 p-3"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="min-w-0 space-y-1">
@@ -1567,7 +1568,7 @@ export function OperationsPanel() {
                                   </code>
                                   <Badge
                                     variant="secondary"
-                                    className="rounded-md bg-brand-indigo-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-indigo"
+                                    className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-primary"
                                   >
                                     {job.obx_event_type}
                                   </Badge>
@@ -1650,8 +1651,8 @@ export function OperationsPanel() {
         <TabsContent value="guardrails" className="space-y-6">
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
             {/* Policy Editor Form */}
-            <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)] xl:col-span-7">
-              <CardHeader className="border-b border-border/60">
+            <Card className="border border-border bg-card [--card-spacing:--spacing(6)] xl:col-span-7">
+              <CardHeader className="border-b border-border">
                 <CardTitle>
                   <h2 className="font-heading text-lg font-semibold text-foreground">
                     Tenant Shift &amp; Statutory Break Policy
@@ -1833,13 +1834,13 @@ export function OperationsPanel() {
                             className={cn(
                               "min-h-11 scroll-mt-24 rounded-xl border p-3.5 text-left transition-colors",
                               selected
-                                ? "border-brand-indigo bg-brand-indigo-subtle/60 ring-1 ring-brand-indigo/30"
+                                ? "border-primary bg-primary-subtle/60 ring-1 ring-primary/30"
                                 : "border-border bg-card hover:bg-surface-subtle/60"
                             )}
                           >
                             <span className="flex items-center justify-between gap-2 text-xs font-semibold text-foreground">
                               <span>{option.title}</span>
-                              <code className="rounded bg-card px-1.5 py-0.5 font-mono text-[10px] text-brand-indigo">
+                              <code className="rounded bg-card px-1.5 py-0.5 font-mono text-[10px] text-primary">
                                 {option.mode}
                               </code>
                             </span>
@@ -1957,8 +1958,8 @@ export function OperationsPanel() {
                     className={cn(
                       "space-y-3 rounded-xl border p-4",
                       isShortenedMealRange
-                        ? "border-brand-indigo/40 bg-brand-indigo-subtle/40"
-                        : "border-border/80 bg-surface-subtle/40"
+                        ? "border-primary/40 bg-primary-subtle/40"
+                        : "border-border bg-surface-subtle/40"
                     )}
                   >
                     <label
@@ -2047,8 +2048,8 @@ export function OperationsPanel() {
             </Card>
 
             {/* Live Compliance Readout */}
-            <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)] xl:col-span-5">
-              <CardHeader className="border-b border-border/60">
+            <Card className="border border-border bg-card [--card-spacing:--spacing(6)] xl:col-span-5">
+              <CardHeader className="border-b border-border">
                 <CardTitle className="flex items-center justify-between gap-2">
                   <h2 className="font-heading text-lg font-semibold text-foreground">
                     Live Statutory Compliance Readout
@@ -2139,11 +2140,11 @@ export function OperationsPanel() {
                 <Separator className="bg-border/60" />
 
                 {/* Art. 86 Night Shift Differential Readout */}
-                <div className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4">
+                <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                       <Moon
-                        className="size-4 text-brand-indigo"
+                        className="size-4 text-primary"
                         aria-hidden="true"
                       />
                       <span>Labor Code Art. 86 NSD Overlap (22:00–06:00)</span>
@@ -2204,8 +2205,8 @@ export function OperationsPanel() {
           </div>
 
           {/* Assigned-OU Sec. 7 Shortened Meal Authorization (Scoped HRBP + Global HR + Owner) */}
-          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-            <CardHeader className="flex flex-col gap-3 border-b border-border/60 sm:flex-row sm:items-center sm:justify-between">
+          <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+            <CardHeader className="flex flex-col gap-3 border-b border-border sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
                 <CardTitle>
                   <h2 className="font-heading text-base font-semibold text-foreground">
@@ -2380,8 +2381,8 @@ export function OperationsPanel() {
         {/* TAB 3: DTR EXCEPTIONS & CORRECTION QUEUE                            */}
         {/* =================================================================== */}
         <TabsContent value="exceptions" className="space-y-5">
-          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-            <CardHeader className="flex flex-col gap-4 border-b border-border/60 lg:flex-row lg:items-center lg:justify-between">
+          <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+            <CardHeader className="flex flex-col gap-4 border-b border-border lg:flex-row lg:items-center lg:justify-between">
               <div className="space-y-1">
                 <CardTitle>
                   <h2 className="font-heading text-lg font-semibold text-foreground">
@@ -2472,7 +2473,7 @@ export function OperationsPanel() {
                           "space-y-4 rounded-xl border p-4",
                           isSelfSubmitted && exc.exc_status === "PENDING"
                             ? "border-status-break-border bg-status-break-bg/25"
-                            : "border-border/80 bg-card"
+                            : "border-border bg-card"
                         )}
                       >
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -2514,7 +2515,7 @@ export function OperationsPanel() {
                               <span aria-hidden="true">·</span>
                               <Badge
                                 variant="secondary"
-                                className="rounded-md bg-brand-indigo-subtle px-2 py-0.5 text-[11px] font-semibold text-brand-indigo"
+                                className="rounded-md bg-primary-subtle px-2 py-0.5 text-[11px] font-semibold text-primary"
                               >
                                 {exc.exc_type_label}
                               </Badge>
@@ -2633,7 +2634,7 @@ export function OperationsPanel() {
                             )}
                           </div>
                         ) : (
-                          <div className="rounded-lg border border-border/80 bg-surface-subtle/40 p-3 text-xs text-muted-foreground">
+                          <div className="rounded-lg border border-border bg-surface-subtle/40 p-3 text-xs text-muted-foreground">
                             <p className="font-medium text-foreground">
                               Audit Note: {exc.exc_resolution_note}
                             </p>
@@ -2661,8 +2662,8 @@ export function OperationsPanel() {
         {/* TAB 4: PAYROLL-READY DTR / NSD CSV EXPORT                           */}
         {/* =================================================================== */}
         <TabsContent value="exports" className="space-y-5">
-          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-            <CardHeader className="flex flex-col gap-4 border-b border-border/60 lg:flex-row lg:items-end lg:justify-between">
+          <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+            <CardHeader className="flex flex-col gap-4 border-b border-border lg:flex-row lg:items-end lg:justify-between">
               <div className="space-y-1">
                 <CardTitle>
                   <h2 className="font-heading text-lg font-semibold text-foreground">
@@ -2772,7 +2773,7 @@ export function OperationsPanel() {
 
               {/* Summary Totals Strip */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="rounded-xl border border-border/80 bg-surface-subtle/50 p-4">
+                <div className="rounded-xl border border-border bg-surface-subtle/50 p-4">
                   <p className="text-xs font-semibold text-muted-foreground">
                     Total Regular Hours
                   </p>
@@ -2785,11 +2786,11 @@ export function OperationsPanel() {
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-brand-indigo/25 bg-brand-indigo-subtle/50 p-4">
-                  <p className="text-xs font-semibold text-brand-indigo">
+                <div className="rounded-xl border border-primary/25 bg-primary-subtle/50 p-4">
+                  <p className="text-xs font-semibold text-primary">
                     Total NSD (22:00–06:00)
                   </p>
-                  <p className="mt-1 font-heading text-2xl font-bold text-brand-indigo tabular-nums">
+                  <p className="mt-1 font-heading text-2xl font-bold text-primary tabular-nums">
                     {exportTotals.nsdHours}h{" "}
                     <span className="font-mono text-sm font-semibold">
                       ({exportTotals.nsdMinutes}m)
@@ -2884,7 +2885,7 @@ export function OperationsPanel() {
                         <TableCell className="py-3 text-right font-mono text-xs font-semibold text-foreground tabular-nums">
                           {row.regular_hours.toFixed(2)}
                         </TableCell>
-                        <TableCell className="py-3 text-right font-mono text-xs font-semibold text-brand-indigo tabular-nums">
+                        <TableCell className="py-3 text-right font-mono text-xs font-semibold text-primary tabular-nums">
                           {row.nsd_minutes_22_06}
                         </TableCell>
                         <TableCell className="py-3 text-right font-mono text-xs font-semibold text-brand-teal tabular-nums">

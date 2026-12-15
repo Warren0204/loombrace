@@ -219,8 +219,8 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
   return (
     <div className="space-y-6">
       {/* 1. Tier-2 ENF Return Archive (SC A.M. No. 24-10-14-SC) */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge
@@ -271,7 +271,7 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
 
           <ul
             aria-label="Notarization-bound documents"
-            className="divide-y divide-border/60 rounded-xl border border-border/80 bg-card"
+            className="divide-y divide-border rounded-xl border border-border bg-card"
           >
             {scopedEnfDocs.map((doc) => {
               const emp = employeeById.get(doc.doc_emp_id);
@@ -391,12 +391,12 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
       </Card>
 
       {/* 2. 1-Click DOLE DO 238-23 Inspection Packet */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-        <CardHeader className="flex flex-col gap-4 border-b border-border/60 lg:flex-row lg:items-center lg:justify-between">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+        <CardHeader className="flex flex-col gap-4 border-b border-border lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1">
             <CardTitle className="flex items-center gap-2">
               <ClipboardList
-                className="size-5 text-brand-indigo"
+                className="size-5 text-primary"
                 aria-hidden="true"
               />
               <h2 className="font-heading text-lg font-semibold text-foreground">
@@ -441,7 +441,7 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
               {dolePackets.map((pkt) => (
                 <li
                   key={pkt.pkt_id}
-                  className="flex flex-col gap-3 rounded-xl border border-border/80 bg-surface-subtle/40 p-4 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-3 rounded-xl border border-border bg-surface-subtle/40 p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="space-y-1 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
@@ -454,7 +454,7 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
                       >
                         {pkt.scope_label}
                       </Badge>
-                      <span className="font-mono text-[11px] text-brand-indigo">
+                      <span className="font-mono text-[11px] text-primary">
                         {pkt.manifest_sha256_digest}
                       </span>
                     </div>
@@ -483,7 +483,7 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
           )}
 
           {/* In-Memory HR Audit Log Preview */}
-          <div className="space-y-2.5 border-t border-border/60 pt-4">
+          <div className="space-y-2.5 border-t border-border pt-4">
             <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               <ShieldCheck
                 className="size-3.5 text-brand-teal"
@@ -491,7 +491,7 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
               />
               <span>Recent Append-Only HR Audit Events</span>
             </h3>
-            <ul className="divide-y divide-border/60 rounded-xl border border-border/70 bg-surface-subtle/30">
+            <ul className="divide-y divide-border rounded-xl border border-border bg-surface-subtle/30">
               {scopedAuditEvents.map((evt) => (
                 <li
                   key={evt.aud_id}
@@ -544,10 +544,10 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
         >
           {activeArchiveDoc && (
             <>
-              <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+              <SheetHeader className="border-b border-border px-6 py-5 pr-12">
                 <SheetTitle className="flex items-center gap-2 text-lg font-semibold">
                   <FileArchive
-                    className="size-5 text-brand-indigo"
+                    className="size-5 text-primary"
                     aria-hidden="true"
                   />
                   <span>Archive Externally Notarized PDF/A</span>
@@ -687,7 +687,7 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
                 </div>
               </form>
 
-              <SheetFooter className="flex-row gap-2 border-t border-border/60 bg-muted/30 px-6 py-4">
+              <SheetFooter className="flex-row gap-2 border-t border-border bg-muted/30 px-6 py-4">
                 <Button
                   type="button"
                   variant="outline"
@@ -743,7 +743,7 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
                 </DialogDescription>
               </DialogHeader>
 
-              <dl className="divide-y divide-border/60 rounded-xl border border-border/80 bg-surface-subtle/50 px-4 text-xs">
+              <dl className="divide-y divide-border rounded-xl border border-border bg-surface-subtle/50 px-4 text-xs">
                 <div className="flex justify-between gap-2 py-2.5">
                   <dt className="text-muted-foreground">Authorized OU Paths</dt>
                   <dd className="font-mono font-semibold text-brand-teal">
@@ -813,7 +813,7 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
                 </div>
                 <div className="flex justify-between gap-2 py-2.5">
                   <dt className="text-muted-foreground">Manifest SHA-256</dt>
-                  <dd className="font-mono font-semibold text-brand-indigo">
+                  <dd className="font-mono font-semibold text-primary">
                     {inspectedPacket.manifest_sha256_digest}
                   </dd>
                 </div>

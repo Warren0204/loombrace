@@ -106,8 +106,9 @@ const PRESENCE_STATUS_META: Record<
   },
   ON_MEAL_BREAK: {
     baseLabel: "On Meal",
-    badgeClass: "border-brand-indigo/30 bg-primary-subtle text-brand-indigo",
-    dotClass: "bg-brand-indigo",
+    badgeClass:
+      "border-status-meal-border bg-status-meal-bg text-status-meal-fg",
+    dotClass: "bg-status-meal-dot",
     Icon: UtensilsCrossed,
   },
   OVERBREAK: {
@@ -409,7 +410,7 @@ export function PresencePanel({
   const renderOperationalFloor = () => (
     <div className="space-y-6">
       {/* One-Tap Shift & Break Action Bar (WCAG 2.5.7 & 2.5.8 >= 44x44px) */}
-      <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5 sm:p-6">
+      <div className="space-y-4 rounded-xl border border-border bg-card p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-0.5">
             <h2 className="text-sm font-semibold text-foreground">
@@ -479,7 +480,7 @@ export function PresencePanel({
             onClick={() => handlePresenceTap("TOGGLE_CLOCK")}
             className="min-h-11 min-w-11 justify-center gap-2 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
           >
-            <Clock className="size-4 text-brand-indigo" aria-hidden="true" />
+            <Clock className="size-4 text-primary" aria-hidden="true" />
             <span>
               {activeTargetRecord?.att_presence_status === "OFF_SHIFT"
                 ? "Clock In"
@@ -501,7 +502,7 @@ export function PresencePanel({
             type="button"
             variant="outline"
             onClick={() => handlePresenceTap("START_MEAL")}
-            className="min-h-11 min-w-11 justify-center gap-2 rounded-lg border-brand-indigo/30 bg-primary-subtle/50 px-3 text-xs font-semibold text-brand-indigo hover:bg-primary-subtle"
+            className="min-h-11 min-w-11 justify-center gap-2 rounded-lg border-primary/30 bg-primary-subtle/50 px-3 text-xs font-semibold text-primary hover:bg-primary-subtle"
           >
             <UtensilsCrossed className="size-4" aria-hidden="true" />
             <span>Start 60m Meal</span>
@@ -597,8 +598,8 @@ export function PresencePanel({
                 record.att_presence_status === "OVERBREAK"
                   ? "border-status-overbreak-border bg-status-overbreak-bg/25"
                   : isSelectedTarget
-                    ? "border-brand-indigo/60 ring-1 ring-brand-indigo/20"
-                    : "border-border/70"
+                    ? "border-primary/60 ring-1 ring-primary/20"
+                    : "border-border"
               )}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -606,7 +607,7 @@ export function PresencePanel({
                   <p className="truncate text-sm font-semibold text-foreground">
                     {emp.emp_full_name}
                     {emp.emp_id === viewerScope.mgs_emp_id && (
-                      <span className="ml-1.5 text-xs font-medium text-brand-indigo">
+                      <span className="ml-1.5 text-xs font-medium text-primary">
                         (You)
                       </span>
                     )}
@@ -644,7 +645,7 @@ export function PresencePanel({
                     </span>
                   </span>
                   {nsd.grossNsdOverlapMins > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-primary">
                       <Moon className="size-3" aria-hidden="true" />
                       <span>NSD {nsd.grossNsdOverlapHours}h</span>
                     </span>
@@ -886,7 +887,7 @@ export function PresencePanel({
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
               {/* Left: Clean Policy Parameter Form */}
-              <div className="space-y-5 rounded-xl border border-border/70 bg-card p-5 sm:p-6 lg:col-span-7">
+              <div className="space-y-5 rounded-xl border border-border bg-card p-5 sm:p-6 lg:col-span-7">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <span
@@ -1040,7 +1041,7 @@ export function PresencePanel({
                 </div>
 
                 {breakCategory === "MEAL" ? (
-                  <div className="space-y-4 border-t border-border/60 pt-5">
+                  <div className="space-y-4 border-t border-border pt-5">
                     <div className="space-y-1.5">
                       <span
                         id="meal-duration-label"
@@ -1146,7 +1147,7 @@ export function PresencePanel({
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-1.5 border-t border-border/60 pt-5">
+                  <div className="space-y-1.5 border-t border-border pt-5">
                     <span
                       id="short-break-dur-label"
                       className="block text-xs font-semibold text-foreground"
@@ -1267,7 +1268,7 @@ export function PresencePanel({
                       <dt className="text-muted-foreground">
                         NSD (22:00–06:00)
                       </dt>
-                      <dd className="mt-0.5 font-mono font-semibold text-brand-indigo tabular-nums">
+                      <dd className="mt-0.5 font-mono font-semibold text-primary tabular-nums">
                         {guardrailResult.nsd.grossNsdOverlapMins}m (
                         {guardrailResult.nsd.grossNsdOverlapHours}h)
                       </dd>
@@ -1307,7 +1308,7 @@ export function PresencePanel({
                   </p>
                 </div>
 
-                <div className="space-y-3 border-t border-border/60 pt-4">
+                <div className="space-y-3 border-t border-border pt-4">
                   <Button
                     type="button"
                     variant="outline"
@@ -1315,7 +1316,7 @@ export function PresencePanel({
                     className="min-h-11 w-full justify-center gap-2 rounded-lg border-border-strong bg-card text-xs font-semibold text-foreground"
                   >
                     <Play
-                      className="size-3.5 text-brand-indigo"
+                      className="size-3.5 text-primary"
                       aria-hidden="true"
                     />
                     <span>Record Result to Outbound Log</span>

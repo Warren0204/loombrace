@@ -64,7 +64,7 @@ export function PreboardingPanel({
       className="scroll-mt-24 space-y-6"
     >
       {/* Mobile-First Header + Progress Summary */}
-      <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5 sm:p-6">
+      <div className="space-y-4 rounded-xl border border-border bg-card p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1">
             <h1
@@ -81,7 +81,7 @@ export function PreboardingPanel({
               .
             </p>
           </div>
-          <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full border border-brand-indigo/30 bg-primary-subtle px-3 py-1 font-mono text-xs font-semibold text-brand-indigo tabular-nums">
+          <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary-subtle px-3 py-1 font-mono text-xs font-semibold text-primary tabular-nums">
             {completedCount} of {totalCount} complete
           </span>
         </div>
@@ -100,8 +100,8 @@ export function PreboardingPanel({
       </div>
 
       {/* Checklist Items (Metadata-Only Uploads) */}
-      <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-5 py-4 sm:px-6">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-4 sm:px-6">
           <h2 className="text-sm font-semibold text-foreground">
             Pre-Day 1 Tasks &amp; Document Staging
           </h2>
@@ -110,7 +110,7 @@ export function PreboardingPanel({
           </span>
         </div>
 
-        <ul className="divide-y divide-border/60">
+        <ul className="divide-y divide-border">
           {checklist.map((item) => {
             const isUploadActionable =
               !item.completed &&
@@ -197,7 +197,7 @@ export function PreboardingPanel({
                 {isDay1SignItem && !item.completed && (
                   <a
                     href="#preboarding-day1-packet"
-                    className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-brand-indigo/30 bg-primary-subtle px-4 text-xs font-semibold text-brand-indigo transition-colors hover:bg-primary-subtle/80"
+                    className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary-subtle px-4 text-xs font-semibold text-primary transition-colors hover:bg-primary-subtle/80"
                   >
                     Review &amp; E-Sign Below
                   </a>
@@ -211,11 +211,11 @@ export function PreboardingPanel({
       {/* Single-Entry Personal Profile (WCAG 3.3.7) -> Auto-Fills Day-1 Contract & Consent */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
         {/* Left: Single-Entry Profile Form */}
-        <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5 sm:p-6 lg:col-span-6">
+        <div className="space-y-4 rounded-xl border border-border bg-card p-5 sm:p-6 lg:col-span-6">
           <div className="space-y-1">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
               <UserRound
-                className="size-4 text-brand-indigo"
+                className="size-4 text-primary"
                 aria-hidden="true"
               />
               <span>Single-Entry Personal Profile</span>
@@ -338,7 +338,7 @@ export function PreboardingPanel({
         {/* Right: Auto-Populated Day-1 Contract & RA 10173 / RA 8792 Packet E-Sign */}
         <div
           id="preboarding-day1-packet"
-          className="scroll-mt-24 space-y-4 rounded-xl border border-border/70 bg-card p-5 sm:p-6 lg:col-span-6"
+          className="scroll-mt-24 space-y-4 rounded-xl border border-border bg-card p-5 sm:p-6 lg:col-span-6"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -353,7 +353,7 @@ export function PreboardingPanel({
                 "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
                 packetSignedAt
                   ? "border-status-working-border bg-status-working-bg text-status-working-fg"
-                  : "border-brand-indigo/30 bg-primary-subtle text-brand-indigo"
+                  : "border-primary/30 bg-primary-subtle text-primary"
               )}
             >
               {packetSignedAt ? (
@@ -410,10 +410,10 @@ export function PreboardingPanel({
               className="cursor-pointer text-xs leading-relaxed text-foreground"
             >
               I confirm my single-entry profile details above, acknowledge the{" "}
-              <strong className="text-brand-indigo">RA 10173</strong> Data
+              <strong className="text-primary">RA 10173</strong> Data
               Privacy Notice, and affirmatively consent to execute my Day-1
               employment agreement electronically under{" "}
-              <strong className="text-brand-indigo">RA 8792</strong>.
+              <strong className="text-primary">RA 8792</strong>.
             </label>
           </div>
 
@@ -440,11 +440,11 @@ export function PreboardingPanel({
       </div>
 
       {/* Compact, Non-Intrusive Sandbox Route Guard Verification Strip */}
-      <div className="space-y-3 rounded-xl border border-border/60 bg-muted/40 p-4 sm:p-5">
+      <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2.5">
             <Lock
-              className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+              className="mt-0.5 size-4 shrink-0 text-primary"
               aria-hidden="true"
             />
             <div className="space-y-0.5">

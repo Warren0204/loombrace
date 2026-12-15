@@ -118,7 +118,7 @@ export function TeamFloorPanel() {
       {/* Calm Header & Active Scope Metadata */}
       <section
         aria-labelledby="team-floor-heading"
-        className="rounded-2xl border border-border/80 bg-card p-6 shadow-xs"
+        className="rounded-xl border border-border bg-card p-6"
       >
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-2">
@@ -129,7 +129,7 @@ export function TeamFloorPanel() {
                   "gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold",
                   activeMember.teamScopeMode === "GLOBAL_PREVIEW" ||
                     activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
-                    ? "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                    ? "border-primary/30 bg-primary-subtle text-primary"
                     : "border-brand-teal/30 bg-brand-teal-subtle text-accent-foreground"
                 )}
               >

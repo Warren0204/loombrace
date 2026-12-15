@@ -137,7 +137,7 @@ const NAV_ICONS: Record<
 };
 
 const CHANNEL_BADGE_STYLES: Record<OutboundLogChannel, string> = {
-  AUDIT: "border-brand-indigo/30 bg-primary-subtle text-brand-indigo",
+  AUDIT: "border-primary/30 bg-primary-subtle text-primary",
   WEBHOOK: "border-status-break-border bg-status-break-bg text-status-break-fg",
   EMAIL: "border-brand-teal/40 bg-brand-teal-subtle text-accent-foreground",
   EXPORT:
@@ -1218,7 +1218,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
     <div className="flex h-full flex-col justify-between gap-6">
       <div className="space-y-5">
         {/* Persona Identity Card (Display Name, Job Title as Display Metadata, Security Group, OU/Reporting Scope) */}
-        <div className="space-y-2.5 border-b border-border/60 pb-4">
+        <div className="space-y-2.5 border-b border-border pb-4">
           <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
             <Building2
               className="size-3.5 shrink-0 text-brand-teal"
@@ -1227,7 +1227,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
             <span className="truncate">{SANDBOX_ORG.org_name}</span>
           </div>
 
-          <div className="space-y-1 rounded-lg bg-muted/40 p-3">
+          <div className="space-y-1 rounded-lg border border-border bg-card p-3">
             <p className="truncate text-sm font-semibold text-foreground">
               {activeActor?.emp_full_name ?? activeGroup}
             </p>
@@ -1235,7 +1235,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
               {activeActor?.emp_job_title} · Display metadata
             </p>
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-indigo">
+              <span className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-primary">
                 {viewerScope.mgs_grp_code}
               </span>
               {viewerScope.mgs_aal2_mfa_verified && (
@@ -1269,16 +1269,16 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                 aria-current={active ? "page" : undefined}
                 onClick={() => handleSelectView(item.id)}
                 className={cn(
-                  "relative flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-sm transition-colors",
+                  "relative flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-sm transition-colors duration-100 ease-out",
                   active
-                    ? "bg-primary-subtle font-semibold text-brand-indigo"
-                    : "font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                    ? "bg-primary-subtle font-semibold text-primary"
+                    : "font-medium text-muted-foreground hover:bg-card/80 hover:text-foreground"
                 )}
               >
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-2 bottom-2 left-0 w-0.5 rounded-r bg-brand-indigo"
+                    className="absolute top-2 bottom-2 left-0 w-0.5 rounded-r bg-primary"
                   />
                 )}
                 <span className="flex min-w-0 items-center gap-2.5">
@@ -1288,10 +1288,10 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                 {badgeCount !== undefined && (
                   <span
                     className={cn(
-                      "shrink-0 rounded-full px-2 py-0.5 font-mono text-xs font-medium tabular-nums",
+                      "shrink-0 rounded-md px-2 py-0.5 font-mono text-xs font-medium tabular-nums",
                       active
-                        ? "bg-card text-brand-indigo"
-                        : "bg-muted text-muted-foreground"
+                        ? "bg-card text-primary"
+                        : "bg-card text-muted-foreground"
                     )}
                   >
                     {badgeCount}
@@ -1304,7 +1304,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
       </div>
 
       {/* Quiet Session Footer */}
-      <div className="space-y-3 border-t border-border/60 pt-4 text-xs">
+      <div className="space-y-3 border-t border-border pt-4 text-xs">
         <div className="space-y-1">
           <p className="flex items-center gap-1.5 font-medium text-foreground">
             <ShieldCheck
@@ -1324,7 +1324,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
 
         <Link
           href="/"
-          className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors duration-100 hover:bg-card hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" aria-hidden="true" />
           <span>Back to Home</span>
@@ -1338,7 +1338,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
       {/* ====================================================================
        * SINGLE STICKY WORKSPACE TOPBAR
        * ================================================================== */}
-      <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-card/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 w-full border-b border-border bg-card">
         <div className="mx-auto flex min-h-16 max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
           {/* Left: Mobile Drawer Trigger + Brand + Active View Title */}
           <div className="flex min-w-0 items-center gap-3">
@@ -1359,9 +1359,9 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
 
               <SheetContent
                 side="left"
-                className="w-full max-w-xs overflow-y-auto bg-card p-0 text-card-foreground"
+                className="w-full max-w-xs overflow-y-auto bg-background p-0 text-foreground"
               >
-                <SheetHeader className="border-b border-border/60 px-5 py-4 pr-12">
+                <SheetHeader className="border-b border-border bg-card px-5 py-4 pr-12">
                   <SheetTitle className="text-left">
                     <LoombraceLogo size="sm" subtitle="Workspace Sandbox" />
                   </SheetTitle>
@@ -1414,7 +1414,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                   className="min-h-11 max-w-[205px] rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground sm:max-w-[245px] data-[size=default]:h-11"
                 >
                   <UserCog
-                    className="size-4 shrink-0 text-brand-indigo"
+                    className="size-4 shrink-0 text-primary"
                     aria-hidden="true"
                   />
                   <SelectValue />
@@ -1468,11 +1468,11 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                 }
               >
                 <Terminal
-                  className="size-4 text-brand-indigo"
+                  className="size-4 text-primary"
                   aria-hidden="true"
                 />
                 <span className="hidden sm:inline">Outbound Log</span>
-                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo tabular-nums">
+                <span className="inline-flex min-w-5 items-center justify-center rounded-md bg-primary-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary tabular-nums">
                   {activeState.outboundLog.length}
                 </span>
               </SheetTrigger>
@@ -1481,10 +1481,10 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                 side="right"
                 className="w-full max-w-lg overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-lg"
               >
-                <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+                <SheetHeader className="border-b border-border px-6 py-5 pr-12">
                   <SheetTitle className="flex items-center gap-2 text-lg font-semibold text-foreground">
                     <Terminal
-                      className="size-5 text-brand-indigo"
+                      className="size-5 text-primary"
                       aria-hidden="true"
                     />
                     <span>
@@ -1500,7 +1500,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                   </SheetDescription>
                 </SheetHeader>
 
-                <div className="divide-y divide-border/60 px-6">
+                <div className="divide-y divide-border px-6">
                   {activeState.outboundLog.length === 0 ? (
                     <p className="py-12 text-center text-sm text-muted-foreground">
                       Outbound log cleared for this persona. Trigger an action
@@ -1544,7 +1544,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                   )}
                 </div>
 
-                <SheetFooter className="border-t border-border/60 bg-muted/30 px-6 py-4">
+                <SheetFooter className="border-t border-border bg-surface-subtle px-6 py-4">
                   <Button
                     type="button"
                     variant="outline"
@@ -1574,12 +1574,12 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
       </header>
 
       {/* ====================================================================
-       * WORKSPACE BODY: AUTHENTIC ROLE-ADAPTED SIDEBAR + CALM MAIN CANVAS
+       * WORKSPACE BODY: MIST SLATE 240PX SIDEBAR + PURE WHITE MAIN CANVAS
        * ================================================================== */}
-      <div className="mx-auto flex w-full max-w-[1600px] flex-1">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-1 bg-card">
         <aside
           aria-label="Workspace sidebar"
-          className="hidden w-64 shrink-0 border-r border-border/60 bg-card p-5 lg:block"
+          className="hidden w-60 shrink-0 border-r border-border bg-background p-4 lg:block"
         >
           <div className="sticky top-20 h-[calc(100vh-6rem)] overflow-y-auto">
             {renderSidebarNav(false)}
@@ -1589,9 +1589,9 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
         <main
           id="main-content"
           tabIndex={-1}
-          className="min-w-0 flex-1 focus:outline-none"
+          className="min-w-0 flex-1 bg-card focus:outline-none"
         >
-          <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
             {/* Mobile / Tablet Role-Adapted Navigation (omitted for single-focus PRE_BOARDING) */}
             {navItems.length > 1 && (
               <nav
@@ -1632,7 +1632,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
               role="status"
               aria-live="polite"
               aria-atomic="true"
-              className="rounded-lg bg-muted/50 px-3.5 py-2 text-xs text-muted-foreground"
+              className="rounded-lg border border-border bg-surface-subtle px-3.5 py-2 text-xs text-muted-foreground"
             >
               {liveAnnouncement}
             </p>
@@ -1802,7 +1802,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
               />
             )}
 
-            <footer className="flex flex-col gap-2 border-t border-border/60 pt-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <footer className="flex flex-col gap-2 border-t border-border pt-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
               <p>
                 {SANDBOX_ORG.org_name} · Synthetic Metro Cebu evaluation dataset
                 · Zero real PII

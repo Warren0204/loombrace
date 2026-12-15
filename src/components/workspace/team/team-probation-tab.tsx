@@ -252,7 +252,7 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
 
   if (scopedPlans.length === 0) {
     return (
-      <Card className="border border-border/80 bg-card shadow-xs ring-0">
+      <Card className="border border-border bg-card">
         <CardContent className="px-6 py-12 text-center text-sm text-muted-foreground">
           No active probationary employees found in your reporting tree.
         </CardContent>
@@ -278,8 +278,8 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
       {/* Left Master List: Reporting-Tree Probationers */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0 lg:col-span-5">
-        <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 bg-muted/30 px-5 py-4">
+      <Card className="overflow-hidden border border-border bg-card lg:col-span-5">
+        <CardHeader className="flex flex-row items-center justify-between border-b border-border bg-muted/30 px-5 py-4">
           <div className="space-y-0.5">
             <CardTitle>
               <h2 className="text-sm font-semibold text-foreground">
@@ -298,7 +298,7 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
         <CardContent className="p-0">
           <ul
             aria-label="Reporting-tree probationers"
-            className="divide-y divide-border/60"
+            className="divide-y divide-border"
           >
             {scopedPlans.map((plan) => {
               const emp = employeeById.get(plan.ppl_emp_id);
@@ -348,7 +348,7 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
                     {isSelected && (
                       <span
                         aria-hidden="true"
-                        className="absolute top-0 bottom-0 left-0 w-1 bg-brand-indigo"
+                        className="absolute top-0 bottom-0 left-0 w-1 bg-primary"
                       />
                     )}
 
@@ -434,8 +434,8 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
       {activePlan && activeEmployee && (
         <div className="space-y-6 lg:col-span-7">
           {/* 1. Statutory Ceiling Alert & Milestone Timeline */}
-          <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-            <CardHeader className="space-y-4 border-b border-border/60 p-5 sm:p-6">
+          <Card className="overflow-hidden border border-border bg-card">
+            <CardHeader className="space-y-4 border-b border-border p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
                   <CardTitle>
@@ -521,7 +521,7 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
               <h3 className="mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 CHECK_IN vs. FORMAL_EVALUATION Milestones
               </h3>
-              <ol className="divide-y divide-border/60">
+              <ol className="divide-y divide-border">
                 {activeMilestones.map((evl) => {
                   const isFormal = evl.evl_kind === "FORMAL_EVALUATION";
                   const statusMeta = MILESTONE_STATUS_META[evl.evl_status];
@@ -536,7 +536,7 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
                           className={cn(
                             "mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg",
                             isFormal
-                              ? "bg-brand-indigo-subtle text-brand-indigo"
+                              ? "bg-primary-subtle text-primary"
                               : "bg-brand-teal-subtle text-brand-teal"
                           )}
                         >
@@ -594,8 +594,8 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
           </Card>
 
           {/* 2. Read-Only Locked Day-1 Criteria (`409 Conflict: DAY1_STANDARDS_IMMUTABLE`) */}
-          <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-            <CardHeader className="flex flex-col gap-3 border-b border-border/60 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6">
+          <Card className="overflow-hidden border border-border bg-card">
+            <CardHeader className="flex flex-col gap-3 border-b border-border p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6">
               <div className="space-y-1">
                 <CardTitle>
                   <h3 className="text-base font-semibold text-foreground">
@@ -608,7 +608,7 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
               </div>
               <Badge
                 variant="secondary"
-                className="w-fit shrink-0 gap-1.5 rounded-full border border-brand-indigo/30 bg-brand-indigo-subtle px-2.5 py-1 font-mono text-[11px] font-semibold text-brand-indigo"
+                className="w-fit shrink-0 gap-1.5 rounded-full border border-primary/30 bg-primary-subtle px-2.5 py-1 font-mono text-[11px] font-semibold text-primary"
               >
                 <FileLock2 className="size-3.5" aria-hidden="true" />
                 <span>409 DAY1_STANDARDS_IMMUTABLE</span>
@@ -618,7 +618,7 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
             <CardContent className="p-0">
               <ul
                 aria-label="Locked Day-1 regularization criteria items"
-                className="divide-y divide-border/60 px-5 sm:px-6"
+                className="divide-y divide-border px-5 sm:px-6"
               >
                 {activePlan.ppl_locked_criteria_json.items.map((item) => (
                   <li
@@ -643,7 +643,7 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
                 ))}
               </ul>
 
-              <div className="space-y-4 border-t border-border/60 bg-muted/30 p-5 sm:p-6">
+              <div className="space-y-4 border-t border-border bg-muted/30 p-5 sm:p-6">
                 <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                   <div>
                     <dt className="text-muted-foreground">
@@ -674,7 +674,7 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
                   className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
                 >
                   <Lock
-                    className="size-3.5 text-brand-indigo"
+                    className="size-3.5 text-primary"
                     aria-hidden="true"
                   />
                   <span>Test Post-Signing Criteria Edit (409 Conflict)</span>
@@ -713,8 +713,8 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
           </Card>
 
           {/* 3. Manager Recommendation & Supervisor Notes (All 4 Schema Enum Values) */}
-          <Card className="border border-border/80 bg-card shadow-xs ring-0">
-            <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+          <Card className="border border-border bg-card">
+            <CardHeader className="border-b border-border p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="space-y-1">
                   <CardTitle>
@@ -865,8 +865,8 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
           </Card>
 
           {/* 4. Final Statutory Outcome (HR/Owner Only — Hard 403 for PEOPLE_MANAGER) */}
-          <Card className="border border-border/80 bg-card shadow-xs ring-0">
-            <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+          <Card className="border border-border bg-card">
+            <CardHeader className="border-b border-border p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="space-y-1">
                   <CardTitle>
@@ -902,10 +902,10 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
                 <div className="space-y-3">
                   <div
                     role="note"
-                    className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-surface-subtle/60 p-4 text-xs text-muted-foreground"
+                    className="flex items-start gap-2.5 rounded-xl border border-border bg-surface-subtle/60 p-4 text-xs text-muted-foreground"
                   >
                     <Lock
-                      className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+                      className="mt-0.5 size-4 shrink-0 text-primary"
                       aria-hidden="true"
                     />
                     <p className="leading-relaxed">

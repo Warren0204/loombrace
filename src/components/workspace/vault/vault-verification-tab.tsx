@@ -107,7 +107,7 @@ const STATUS_BADGE_META: Record<
   },
   SUBMITTED: {
     label: "Submitted",
-    className: "border-brand-indigo/30 bg-primary-subtle text-brand-indigo",
+    className: "border-primary/30 bg-primary-subtle text-primary",
     Icon: FileUp,
   },
   NEEDS_RESUBMISSION: {
@@ -526,7 +526,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
   return (
     <div className="space-y-6">
       {/* 1. Security Boundary, AAL2 & Presign Velocity Controls */}
-      <div className="grid grid-cols-1 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-3 lg:divide-x lg:divide-y-0">
         {/* OU Scope Wall */}
         <div className="flex flex-col justify-between gap-3 p-5">
           <div className="space-y-1.5">
@@ -586,7 +586,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
         <div className="flex flex-col justify-between gap-3 p-5">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] font-semibold text-brand-indigo">
+              <span className="font-mono text-[11px] font-semibold text-primary">
                 NIST SP 800-63B-4 AAL2
               </span>
               <Badge
@@ -615,7 +615,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
               onClick={handleTestAal2Gate403}
               className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
             >
-              <ShieldAlert className="size-3.5 text-brand-indigo" aria-hidden="true" />
+              <ShieldAlert className="size-3.5 text-primary" aria-hidden="true" />
               <span>Test Unverified AAL2 Probe (403)</span>
             </Button>
             {aal2ProbeAlert && (
@@ -689,7 +689,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
       </div>
 
       {/* 2. Queue Filter Bar & Non-Destructive Template Swap Action */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(4)]">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(4)]">
         <CardContent className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-end">
           <div className="space-y-1.5 lg:col-span-4">
             <label
@@ -763,7 +763,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
               onClick={() => setSwapDialogOpen(true)}
               className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground lg:w-auto"
             >
-              <Layers className="size-4 text-brand-indigo" aria-hidden="true" />
+              <Layers className="size-4 text-primary" aria-hidden="true" />
               <span>Swap Checklist Template</span>
             </Button>
           </div>
@@ -771,8 +771,8 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
       </Card>
 
       {/* 3. OU-Scoped Employee 201 Verification Queue Table */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-1">
               <CardTitle>
@@ -793,7 +793,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
         <CardContent className="p-0">
           <Table>
             <TableHeader>
-              <TableRow className="border-border/60 bg-muted/30 hover:bg-muted/30">
+              <TableRow className="border-border bg-muted/30 hover:bg-muted/30">
                 <TableHead className="px-5 py-3 text-xs font-semibold text-muted-foreground">
                   Employee &amp; Unit
                 </TableHead>
@@ -835,7 +835,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                   return (
                     <TableRow
                       key={doc.doc_id}
-                      className="border-border/60 hover:bg-muted/30"
+                      className="border-border hover:bg-muted/30"
                     >
                       <TableCell className="px-5 py-3.5 align-top whitespace-normal">
                         <div className="space-y-1">
@@ -909,7 +909,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                               className={cn(
                                 "rounded-full px-2 py-0.5 text-[10px] font-semibold",
                                 doc.doc_type === "PROBATION_EXTENSION"
-                                  ? "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                                  ? "border-primary/30 bg-primary-subtle text-primary"
                                   : "border-border bg-surface-subtle text-muted-foreground"
                               )}
                             >
@@ -986,7 +986,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
         >
           {inspectedDoc && (
             <>
-              <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+              <SheetHeader className="border-b border-border px-6 py-5 pr-12">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge
                     variant="outline"
@@ -1045,7 +1045,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                 )}
 
                 {/* Binary & 60s Pre-Signed GET Section */}
-                <div className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4">
+                <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-semibold text-foreground">
                       Private R2 Binary &amp; 60s Pre-Signed GET Preview
@@ -1112,7 +1112,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                       <p className="break-all text-foreground">
                         GET {presignedPreview.presignedUrl}
                       </p>
-                      <div className="space-y-0.5 border-t border-border/60 pt-2 text-[10px] text-muted-foreground">
+                      <div className="space-y-0.5 border-t border-border pt-2 text-[10px] text-muted-foreground">
                         <p>
                           Cache-Control:{" "}
                           {presignedPreview.responseHeaders["Cache-Control"]}
@@ -1199,7 +1199,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                     </Button>
                   </div>
 
-                  <div className="space-y-2 rounded-xl border border-border/80 bg-surface-subtle/40 p-4">
+                  <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/40 p-4">
                     <label
                       htmlFor="vault-resubmission-reason"
                       className="block text-xs font-semibold text-foreground"
@@ -1242,7 +1242,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-              <Layers className="size-4 text-brand-indigo" aria-hidden="true" />
+              <Layers className="size-4 text-primary" aria-hidden="true" />
               <span>Non-Destructive 201 Checklist Template Swap</span>
             </DialogTitle>
             <DialogDescription className="text-xs leading-relaxed">
@@ -1317,7 +1317,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
             </div>
 
             {swapPreview && (
-              <div className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4 text-xs">
+              <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-foreground">
                     Non-Destructive Diff Preview
@@ -1332,7 +1332,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                 </div>
 
                 <div className="space-y-1.5">
-                  <p className="font-semibold text-brand-indigo">
+                  <p className="font-semibold text-primary">
                     + {swapPreview.addedSlots.length} New Missing{" "}
                     {swapPreview.addedSlots.length === 1 ? "Slot" : "Slots"}
                   </p>
@@ -1354,7 +1354,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                   )}
                 </div>
 
-                <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+                <div className="space-y-1.5 border-t border-border pt-2.5">
                   <p className="font-semibold text-foreground">
                     Archived Unfulfilled Pending Slots (
                     {swapPreview.archivedUnfulfilledDocs.length})

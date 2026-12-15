@@ -9,8 +9,8 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
 
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-background text-foreground">
-      <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-card/95 backdrop-blur-md">
-        <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6 lg:px-8">
+      <header className="sticky top-0 z-40 w-full border-b border-border bg-card">
+        <div className="mx-auto flex min-h-16 max-w-[1200px] items-center justify-between gap-4 px-4 py-2.5 sm:px-6 lg:px-8">
           <Link
             href="/"
             aria-label="Loombrace home"
@@ -34,8 +34,8 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
         </main>
       </AuthFlowProvider>
 
-      <footer className="border-t border-border/60 bg-card/60">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 py-4 text-xs text-muted-foreground sm:flex-row sm:px-6 lg:px-8">
+      <footer className="border-t border-border bg-card">
+        <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-3 px-4 py-4 text-xs text-muted-foreground sm:flex-row sm:px-6 lg:px-8">
           <p className="text-center sm:text-left">
             Protected by NIST SP 800-63B-4 AAL2 · RA 10173 Data Privacy · WCAG
             2.2 AA
@@ -43,13 +43,13 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
           <nav aria-label="Authentication footer" className="flex items-center gap-4">
             <Link
               href="/"
-              className="inline-flex min-h-11 items-center font-medium text-foreground underline-offset-4 hover:text-brand-indigo hover:underline"
+              className="inline-flex min-h-11 items-center font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
             >
               Home
             </Link>
             <Link
               href="/sandbox"
-              className="inline-flex min-h-11 items-center font-medium text-foreground underline-offset-4 hover:text-brand-indigo hover:underline"
+              className="inline-flex min-h-11 items-center font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
             >
               Interactive Demo
             </Link>

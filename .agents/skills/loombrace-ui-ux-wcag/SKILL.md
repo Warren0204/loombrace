@@ -6,7 +6,7 @@ description: >-
 
 # Loombrace UI/UX Engineering & WCAG 2.2 AA
 
-Own design tokens, responsive layout craft, component ergonomics, Tailwind CSS v4 styling, `@base-ui/react` shadcn/ui composition, compliance UX locks, and strict **W3C WCAG 2.2 Level AA** conformance across all Loombrace views.
+Own design tokens, responsive layout craft, component ergonomics, Tailwind CSS v4 styling, `@base-ui/react` shadcn/ui composition, compliance UX locks, and strict **W3C WCAG 2.2 Level AA** conformance across all Loombrace views. Follow root `DESIGN.md` for canonical Nordic Deep-Teal & Ice Slate colors, typography (`Plus Jakarta Sans` + `IBM Plex Sans` + `IBM Plex Mono`), "Woven Structural Seam" flat elevation, and anti-slop guardrails.
 
 ## Phase A Rules (Active Now — UI-First)
 - **Component primitive lock (`@base-ui/react` only)**:
@@ -15,7 +15,7 @@ Own design tokens, responsive layout craft, component ergonomics, Tailwind CSS v
 - **Next.js 16.5 & Tailwind CSS v4 standards**:
   - Default to React Server Components; add `"use client"` only at interactive leaf boundaries.
   - Keep Phase A interactive state in React memory only (zero `localStorage`, `sessionStorage`, or URL-query state leakage).
-  - Use semantic tokens defined via `@theme inline` in `src/app/globals.css` (`--color-surface-subtle`, `--color-brand-indigo`, `--color-status-working-*`, etc.) rather than ad-hoc hex values.
+  - Use semantic tokens defined via `@theme inline` in `src/app/globals.css` (`--color-surface-subtle`, `--color-primary`, `--color-primary-hover`, `--color-brand-teal`, `--color-status-working-*`, `--color-status-meal-*`, etc.) rather than ad-hoc hex values; keep diffused shadows strictly on floating overlays (`Dialog`, `Sheet`, `SelectContent`) and never on flat cards.
 - **Mandatory W3C WCAG 2.2 Level AA checklist**:
   - **Landmarks & headings**: Provide a visible-on-focus skip link to `<main>`, semantic `<header>`, `<nav>`, `<main>`, `<footer>`, a single logical `<h1>` per route, and sequential heading levels.
   - **Keyboard & Focus Not Obscured (SC 2.4.11)**: Guarantee full keyboard operability (`Tab`, `Shift+Tab`, `Enter`, `Space`, `Escape`, ARIA arrow navigation) and apply scroll offsets (`scroll-mt-24`) so sticky headers/toolbars never obscure focused controls.

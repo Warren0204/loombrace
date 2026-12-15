@@ -76,13 +76,13 @@ export function ProbationEscalationsTab() {
 
   return (
     <div className="space-y-6">
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-1">
               <CardTitle className="flex items-center gap-2">
                 <BellRing
-                  className="size-5 text-brand-indigo"
+                  className="size-5 text-primary"
                   aria-hidden="true"
                 />
                 <h2 className="font-heading text-lg font-semibold text-foreground">
@@ -123,7 +123,7 @@ export function ProbationEscalationsTab() {
           ) : (
             <ul
               aria-label="Scheduled probation escalation outbox jobs"
-              className="divide-y divide-border/60"
+              className="divide-y divide-border"
             >
               {queueItems.map((item) => {
                 const meta = JOB_KIND_META[item.kind];
@@ -175,7 +175,7 @@ export function ProbationEscalationsTab() {
                       </Badge>
                     </div>
 
-                    <details className="rounded-xl border border-border/70 bg-surface-subtle/50 p-3 text-xs">
+                    <details className="rounded-xl border border-border bg-surface-subtle/50 p-3 text-xs">
                       <summary className="cursor-pointer font-mono text-[11px] font-semibold text-foreground select-none">
                         Inspect Zero-PII outbox_jobs JSON Payload
                       </summary>

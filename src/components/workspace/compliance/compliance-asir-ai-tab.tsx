@@ -138,14 +138,14 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
   return (
     <div className="space-y-8">
       {/* 1. DBNMS / ASIR Annual Security Incident Report Export */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge
                   variant="secondary"
-                  className="gap-1.5 rounded-full border border-brand-indigo/30 bg-brand-indigo-subtle px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo"
+                  className="gap-1.5 rounded-full border border-primary/30 bg-primary-subtle px-2.5 py-0.5 font-mono text-[11px] font-semibold text-primary"
                 >
                   <FileBarChart2 className="size-3.5" aria-hidden="true" />
                   <span>NPC Advisory No. 2026-03 · March 31 Filing</span>
@@ -171,7 +171,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
         </CardHeader>
 
         <CardContent className="space-y-5 p-5 sm:p-6">
-          <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-surface-subtle/50 p-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface-subtle/50 p-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="w-full space-y-1.5 sm:max-w-sm">
               <label
                 htmlFor="asir-reporting-year"
@@ -232,7 +232,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
               {asirPackets.map((pkt) => (
                 <li
                   key={pkt.asir_id}
-                  className="flex flex-col gap-3 rounded-xl border border-border/80 bg-surface-subtle/40 p-4 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-3 rounded-xl border border-border bg-surface-subtle/40 p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="space-y-1 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
@@ -245,14 +245,14 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
                           "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
                           pkt.isZeroIncidentDeclaration
                             ? "border-status-working-border bg-status-working-bg text-status-working-fg"
-                            : "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                            : "border-primary/30 bg-primary-subtle text-primary"
                         )}
                       >
                         {pkt.isZeroIncidentDeclaration
                           ? "Zero-Incident ASIR Declaration"
                           : `${pkt.year} Annual ASIR Summary`}
                       </Badge>
-                      <span className="font-mono text-[11px] text-brand-indigo">
+                      <span className="font-mono text-[11px] text-primary">
                         {pkt.manifestSha256}
                       </span>
                     </div>
@@ -285,8 +285,8 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
       <Separator className="bg-border/70" />
 
       {/* 2. Optional AI Features (Disabled by Default) — NPC Circular 2026-01 */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -337,7 +337,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
         </CardHeader>
 
         <CardContent className="space-y-4 p-5 sm:p-6">
-          <dl className="grid grid-cols-1 gap-3 rounded-xl border border-border/70 bg-surface-subtle/50 p-4 text-xs sm:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-surface-subtle/50 p-4 text-xs sm:grid-cols-3">
             <div>
               <dt className="font-medium text-muted-foreground">
                 Current Organization Flag
@@ -366,7 +366,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
           </dl>
 
           {/* Pre-unchecked PIA Attestation Checkbox (NPC Circular 2026-01) */}
-          <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-muted/40 p-4">
+          <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-4">
             <Checkbox
               id="ai-governance-pia-attest"
               checked={piaAttested}
@@ -398,10 +398,10 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
             <div className="space-y-3">
               <div
                 role="note"
-                className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-surface-subtle/60 p-4 text-xs leading-relaxed text-muted-foreground"
+                className="flex items-start gap-2.5 rounded-xl border border-border bg-surface-subtle/60 p-4 text-xs leading-relaxed text-muted-foreground"
               >
                 <Lock
-                  className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+                  className="mt-0.5 size-4 shrink-0 text-primary"
                   aria-hidden="true"
                 />
                 <p>
@@ -499,7 +499,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
                       "gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold",
                       inspectedPacket.isZeroIncidentDeclaration
                         ? "border-status-working-border bg-status-working-bg text-status-working-fg"
-                        : "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                        : "border-primary/30 bg-primary-subtle text-primary"
                     )}
                   >
                     <CheckCircle2 className="size-3" aria-hidden="true" />
@@ -523,11 +523,11 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
               </DialogHeader>
 
               <div className="space-y-4">
-                <p className="rounded-xl border border-border/80 bg-surface-subtle/50 p-3.5 text-xs leading-relaxed text-foreground">
+                <p className="rounded-xl border border-border bg-surface-subtle/50 p-3.5 text-xs leading-relaxed text-foreground">
                   {inspectedPacket.declarationStatement}
                 </p>
 
-                <dl className="divide-y divide-border/60 rounded-xl border border-border/80 bg-card px-4 text-xs">
+                <dl className="divide-y divide-border rounded-xl border border-border bg-card px-4 text-xs">
                   <div className="flex justify-between gap-2 py-2.5">
                     <dt className="text-muted-foreground">Reporting Period</dt>
                     <dd className="font-mono font-semibold text-foreground">
@@ -539,7 +539,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
                     <dt className="text-muted-foreground">
                       Statutory Filing Deadline
                     </dt>
-                    <dd className="font-mono font-semibold text-brand-indigo">
+                    <dd className="font-mono font-semibold text-primary">
                       {inspectedPacket.filing_deadline_iso} (March 31)
                     </dd>
                   </div>
@@ -596,7 +596,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
                 </dl>
               </div>
 
-              <DialogFooter className="-mx-6 -mb-6 mt-2 border-t border-border/60 bg-muted/40 px-6 py-4">
+              <DialogFooter className="-mx-6 -mb-6 mt-2 border-t border-border bg-muted/40 px-6 py-4">
                 <Button
                   type="button"
                   variant="outline"

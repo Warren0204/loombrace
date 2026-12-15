@@ -82,7 +82,7 @@ const DOC_STATUS_META: Record<
   },
   SUBMITTED: {
     label: "Submitted",
-    badgeClass: "border-brand-indigo/30 bg-primary-subtle text-brand-indigo",
+    badgeClass: "border-primary/30 bg-primary-subtle text-primary",
     Icon: FileUp,
   },
   NEEDS_RESUBMISSION: {
@@ -393,7 +393,7 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
       {/* 1. RA 10173 Sec. 16(c) Self-Access Banner */}
       <div
         role="note"
-        className="flex flex-col gap-3 rounded-xl border border-border/70 bg-surface-subtle/50 px-5 py-4 text-xs sm:flex-row sm:items-center sm:justify-between"
+        className="flex flex-col gap-3 rounded-xl border border-border bg-surface-subtle/50 px-5 py-4 text-xs sm:flex-row sm:items-center sm:justify-between"
       >
         <div className="flex items-start gap-2.5">
           <ShieldCheck
@@ -428,8 +428,8 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
       </div>
 
       {/* 2. Personal 201 Dossier Table */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="space-y-1">
               <CardTitle>
@@ -454,7 +454,7 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
           ) : (
             <Table>
               <TableHeader>
-                <TableRow className="border-border/60 bg-muted/30 hover:bg-muted/30">
+                <TableRow className="border-border bg-muted/30 hover:bg-muted/30">
                   <TableHead className="px-5 py-3 text-xs font-semibold text-muted-foreground sm:px-6">
                     Document &amp; Template
                   </TableHead>
@@ -504,7 +504,7 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
                               className={cn(
                                 "rounded-full px-2 py-0 text-[10px] font-semibold",
                                 doc.doc_type === "PROBATION_EXTENSION"
-                                  ? "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                                  ? "border-primary/30 bg-primary-subtle text-primary"
                                   : "border-border bg-surface-subtle text-muted-foreground"
                               )}
                             >
@@ -606,12 +606,12 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
       </Card>
 
       {/* 3. Two-Track Electronic Signature & Tier-2 ENF Guardrail Cards */}
-      <div className="grid grid-cols-1 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-2 lg:divide-x lg:divide-y-0">
         {tier1PendingDoc && (
           <div className="flex flex-col justify-between gap-4 p-5 sm:p-6">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-brand-indigo">
+                <span className="text-xs font-semibold text-primary">
                   Tier-1 Native Electronic Signature · RA 8792
                 </span>
                 <span
@@ -619,7 +619,7 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
                     "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
                     tier1PendingDoc.esg_certificate
                       ? "border-status-working-border bg-status-working-bg text-status-working-fg"
-                      : "border-brand-indigo/30 bg-primary-subtle text-brand-indigo"
+                      : "border-primary/30 bg-primary-subtle text-primary"
                   )}
                 >
                   {tier1PendingDoc.esg_certificate ? (
@@ -720,8 +720,8 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
       </div>
 
       {/* 4. Interactive Security Guardrail Verification (Anti-Self-Approval + Cross-Employee BOLA Wall) */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <CardTitle>
             <h2 className="font-heading text-base font-semibold text-foreground">
               201 Vault Security Guardrail Checks
@@ -735,9 +735,9 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
 
         <CardContent className="grid grid-cols-1 gap-4 p-5 sm:p-6 lg:grid-cols-2">
           {/* Anti-Self-Approval (`403_SELF_VERIFICATION_BLOCKED`) */}
-          <div className="space-y-3 rounded-xl border border-border/70 bg-surface-subtle/40 p-4">
+          <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/40 p-4">
             <div className="space-y-1">
-              <p className="font-mono text-[11px] font-semibold text-brand-indigo">
+              <p className="font-mono text-[11px] font-semibold text-primary">
                 403_SELF_VERIFICATION_BLOCKED
               </p>
               <h3 className="text-sm font-semibold text-foreground">
@@ -773,9 +773,9 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
           </div>
 
           {/* Cross-Employee BOLA Wall (`403_CROSS_EMPLOYEE_VAULT_DENIED`) */}
-          <div className="space-y-3 rounded-xl border border-border/70 bg-surface-subtle/40 p-4">
+          <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/40 p-4">
             <div className="space-y-1">
-              <p className="font-mono text-[11px] font-semibold text-brand-indigo">
+              <p className="font-mono text-[11px] font-semibold text-primary">
                 403_CROSS_EMPLOYEE_VAULT_DENIED
               </p>
               <h3 className="text-sm font-semibold text-foreground">
@@ -829,7 +829,7 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
         >
           {inspectedDoc && (
             <>
-              <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+              <SheetHeader className="border-b border-border px-6 py-5 pr-12">
                 <div className="flex flex-wrap items-center gap-2 pb-1">
                   {(() => {
                     const meta = DOC_STATUS_META[inspectedDoc.doc_status];
@@ -1029,7 +1029,7 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
                           onChange={(e) =>
                             handleNativeFileInput(inspectedDoc.doc_id, e)
                           }
-                          className="block min-h-11 w-full cursor-pointer rounded-lg border border-input bg-card px-3 py-2 text-xs text-foreground file:mr-3 file:rounded-md file:border-0 file:bg-brand-indigo-subtle file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-brand-indigo"
+                          className="block min-h-11 w-full cursor-pointer rounded-lg border border-input bg-card px-3 py-2 text-xs text-foreground file:mr-3 file:rounded-md file:border-0 file:bg-primary-subtle file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary"
                         />
                       </div>
 
@@ -1096,8 +1096,8 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
                         </div>
 
                         {/* Interpolated Document Preview */}
-                        <div className="space-y-3 rounded-xl border border-border/70 bg-surface-subtle/50 p-4 text-xs">
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+                        <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
                             <span className="font-semibold text-foreground">
                               {inspectedDoc.doc_title}
                             </span>
@@ -1134,7 +1134,7 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
                               </dd>
                             </div>
                           </dl>
-                          <div className="space-y-1.5 border-t border-border/60 pt-2.5 leading-relaxed text-muted-foreground">
+                          <div className="space-y-1.5 border-t border-border pt-2.5 leading-relaxed text-muted-foreground">
                             {inspectedDoc.esg_body_clauses.map(
                               (clause, idx) => (
                                 <p key={idx}>{clause}</p>
@@ -1272,7 +1272,7 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
                             className="space-y-4"
                           >
                             {/* Pre-unchecked RA 10173 / RA 8792 Consent Checkbox (NPC Adv. 2025-02) */}
-                            <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-muted/40 p-3.5">
+                            <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-3.5">
                               <Checkbox
                                 id={`me-tier1-consent-${inspectedDoc.doc_id}`}
                                 checked={tier1ConsentChecked}
@@ -1286,12 +1286,12 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
                                 className="cursor-pointer text-xs leading-relaxed text-foreground"
                               >
                                 I have read the{" "}
-                                <strong className="text-brand-indigo">
+                                <strong className="text-primary">
                                   RA 10173
                                 </strong>{" "}
                                 Data Privacy Notice and affirmatively consent to
                                 sign this document electronically under{" "}
-                                <strong className="text-brand-indigo">
+                                <strong className="text-primary">
                                   RA 8792
                                 </strong>{" "}
                                 (NPC Advisory 2025-02 opt-in).

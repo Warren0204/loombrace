@@ -149,10 +149,10 @@ export function InvitePreBoardingSheet({
         side="right"
         className="w-full max-w-lg overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-lg"
       >
-        <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+        <SheetHeader className="border-b border-border px-6 py-5 pr-12">
           <SheetTitle className="flex items-center gap-2 text-lg font-semibold text-foreground">
             <UserPlus
-              className="size-5 text-brand-indigo"
+              className="size-5 text-primary"
               aria-hidden="true"
             />
             <span>Invite Pre-Boarding Hire</span>
@@ -366,7 +366,7 @@ export function InvitePreBoardingSheet({
           </div>
         </form>
 
-        <SheetFooter className="flex-row gap-2 border-t border-border/60 bg-muted/30 px-6 py-4">
+        <SheetFooter className="flex-row gap-2 border-t border-border bg-muted/30 px-6 py-4">
           <Button
             type="button"
             variant="outline"

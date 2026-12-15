@@ -223,9 +223,9 @@ export function PreBoardingPortalShell({
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-background text-foreground">
       {/* Calm Single-Focus Candidate Topbar (Zero Internal Workspace Navigation) */}
-      <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-card/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 w-full border-b border-border bg-card">
         <div className="mx-auto flex min-h-16 max-w-5xl items-center justify-between gap-2 px-4 py-2 sm:gap-3 sm:px-6">
-          {/* Left: Logo + Tenant Name + Pre-Boarding Portal Scope Pill */}
+          {/* Left: Logo + Tenant Name + Pre-Boarding Portal Scope Tag */}
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <div className="inline-flex min-h-11 shrink-0 items-center">
               <LoombraceLogo size="md" />
@@ -233,12 +233,12 @@ export function PreBoardingPortalShell({
 
             <Separator
               orientation="vertical"
-              className="hidden h-6 bg-border/80 sm:block"
+              className="hidden h-6 bg-border sm:block"
             />
 
             <div className="hidden min-w-0 items-center gap-1.5 text-xs font-semibold text-foreground md:flex">
               <Building2
-                className="size-3.5 shrink-0 text-brand-indigo"
+                className="size-3.5 shrink-0 text-primary"
                 aria-hidden="true"
               />
               <span className="max-w-44 truncate">{organization.org_name}</span>
@@ -246,7 +246,7 @@ export function PreBoardingPortalShell({
 
             <Badge
               variant="secondary"
-              className="hidden rounded-full border border-brand-teal/35 bg-brand-teal-subtle px-2.5 py-0.5 text-[11px] font-semibold text-accent-foreground sm:inline-flex"
+              className="hidden rounded-md border border-brand-teal/35 bg-brand-teal-subtle px-2.5 py-0.5 text-[11px] font-semibold text-accent-foreground sm:inline-flex"
             >
               Pre-Boarding Portal
             </Badge>
@@ -304,7 +304,7 @@ export function PreBoardingPortalShell({
         className="mx-auto w-full max-w-5xl flex-1 scroll-mt-24 space-y-6 px-4 py-6 sm:px-6 sm:py-8"
       >
         {/* Mobile Candidate Switcher (375px phones) */}
-        <div className="space-y-2 rounded-xl border border-border/80 bg-card p-3.5 shadow-xs sm:hidden">
+        <div className="space-y-2 rounded-xl border border-border bg-card p-3.5 sm:hidden">
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="preboarding-candidate-switcher-mobile"
@@ -314,7 +314,7 @@ export function PreBoardingPortalShell({
             </label>
             <Badge
               variant="secondary"
-              className="rounded-full border border-brand-teal/30 bg-brand-teal-subtle px-2 py-0.5 text-[10px] font-semibold text-accent-foreground"
+              className="rounded-md border border-brand-teal/30 bg-brand-teal-subtle px-2 py-0.5 text-[10px] font-semibold text-accent-foreground"
             >
               Pre-Boarding Portal
             </Badge>
@@ -354,8 +354,8 @@ export function PreBoardingPortalShell({
             aria-labelledby="preboarding-revoked-heading"
             className="mx-auto max-w-2xl py-2 sm:py-6"
           >
-            <Card className="border border-status-working-border bg-card shadow-xs ring-0">
-              <CardHeader className="space-y-3 border-b border-border/60 p-5 sm:p-6">
+            <Card className="border border-status-working-border bg-card">
+              <CardHeader className="space-y-3 border-b border-border p-5 sm:p-6">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge
                     variant="secondary"
@@ -394,12 +394,12 @@ export function PreBoardingPortalShell({
               </CardHeader>
 
               <CardContent className="space-y-4 p-5 sm:p-6">
-                <dl className="divide-y divide-border/60 rounded-xl border border-border/70 bg-surface-subtle/50 px-4 text-xs">
+                <dl className="divide-y divide-border rounded-xl border border-border bg-surface-subtle/50 px-4 text-xs">
                   <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between">
                     <dt className="font-medium text-muted-foreground">
                       New Corporate Login Email
                     </dt>
-                    <dd className="font-mono font-semibold text-brand-indigo">
+                    <dd className="font-mono font-semibold text-primary">
                       {activeHire.emp_corporate_email ?? "Assigned on Day 1"}
                     </dd>
                   </div>
@@ -445,7 +445,7 @@ export function PreBoardingPortalShell({
                 </div>
               </CardContent>
 
-              <CardFooter className="flex flex-col gap-3 border-t border-border/60 bg-muted/30 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+              <CardFooter className="flex flex-col gap-3 border-t border-border bg-surface-subtle p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
                 <p className="text-xs text-muted-foreground">
                   Sign in with your active corporate login credentials to access
                   your employee workspace.
@@ -469,7 +469,7 @@ export function PreBoardingPortalShell({
             {/* Candidate Progress Header */}
             <section
               aria-labelledby="preboarding-candidate-heading"
-              className="rounded-2xl border border-border/80 bg-card p-5 shadow-xs sm:p-6"
+              className="rounded-xl border border-border bg-card p-5 sm:p-6"
             >
               <div className="space-y-4">
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
@@ -514,7 +514,7 @@ export function PreBoardingPortalShell({
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
                       <span className="inline-flex items-center gap-1.5 font-mono text-foreground">
                         <Mail
-                          className="size-3.5 text-brand-indigo"
+                          className="size-3.5 text-primary"
                           aria-hidden="true"
                         />
                         <span>{activeHire.emp_personal_email}</span>
@@ -533,7 +533,7 @@ export function PreBoardingPortalShell({
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <Building2
-                          className="size-3.5 text-brand-indigo"
+                          className="size-3.5 text-primary"
                           aria-hidden="true"
                         />
                         <span>
@@ -561,13 +561,13 @@ export function PreBoardingPortalShell({
                 </div>
 
                 {/* Checklist Readiness Progress Bar */}
-                <div className="space-y-2 rounded-xl border border-border/70 bg-surface-subtle/50 p-4">
+                <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/50 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-foreground">
                       201 Checklist Progress ({readiness.completedChecklistSlots}
                       /{readiness.totalChecklistSlots} items satisfied)
                     </span>
-                    <span className="font-mono font-semibold text-brand-indigo tabular-nums">
+                    <span className="font-mono font-semibold text-primary tabular-nums">
                       {readiness.checklistCompletionPercent}%
                       {readiness.remainingRequiredSlots > 0
                         ? ` · ${readiness.remainingRequiredSlots} remaining`
@@ -678,7 +678,7 @@ export function PreBoardingPortalShell({
       </main>
 
       {/* Minimal Isolated Footer — Zero Links to Internal Workspace Routes */}
-      <footer className="border-t border-border/60 bg-card/60">
+      <footer className="border-t border-border bg-card">
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 px-4 py-4 text-xs text-muted-foreground sm:flex-row sm:px-6">
           <p className="text-center sm:text-left">
             {organization.org_name} · Isolated Pre-Boarding Portal · RA 8792

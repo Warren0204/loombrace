@@ -247,7 +247,7 @@ export function HrOnboardingPanel() {
       {/* Header & Invite Trigger */}
       <section
         aria-labelledby="onboarding-desk-heading"
-        className="rounded-2xl border border-border/80 bg-card p-6 shadow-xs"
+        className="rounded-xl border border-border bg-card p-6"
       >
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-2">
@@ -257,7 +257,7 @@ export function HrOnboardingPanel() {
                 className={cn(
                   "gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold",
                   activeMember.isGlobalScope
-                    ? "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                    ? "border-primary/30 bg-primary-subtle text-primary"
                     : "border-brand-teal/30 bg-brand-teal-subtle text-accent-foreground"
                 )}
               >
@@ -324,7 +324,7 @@ export function HrOnboardingPanel() {
       <OnboardingFeedbackBanner notice={notice} />
 
       {/* Pipeline Summary Strip + Scoped OU Boundary Check */}
-      <div className="grid grid-cols-1 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-4 lg:divide-x lg:divide-y-0">
         <div className="p-4">
           <p className="text-xs font-semibold text-muted-foreground">
             Active Pre-Boarding
@@ -343,7 +343,7 @@ export function HrOnboardingPanel() {
           <p className="text-xs font-semibold text-muted-foreground">
             Step 1 · IT Tickets Requested
           </p>
-          <p className="mt-1 font-heading text-2xl font-bold text-brand-indigo tabular-nums">
+          <p className="mt-1 font-heading text-2xl font-bold text-primary tabular-nums">
             {pipelineCounts.itRequested}
           </p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
@@ -402,8 +402,8 @@ export function HrOnboardingPanel() {
       )}
 
       {/* Pre-Boarding Queue & Readiness Review Table */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <CardTitle>
@@ -419,14 +419,14 @@ export function HrOnboardingPanel() {
                 pre-boarding sessions, and appends the staff record to{" "}
                 <Link
                   href="/roster"
-                  className="font-semibold text-brand-indigo underline underline-offset-4"
+                  className="font-semibold text-primary underline underline-offset-4"
                 >
                   /roster
                 </Link>{" "}
                 and{" "}
                 <Link
                   href="/vault"
-                  className="font-semibold text-brand-indigo underline underline-offset-4"
+                  className="font-semibold text-primary underline underline-offset-4"
                 >
                   /vault
                 </Link>
@@ -439,7 +439,7 @@ export function HrOnboardingPanel() {
         <CardContent className="p-0">
           <Table>
             <TableHeader>
-              <TableRow className="border-border/60 bg-muted/30 hover:bg-muted/30">
+              <TableRow className="border-border bg-muted/30 hover:bg-muted/30">
                 <TableHead className="px-5 py-3 text-xs font-semibold text-muted-foreground">
                   Candidate &amp; Contact
                 </TableHead>
@@ -488,7 +488,7 @@ export function HrOnboardingPanel() {
                     <TableRow
                       key={hire.pre_emp_id}
                       className={cn(
-                        "border-border/60 hover:bg-muted/30",
+                        "border-border hover:bg-muted/30",
                         isActive && "bg-status-working-bg/20"
                       )}
                     >
@@ -504,7 +504,7 @@ export function HrOnboardingPanel() {
                                 "rounded-full border px-2 py-0 text-[10px] font-semibold",
                                 isActive
                                   ? "border-status-working-border bg-status-working-bg text-status-working-fg"
-                                  : "border-brand-indigo/30 bg-primary-subtle text-brand-indigo"
+                                  : "border-primary/30 bg-primary-subtle text-primary"
                               )}
                             >
                               {hire.emp_lifecycle_status}
@@ -618,7 +618,7 @@ export function HrOnboardingPanel() {
                               type="button"
                               variant="ghost"
                               onClick={() => setInspectedTicket(ticket)}
-                              className="h-9 min-h-9 px-2 text-xs font-semibold text-brand-indigo hover:bg-brand-indigo-subtle"
+                              className="h-9 min-h-9 px-2 text-xs font-semibold text-primary hover:bg-primary-subtle"
                             >
                               <Eye
                                 className="mr-1.5 size-3.5"
@@ -666,7 +666,7 @@ export function HrOnboardingPanel() {
                                 type="button"
                                 variant="outline"
                                 onClick={() => setItRequestHire(hire)}
-                                className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-brand-indigo/40 bg-card px-3 text-xs font-semibold text-brand-indigo hover:bg-brand-indigo-subtle"
+                                className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-primary/40 bg-card px-3 text-xs font-semibold text-primary hover:bg-primary-subtle"
                               >
                                 <Laptop
                                   className="size-3.5"

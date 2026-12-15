@@ -359,14 +359,14 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
   return (
     <div className="space-y-5">
       {/* Runbook Header & Tenant Selector */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="gap-4 border-b border-border/60 pb-5">
+      <Card className="border border-border bg-card">
+        <CardHeader className="gap-4 border-b border-border pb-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge
                   variant="secondary"
-                  className="rounded-full border border-brand-indigo/35 bg-brand-indigo-subtle px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo"
+                  className="rounded-full border border-primary/35 bg-primary-subtle px-2.5 py-0.5 font-mono text-[11px] font-semibold text-primary"
                 >
                   E-03 / SEC-06 Runbook
                 </Badge>
@@ -424,7 +424,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
           </div>
 
           {/* Target Org Metadata Summary */}
-          <dl className="grid gap-3 rounded-xl border border-border/60 bg-surface-subtle/50 p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <dl className="grid gap-3 rounded-xl border border-border bg-surface-subtle/50 p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <dt className="text-[11px] text-muted-foreground">
                 Current Primary Owner
@@ -489,7 +489,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="inline-flex size-6 items-center justify-center rounded-full bg-brand-indigo font-mono text-xs font-bold text-primary-foreground">
+                <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary font-mono text-xs font-bold text-primary-foreground">
                   1
                 </span>
                 <h2
@@ -598,7 +598,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="inline-flex size-6 items-center justify-center rounded-full bg-brand-indigo font-mono text-xs font-bold text-primary-foreground">
+                <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary font-mono text-xs font-bold text-primary-foreground">
                   2
                 </span>
                 <h2
@@ -639,7 +639,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
               </div>
             </div>
 
-            <div className="grid gap-4 rounded-xl border border-border/70 bg-surface-subtle/50 p-4 lg:grid-cols-2">
+            <div className="grid gap-4 rounded-xl border border-border bg-surface-subtle/50 p-4 lg:grid-cols-2">
               <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-foreground">
@@ -652,7 +652,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
                     TTL: 15 min
                   </Badge>
                 </div>
-                <p className="rounded-lg border border-border/60 bg-card px-3 py-2 font-mono text-xs text-foreground">
+                <p className="rounded-lg border border-border bg-card px-3 py-2 font-mono text-xs text-foreground">
                   {activeTxtHost}
                 </p>
 
@@ -667,7 +667,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <code className="flex-1 overflow-x-auto rounded-lg border border-border/60 bg-card px-3 py-2 font-mono text-xs text-foreground">
+                  <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-card px-3 py-2 font-mono text-xs text-foreground">
                     {activeToken ?? "null (not issued or consumed)"}
                   </code>
                   <Button
@@ -742,7 +742,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
             className="space-y-4"
           >
             <div className="flex items-center gap-2">
-              <span className="inline-flex size-6 items-center justify-center rounded-full bg-brand-indigo font-mono text-xs font-bold text-primary-foreground">
+              <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary font-mono text-xs font-bold text-primary-foreground">
                 3
               </span>
               <h2
@@ -790,7 +790,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
               </div>
             </div>
 
-            <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-surface-subtle/50 p-4">
+            <div className="flex items-start gap-3 rounded-xl border border-border bg-surface-subtle/50 p-4">
               <Checkbox
                 id="recovery-legal-attestation"
                 checked={confirmationChecked}
@@ -834,7 +834,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
 
       {/* Immutable 4-Step Atomic Transfer Receipt */}
       {latestReceipt && (
-        <Card className="border border-status-working-border bg-status-working-bg/35 shadow-xs ring-0">
+        <Card className="border border-status-working-border bg-status-working-bg/35">
           <CardHeader className="border-b border-status-working-border/60 pb-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -860,7 +860,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
           </CardHeader>
 
           <CardContent className="grid gap-3 pt-4 text-xs sm:grid-cols-2">
-            <div className="rounded-lg border border-border/70 bg-card p-3.5">
+            <div className="rounded-lg border border-border bg-card p-3.5">
               <p className="font-semibold text-foreground">
                 Step 1 · Board Successor Promoted First
               </p>
@@ -872,7 +872,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
               </p>
             </div>
 
-            <div className="rounded-lg border border-border/70 bg-card p-3.5">
+            <div className="rounded-lg border border-border bg-card p-3.5">
               <p className="font-semibold text-foreground">
                 Step 2 · Ousted Owner Terminated &amp; Reparented
               </p>
@@ -886,7 +886,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
               </p>
             </div>
 
-            <div className="rounded-lg border border-border/70 bg-card p-3.5">
+            <div className="rounded-lg border border-border bg-card p-3.5">
               <p className="font-semibold text-foreground">
                 Step 3 · Single-Use DNS Token Cleared
               </p>
@@ -896,7 +896,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
               </p>
             </div>
 
-            <div className="rounded-lg border border-border/70 bg-card p-3.5">
+            <div className="rounded-lg border border-border bg-card p-3.5">
               <p className="font-semibold text-foreground">
                 Step 4 · Immutable Superadmin Audit Sealed
               </p>

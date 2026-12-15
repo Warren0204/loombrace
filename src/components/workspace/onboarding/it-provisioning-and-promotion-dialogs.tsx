@@ -118,7 +118,7 @@ export function ItProvisioningRequestDialog({
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-base font-semibold">
                 <Laptop
-                  className="size-4 text-brand-indigo"
+                  className="size-4 text-primary"
                   aria-hidden="true"
                 />
                 <span>Step 1 · Approve for Day 1 &amp; Request IT Account</span>
@@ -261,11 +261,11 @@ export function ItPayloadViewerSheet({
       >
         {ticket && (
           <>
-            <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+            <SheetHeader className="border-b border-border px-6 py-5 pr-12">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge
                   variant="secondary"
-                  className="rounded-full bg-brand-indigo-subtle px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo"
+                  className="rounded-full bg-primary-subtle px-2.5 py-0.5 font-mono text-[11px] font-semibold text-primary"
                 >
                   {ticket.itp_ticket_ref} · {ticket.itp_id}
                 </Badge>
@@ -304,13 +304,13 @@ export function ItPayloadViewerSheet({
               <div className="space-y-2">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                   <Mail
-                    className="size-4 text-brand-indigo"
+                    className="size-4 text-primary"
                     aria-hidden="true"
                   />
                   <span>Formatted IT Provisioning Email Preview</span>
                 </h3>
-                <div className="overflow-hidden rounded-xl border border-border/80 bg-background text-xs">
-                  <div className="border-b border-border/60 bg-surface-subtle/70 px-4 py-2.5 text-[11px] text-muted-foreground">
+                <div className="overflow-hidden rounded-xl border border-border bg-background text-xs">
+                  <div className="border-b border-border bg-surface-subtle/70 px-4 py-2.5 text-[11px] text-muted-foreground">
                     <p>
                       <strong className="text-foreground">Subject:</strong> [
                       {ticket.itp_ticket_ref}] Day-1 Account Provisioning —{" "}
@@ -329,7 +329,7 @@ export function ItPayloadViewerSheet({
                       workstation and mailbox for the approved incoming hire
                       below:
                     </p>
-                    <dl className="divide-y divide-border/60 rounded-lg border border-border/70 bg-card px-3">
+                    <dl className="divide-y divide-border rounded-lg border border-border bg-card px-3">
                       <div className="flex justify-between gap-2 py-2">
                         <dt className="text-muted-foreground">Legal Name</dt>
                         <dd className="font-semibold text-foreground">
@@ -368,7 +368,7 @@ export function ItPayloadViewerSheet({
                         <dt className="text-muted-foreground">
                           Proposed Email
                         </dt>
-                        <dd className="font-mono font-semibold text-brand-indigo">
+                        <dd className="font-mono font-semibold text-primary">
                           {ticket.itp_payload_dto.proposedEmail}
                         </dd>
                       </div>
@@ -519,7 +519,7 @@ export function PromoteHireDialog({
                 className={cn(
                   "flex items-start gap-2 rounded-xl border p-3 text-xs leading-relaxed",
                   isCorporateDomainOnly
-                    ? "border-brand-indigo/30 bg-brand-indigo-subtle/60 text-brand-indigo"
+                    ? "border-primary/30 bg-primary-subtle/60 text-primary"
                     : "border-brand-teal/30 bg-brand-teal-subtle/60 text-accent-foreground"
                 )}
               >
@@ -597,7 +597,7 @@ export function PromoteHireDialog({
                 />
               </div>
 
-              <div className="space-y-1.5 rounded-xl border border-border/80 bg-surface-subtle/50 p-3.5 text-xs">
+              <div className="space-y-1.5 rounded-xl border border-border bg-surface-subtle/50 p-3.5 text-xs">
                 <p className="font-semibold text-foreground">
                   Atomic Promotion Commit Summary
                 </p>

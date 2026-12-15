@@ -77,7 +77,7 @@ const INCIDENT_STATUS_META: Record<
   NPC_NOTIFIED: {
     label: "NPC_NOTIFIED",
     className:
-      "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo",
+      "border-primary/30 bg-primary-subtle text-primary",
   },
   CONTAINED: {
     label: "CONTAINED",
@@ -216,7 +216,7 @@ export function ComplianceIncidentsTab({
   return (
     <div className="space-y-6">
       {/* Header Bar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <h2 className="font-heading text-lg font-semibold text-foreground">
             Security Incident Register &amp; 72-Hour NPC Breach Timers
@@ -255,15 +255,15 @@ export function ComplianceIncidentsTab({
             <Card
               key={inc.inc_id}
               className={cn(
-                "overflow-hidden border bg-card shadow-xs ring-0",
+                "overflow-hidden border bg-card",
                 inc.inc_is_notifiable_breach &&
                   inc.inc_status !== "CLOSED" &&
                   inc.inc_status !== "CONTAINED"
                   ? "border-status-overbreak-border"
-                  : "border-border/80"
+                  : "border-border"
               )}
             >
-              <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+              <CardHeader className="border-b border-border p-5 sm:p-6">
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -362,7 +362,7 @@ export function ComplianceIncidentsTab({
                   {inc.inc_impact_availability && (
                     <Badge
                       variant="outline"
-                      className="rounded-md border-brand-indigo/30 bg-brand-indigo-subtle/60 font-mono text-[10px] font-semibold text-brand-indigo"
+                      className="rounded-md border-primary/30 bg-primary-subtle/60 font-mono text-[10px] font-semibold text-primary"
                     >
                       Availability
                     </Badge>
@@ -378,7 +378,7 @@ export function ComplianceIncidentsTab({
                   {inc.inc_dbnms_ticket_ref && (
                     <>
                       <span className="text-muted-foreground">·</span>
-                      <span className="font-mono font-semibold text-brand-indigo">
+                      <span className="font-mono font-semibold text-primary">
                         DBNMS: {inc.inc_dbnms_ticket_ref}
                       </span>
                     </>
@@ -387,7 +387,7 @@ export function ComplianceIncidentsTab({
 
                 {/* Live 72-Hour & 5-Day NPC Countdown Block */}
                 {inc.inc_is_notifiable_breach && (
-                  <div className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4 text-xs">
+                  <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4 text-xs">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div>
                         <p className="text-[11px] font-medium text-muted-foreground">
@@ -432,7 +432,7 @@ export function ComplianceIncidentsTab({
                     </div>
 
                     {/* T-24h / T-12h / T-2h Escalation Checkpoints */}
-                    <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                    <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
                       <span className="text-[11px] font-semibold text-muted-foreground">
                         NPC Checkpoints:
                       </span>
@@ -493,10 +493,10 @@ export function ComplianceIncidentsTab({
           side="right"
           className="w-full max-w-lg overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-lg"
         >
-          <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+          <SheetHeader className="border-b border-border px-6 py-5 pr-12">
             <SheetTitle className="flex items-center gap-2 font-heading text-lg font-semibold">
               <FileWarning
-                className="size-5 text-brand-indigo"
+                className="size-5 text-primary"
                 aria-hidden="true"
               />
               <span>Log Security Incident</span>
@@ -577,7 +577,7 @@ export function ComplianceIncidentsTab({
             </div>
 
             {/* CIA Triad Checkboxes */}
-            <fieldset className="space-y-2 rounded-xl border border-border/80 bg-surface-subtle/40 p-3.5">
+            <fieldset className="space-y-2 rounded-xl border border-border bg-surface-subtle/40 p-3.5">
               <legend className="px-1 text-xs font-semibold text-foreground">
                 CIA Triad Impact (Select at least one)
               </legend>
@@ -634,7 +634,7 @@ export function ComplianceIncidentsTab({
             </fieldset>
 
             {/* SPI & Affected Subjects */}
-            <div className="space-y-3 rounded-xl border border-border/80 bg-muted/30 p-3.5">
+            <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-3.5">
               <div className="flex items-start gap-2.5">
                 <Checkbox
                   id="inc-spi-flag"
@@ -703,7 +703,7 @@ export function ComplianceIncidentsTab({
             </div>
           </form>
 
-          <SheetFooter className="flex-row gap-2 border-t border-border/60 bg-muted/30 px-6 py-4">
+          <SheetFooter className="flex-row gap-2 border-t border-border bg-muted/30 px-6 py-4">
             <Button
               type="button"
               variant="outline"
@@ -741,7 +741,7 @@ export function ComplianceIncidentsTab({
         >
           {editingIncident && (
             <>
-              <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+              <SheetHeader className="border-b border-border px-6 py-5 pr-12">
                 <SheetTitle className="font-heading text-lg font-semibold">
                   Update {editingIncident.inc_ref_code}
                 </SheetTitle>
@@ -843,7 +843,7 @@ export function ComplianceIncidentsTab({
                 </div>
               </form>
 
-              <SheetFooter className="flex-row gap-2 border-t border-border/60 bg-muted/30 px-6 py-4">
+              <SheetFooter className="flex-row gap-2 border-t border-border bg-muted/30 px-6 py-4">
                 <Button
                   type="button"
                   variant="outline"

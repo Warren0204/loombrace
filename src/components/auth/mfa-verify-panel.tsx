@@ -252,8 +252,8 @@ export function MfaVerifyPanel() {
 
     return (
       <div className="w-full max-w-xl">
-        <Card className="border border-status-working-border bg-card shadow-sm ring-0 [--card-spacing:--spacing(6)]">
-          <CardHeader className="space-y-3 border-b border-border/60">
+        <Card className="border border-status-working-border bg-card [--card-spacing:--spacing(6)]">
+          <CardHeader className="space-y-3 border-b border-border">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Badge
                 variant="secondary"
@@ -287,7 +287,7 @@ export function MfaVerifyPanel() {
               {liveAnnouncement}
             </div>
 
-            <dl className="divide-y divide-border/60 rounded-xl border border-border/80 bg-surface-subtle/50 px-4 py-1 text-sm">
+            <dl className="divide-y divide-border rounded-xl border border-border bg-surface-subtle/50 px-4 py-1 text-sm">
               <div className="flex flex-col gap-0.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <dt className="text-xs font-medium text-muted-foreground">
                   Account
@@ -316,7 +316,7 @@ export function MfaVerifyPanel() {
                 <dd className="sm:text-right">
                   <Badge
                     variant="secondary"
-                    className="rounded-md bg-brand-indigo-subtle px-2 py-0.5 font-mono text-xs font-semibold text-brand-indigo"
+                    className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-xs font-semibold text-primary"
                   >
                     {verifiedSession.mem_role}
                   </Badge>
@@ -357,7 +357,7 @@ export function MfaVerifyPanel() {
               </div>
             </dl>
 
-            <div className="rounded-lg border border-border/70 bg-brand-teal-subtle/60 p-3.5 text-xs leading-relaxed text-accent-foreground">
+            <div className="rounded-lg border border-border bg-brand-teal-subtle/60 p-3.5 text-xs leading-relaxed text-accent-foreground">
               {isNewOwner ? (
                 <p>
                   <strong className="font-semibold">Next step ready:</strong>{" "}
@@ -432,13 +432,13 @@ export function MfaVerifyPanel() {
             <div className="flex items-center gap-3 text-xs">
               <Link
                 href="/signup"
-                className="inline-flex min-h-11 items-center font-medium text-brand-indigo underline-offset-4 hover:underline"
+                className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline"
               >
                 Sign Up
               </Link>
               <Link
                 href="/login"
-                className="inline-flex min-h-11 items-center font-medium text-brand-indigo underline-offset-4 hover:underline"
+                className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline"
               >
                 Sign In
               </Link>
@@ -453,7 +453,7 @@ export function MfaVerifyPanel() {
     <div className="w-full max-w-xl space-y-4">
       {/* Mode toggle for direct visits / cold refresh or switching flows */}
       <div
-        className="rounded-xl border border-border/80 bg-card p-3.5 shadow-xs"
+        className="rounded-xl border border-border bg-card p-3.5"
         role="region"
         aria-label="Two-factor flow mode selector"
       >
@@ -498,12 +498,12 @@ export function MfaVerifyPanel() {
         </div>
       </div>
 
-      <Card className="border border-border/80 bg-card shadow-sm ring-0 [--card-spacing:--spacing(6)]">
-        <CardHeader className="space-y-3 border-b border-border/60">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+        <CardHeader className="space-y-3 border-b border-border">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Badge
               variant="secondary"
-              className="gap-1.5 rounded-full bg-brand-indigo-subtle px-2.5 py-1 text-xs font-semibold text-brand-indigo"
+              className="gap-1.5 rounded-full bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-primary"
             >
               <ShieldCheck className="size-3.5" aria-hidden="true" />
               <span>
@@ -564,21 +564,21 @@ export function MfaVerifyPanel() {
                     className={cn(
                       "min-h-14 min-w-11 h-auto scroll-mt-24 flex-col items-start justify-start gap-1 rounded-xl p-3.5 text-left whitespace-normal transition-colors",
                       mfaMethod === "TOTP"
-                        ? "border-brand-indigo bg-brand-indigo-subtle/60 text-foreground ring-1 ring-brand-indigo"
+                        ? "border-primary bg-primary-subtle/60 text-foreground ring-1 ring-primary"
                         : "border-border-strong bg-card text-foreground hover:bg-muted/50"
                     )}
                   >
                     <span className="flex w-full items-center justify-between gap-2 text-sm font-semibold">
                       <span className="flex items-center gap-2">
                         <Smartphone
-                          className="size-4 text-brand-indigo"
+                          className="size-4 text-primary"
                           aria-hidden="true"
                         />
                         <span>Authenticator App (TOTP)</span>
                       </span>
                       {mfaMethod === "TOTP" && (
                         <CheckCircle2
-                          className="size-4 shrink-0 text-brand-indigo"
+                          className="size-4 shrink-0 text-primary"
                           aria-hidden="true"
                         />
                       )}
@@ -634,7 +634,7 @@ export function MfaVerifyPanel() {
                   className="space-y-6"
                 >
                   {/* Step 1: Inline SVG QR + Manual Setup Key */}
-                  <div className="space-y-4 rounded-xl border border-border/80 bg-surface-subtle/50 p-4">
+                  <div className="space-y-4 rounded-xl border border-border bg-surface-subtle/50 p-4">
                     <div className="space-y-1">
                       <h2 className="text-sm font-semibold text-foreground">
                         1. Scan QR code or enter manual key
@@ -686,7 +686,7 @@ export function MfaVerifyPanel() {
                           <span className="block text-xs font-medium text-muted-foreground">
                             Authenticator URI preview
                           </span>
-                          <code className="block break-all rounded-lg border border-border/60 bg-card px-3 py-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
+                          <code className="block break-all rounded-lg border border-border bg-card px-3 py-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
                             {otpAuthUri}
                           </code>
                         </div>
@@ -753,12 +753,12 @@ export function MfaVerifyPanel() {
                   </div>
 
                   {/* Step 3: Backup Recovery Codes + Pre-Unchecked Acknowledgment */}
-                  <div className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4">
+                  <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="space-y-0.5">
                         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                           <KeyRound
-                            className="size-4 text-brand-indigo"
+                            className="size-4 text-primary"
                             aria-hidden="true"
                           />
                           <span>3. Save your backup recovery codes</span>
@@ -799,7 +799,7 @@ export function MfaVerifyPanel() {
                       {DEMO_TOTP_BACKUP_CODES.map((code) => (
                         <li
                           key={code}
-                          className="rounded-lg border border-border/70 bg-card px-3 py-2 text-center font-mono text-xs font-semibold tracking-wider text-foreground"
+                          className="rounded-lg border border-border bg-card px-3 py-2 text-center font-mono text-xs font-semibold tracking-wider text-foreground"
                         >
                           {code}
                         </li>
@@ -864,7 +864,7 @@ export function MfaVerifyPanel() {
                 </form>
               ) : (
                 /* Passkey Enrollment Path */
-                <div className="space-y-4 rounded-xl border border-border/80 bg-surface-subtle/50 p-5">
+                <div className="space-y-4 rounded-xl border border-border bg-surface-subtle/50 p-5">
                   <div className="flex items-start gap-3">
                     <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-teal-subtle text-brand-teal">
                       <Fingerprint className="size-5" aria-hidden="true" />
@@ -1002,7 +1002,7 @@ export function MfaVerifyPanel() {
                   "space-y-3 rounded-xl border p-4 transition-colors",
                   mfaMethod === "PASSKEY"
                     ? "border-brand-teal bg-brand-teal-subtle/50 ring-1 ring-brand-teal"
-                    : "border-border/80 bg-surface-subtle/50"
+                    : "border-border bg-surface-subtle/50"
                 )}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1051,9 +1051,9 @@ export function MfaVerifyPanel() {
           )}
 
           {/* Crisp Session-Governance Notice */}
-          <div className="flex items-center gap-2.5 rounded-lg border border-border/70 bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2.5 rounded-lg border border-border bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
             <Clock
-              className="size-4 shrink-0 text-brand-indigo"
+              className="size-4 shrink-0 text-primary"
               aria-hidden="true"
             />
             <p>
@@ -1068,7 +1068,7 @@ export function MfaVerifyPanel() {
         <CardFooter className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 text-xs">
           <Link
             href={activeMode === "ENROLL_OWNER" ? "/signup" : "/login"}
-            className="inline-flex min-h-11 items-center font-semibold text-brand-indigo underline-offset-4 hover:underline"
+            className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
           >
             {activeMode === "ENROLL_OWNER"
               ? "Back to owner sign-up"

@@ -225,7 +225,7 @@ export function ProbationTemplatesTab({
   return (
     <div className="space-y-6">
       {/* Header Bar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <h2 className="font-heading text-lg font-semibold text-foreground">
             Global Probation Cadence Templates
@@ -273,10 +273,10 @@ export function ProbationTemplatesTab({
       {!canManageTemplates && (
         <div
           role="note"
-          className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-surface-subtle/60 p-4 text-xs leading-relaxed text-muted-foreground"
+          className="flex items-start gap-2.5 rounded-xl border border-border bg-surface-subtle/60 p-4 text-xs leading-relaxed text-muted-foreground"
         >
           <Lock
-            className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+            className="mt-0.5 size-4 shrink-0 text-primary"
             aria-hidden="true"
           />
           <p>
@@ -326,10 +326,10 @@ export function ProbationTemplatesTab({
           return (
             <Card
               key={tpl.prb_id}
-              className="flex flex-col justify-between overflow-hidden border border-border/80 bg-card shadow-xs ring-0"
+              className="flex flex-col justify-between overflow-hidden border border-border bg-card"
             >
               <div>
-                <CardHeader className="border-b border-border/60 p-5">
+                <CardHeader className="border-b border-border p-5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -344,7 +344,7 @@ export function ProbationTemplatesTab({
                           className={cn(
                             "rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold",
                             tpl.prb_jurisdiction === "PH"
-                              ? "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                              ? "border-primary/30 bg-primary-subtle text-primary"
                               : "border-brand-teal/30 bg-brand-teal-subtle text-accent-foreground"
                           )}
                         >
@@ -382,7 +382,7 @@ export function ProbationTemplatesTab({
                   </CardDescription>
                 </CardHeader>
 
-                <CardContent className="divide-y divide-border/60 p-0">
+                <CardContent className="divide-y divide-border p-0">
                   <div className="space-y-2 p-5">
                     <p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
                       Milestones ({tpl.prb_milestones.length})
@@ -396,7 +396,7 @@ export function ProbationTemplatesTab({
                           <span className="flex items-center gap-1.5 text-foreground">
                             {m.kind === "FORMAL_EVALUATION" ? (
                               <ClipboardCheck
-                                className="size-3.5 shrink-0 text-brand-indigo"
+                                className="size-3.5 shrink-0 text-primary"
                                 aria-hidden="true"
                               />
                             ) : (
@@ -472,10 +472,10 @@ export function ProbationTemplatesTab({
           side="right"
           className="w-full max-w-xl overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-xl"
         >
-          <SheetHeader className="border-b border-border/60 px-6 py-5 pr-12">
+          <SheetHeader className="border-b border-border px-6 py-5 pr-12">
             <SheetTitle className="flex items-center gap-2 font-heading text-lg font-semibold">
               <Layers
-                className="size-5 text-brand-indigo"
+                className="size-5 text-primary"
                 aria-hidden="true"
               />
               <span>
@@ -631,7 +631,7 @@ export function ProbationTemplatesTab({
             </div>
 
             {/* Milestones Editor */}
-            <div className="space-y-2 rounded-xl border border-border/70 bg-surface-subtle/40 p-3.5">
+            <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/40 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-foreground">
                   Milestones (CHECK_IN / FORMAL_EVALUATION)
@@ -660,7 +660,7 @@ export function ProbationTemplatesTab({
                 {milestones.map((m, idx) => (
                   <div
                     key={`edit-m-${idx}`}
-                    className="grid grid-cols-1 gap-2 rounded-lg border border-border/60 bg-card p-2.5 sm:grid-cols-12"
+                    className="grid grid-cols-1 gap-2 rounded-lg border border-border bg-card p-2.5 sm:grid-cols-12"
                   >
                     <input
                       aria-label={`Milestone ${idx + 1} day offset`}
@@ -740,7 +740,7 @@ export function ProbationTemplatesTab({
             </div>
 
             {/* Rubric Weights Editor */}
-            <div className="space-y-2 rounded-xl border border-border/70 bg-surface-subtle/40 p-3.5">
+            <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/40 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-foreground">
                   Day-1 Rubric Weights (Must Sum to 100%)
@@ -761,7 +761,7 @@ export function ProbationTemplatesTab({
                 {criteria.map((item, idx) => (
                   <div
                     key={`edit-c-${idx}`}
-                    className="grid grid-cols-1 gap-2 rounded-lg border border-border/60 bg-card p-2.5 sm:grid-cols-12"
+                    className="grid grid-cols-1 gap-2 rounded-lg border border-border bg-card p-2.5 sm:grid-cols-12"
                   >
                     <input
                       aria-label={`Criterion ${idx + 1} domain`}
@@ -814,7 +814,7 @@ export function ProbationTemplatesTab({
             </div>
           </form>
 
-          <SheetFooter className="flex-row gap-2 border-t border-border/60 bg-muted/30 px-6 py-4">
+          <SheetFooter className="flex-row gap-2 border-t border-border bg-muted/30 px-6 py-4">
             <Button
               type="button"
               variant="outline"

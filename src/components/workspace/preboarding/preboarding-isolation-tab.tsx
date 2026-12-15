@@ -70,8 +70,8 @@ export function PreBoardingIsolationTab({
   return (
     <div className="space-y-6">
       {/* Default-Deny Endpoint Whitelist Card */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShieldCheck
@@ -181,8 +181,8 @@ export function PreBoardingIsolationTab({
       </Card>
 
       {/* Day-1 Atomic Identity Promotion & Session Revocation Explainer */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <CardTitle>
             <h2 className="font-heading text-base font-semibold text-foreground">
               What Happens on Day 1? (Identity Promotion &amp; Session
@@ -198,9 +198,9 @@ export function PreBoardingIsolationTab({
 
         <CardContent className="p-5 sm:p-6">
           <ol className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <li className="space-y-1.5 rounded-xl border border-border/70 bg-surface-subtle/50 p-4">
+            <li className="space-y-1.5 rounded-xl border border-border bg-surface-subtle/50 p-4">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[11px] font-semibold text-brand-indigo">
+                <span className="font-mono text-[11px] font-semibold text-primary">
                   Step 1
                 </span>
                 <ArrowRight
@@ -218,9 +218,9 @@ export function PreBoardingIsolationTab({
               </p>
             </li>
 
-            <li className="space-y-1.5 rounded-xl border border-border/70 bg-surface-subtle/50 p-4">
+            <li className="space-y-1.5 rounded-xl border border-border bg-surface-subtle/50 p-4">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[11px] font-semibold text-brand-indigo">
+                <span className="font-mono text-[11px] font-semibold text-primary">
                   Step 2
                 </span>
                 <ArrowRight
@@ -241,7 +241,7 @@ export function PreBoardingIsolationTab({
               </p>
             </li>
 
-            <li className="space-y-1.5 rounded-xl border border-border/70 bg-surface-subtle/50 p-4">
+            <li className="space-y-1.5 rounded-xl border border-border bg-surface-subtle/50 p-4">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-[11px] font-semibold text-brand-teal">
                   Step 3

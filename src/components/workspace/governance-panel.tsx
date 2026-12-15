@@ -585,7 +585,7 @@ export function GovernancePanel() {
       <div className="space-y-1.5">
         <Badge
           variant="secondary"
-          className="gap-1.5 rounded-full bg-brand-indigo-subtle px-2.5 py-1 text-xs font-semibold text-brand-indigo"
+          className="gap-1.5 rounded-full bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-primary"
         >
           <FolderTree className="size-3.5" aria-hidden="true" />
           <span>Org Structure &amp; Governance</span>
@@ -604,10 +604,10 @@ export function GovernancePanel() {
       {!activeMember.isOwner && (
         <div
           role="note"
-          className="flex items-start gap-2.5 rounded-xl border border-brand-indigo/30 bg-brand-indigo-subtle/50 p-4 text-xs leading-relaxed text-foreground"
+          className="flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary-subtle/50 p-4 text-xs leading-relaxed text-foreground"
         >
           <Lock
-            className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+            className="mt-0.5 size-4 shrink-0 text-primary"
             aria-hidden="true"
           />
           <p>
@@ -668,8 +668,8 @@ export function GovernancePanel() {
         {/* TAB 1: ORG UNITS (org_units)                                        */}
         {/* =================================================================== */}
         <TabsContent value="units" className="space-y-5">
-          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-            <CardHeader className="flex flex-col gap-3 border-b border-border/60 sm:flex-row sm:items-center sm:justify-between">
+          <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+            <CardHeader className="flex flex-col gap-3 border-b border-border sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
                 <CardTitle className="text-lg font-semibold text-foreground">
                   Organization Units Tree (org_units)
@@ -682,7 +682,7 @@ export function GovernancePanel() {
               </div>
               <Badge
                 variant="secondary"
-                className="w-fit rounded-lg bg-brand-indigo-subtle px-3 py-1 font-mono text-xs font-semibold text-brand-indigo tabular-nums"
+                className="w-fit rounded-lg bg-primary-subtle px-3 py-1 font-mono text-xs font-semibold text-primary tabular-nums"
               >
                 {orgUnits.length} / {entitlements.ent_max_org_units} units
               </Badge>
@@ -708,10 +708,10 @@ export function GovernancePanel() {
                     <li
                       key={unit.ou_id}
                       className={cn(
-                        "rounded-xl border border-border/80 bg-card p-4 transition-colors",
+                        "rounded-xl border border-border bg-card p-4 transition-colors",
                         indentClass,
                         unit.ou_depth > 0 &&
-                          "border-l-4 border-l-brand-indigo/40"
+                          "border-l-4 border-l-primary/40"
                       )}
                     >
                       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -723,7 +723,7 @@ export function GovernancePanel() {
                             {unit.ou_is_root && (
                               <Badge
                                 variant="secondary"
-                                className="gap-1 rounded-md bg-brand-indigo-subtle px-2 py-0.5 text-[11px] font-semibold text-brand-indigo"
+                                className="gap-1 rounded-md bg-primary-subtle px-2 py-0.5 text-[11px] font-semibold text-primary"
                               >
                                 <Lock className="size-3" aria-hidden="true" />
                                 <span>Root HQ</span>
@@ -821,7 +821,7 @@ export function GovernancePanel() {
                       {isEditingThis && treeEditor && (
                         <form
                           onSubmit={handleSubmitTreeEditor}
-                          className="mt-4 flex flex-col gap-3 rounded-lg border border-brand-indigo/30 bg-brand-indigo-subtle/35 p-3.5 sm:flex-row sm:items-end"
+                          className="mt-4 flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary-subtle/35 p-3.5 sm:flex-row sm:items-end"
                         >
                           <div className="min-w-0 flex-1 space-y-1.5">
                             <label
@@ -886,8 +886,8 @@ export function GovernancePanel() {
         {/* =================================================================== */}
         <TabsContent value="groups" className="space-y-6">
           {/* Permission Groups Directory */}
-          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-            <CardHeader className="border-b border-border/60">
+          <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+            <CardHeader className="border-b border-border">
               <CardTitle className="text-lg font-semibold text-foreground">
                 Permission Groups (permission_groups)
               </CardTitle>
@@ -905,7 +905,7 @@ export function GovernancePanel() {
                   .map((group) => (
                     <div
                       key={group.grp_id}
-                      className="flex flex-col justify-between gap-3 rounded-xl border border-border/80 bg-surface-subtle/40 p-4"
+                      className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-surface-subtle/40 p-4"
                     >
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -918,7 +918,7 @@ export function GovernancePanel() {
                               className={cn(
                                 "rounded-md px-2 py-0.5 text-[11px] font-semibold",
                                 group.grp_is_system
-                                  ? "bg-brand-indigo-subtle text-brand-indigo"
+                                  ? "bg-primary-subtle text-primary"
                                   : "bg-brand-teal-subtle text-accent-foreground"
                               )}
                             >
@@ -941,7 +941,7 @@ export function GovernancePanel() {
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5 border-t border-border/60 pt-2.5">
+                      <div className="flex flex-wrap gap-1.5 border-t border-border pt-2.5">
                         {group.grp_capabilities.length > 0 ? (
                           group.grp_capabilities.map((cap) => (
                             <code
@@ -966,8 +966,8 @@ export function GovernancePanel() {
           {/* Create Custom Group + Delegated Scopes Grid */}
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
             {/* Create Custom Group Form */}
-            <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)] xl:col-span-5">
-              <CardHeader className="border-b border-border/60">
+            <Card className="border border-border bg-card [--card-spacing:--spacing(6)] xl:col-span-5">
+              <CardHeader className="border-b border-border">
                 <CardTitle className="text-base font-semibold text-foreground">
                   Create Custom Security Group
                 </CardTitle>
@@ -1063,7 +1063,7 @@ export function GovernancePanel() {
                       Granular capability grants ({selectedCapabilities.length}{" "}
                       selected)
                     </legend>
-                    <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border border-border/80 bg-surface-subtle/40 p-2.5">
+                    <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border border-border bg-surface-subtle/40 p-2.5">
                       {WORKSPACE_CAPABILITY_CATALOG.map((cap) => {
                         const checked = selectedCapabilities.includes(cap.key);
                         const checkboxId = `cap-${cap.key.replace(/\./g, "-")}`;
@@ -1106,8 +1106,8 @@ export function GovernancePanel() {
             </Card>
 
             {/* Delegated HRBP & Group Scopes */}
-            <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)] xl:col-span-7">
-              <CardHeader className="border-b border-border/60">
+            <Card className="border border-border bg-card [--card-spacing:--spacing(6)] xl:col-span-7">
+              <CardHeader className="border-b border-border">
                 <CardTitle className="text-base font-semibold text-foreground">
                   Delegated HRBP &amp; Group Scopes (membership_group_scopes)
                 </CardTitle>
@@ -1172,7 +1172,7 @@ export function GovernancePanel() {
                               <div className="space-y-1">
                                 <Badge
                                   variant="secondary"
-                                  className="rounded-md bg-brand-indigo-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo"
+                                  className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-primary"
                                 >
                                   {grp?.grp_code ?? scope.mgs_grp_id}
                                 </Badge>
@@ -1225,11 +1225,11 @@ export function GovernancePanel() {
                 <form
                   onSubmit={handleAssignScope}
                   noValidate
-                  className="space-y-4 rounded-xl border border-border/80 bg-surface-subtle/40 p-4"
+                  className="space-y-4 rounded-xl border border-border bg-surface-subtle/40 p-4"
                 >
                   <div className="flex items-start gap-2">
                     <ShieldAlert
-                      className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+                      className="mt-0.5 size-4 shrink-0 text-primary"
                       aria-hidden="true"
                     />
                     <div className="space-y-0.5">
@@ -1374,7 +1374,7 @@ export function GovernancePanel() {
 
                   <label
                     htmlFor="scope-include-children"
-                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border/70 bg-card px-3.5 py-2 text-xs font-medium text-foreground"
+                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground"
                   >
                     <Checkbox
                       id="scope-include-children"
@@ -1430,8 +1430,8 @@ export function GovernancePanel() {
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* Multi-Owner Continuity Panel */}
-            <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-              <CardHeader className="border-b border-border/60">
+            <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+              <CardHeader className="border-b border-border">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle className="text-base font-semibold text-foreground">
                     Organization Owner Continuity (ORG_OWNER)
@@ -1479,7 +1479,7 @@ export function GovernancePanel() {
                     return (
                       <li
                         key={ownerMem.mem_id}
-                        className="flex flex-col gap-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                        className="flex flex-col gap-3 rounded-xl border border-border bg-surface-subtle/50 p-3.5 sm:flex-row sm:items-center sm:justify-between"
                       >
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
@@ -1488,7 +1488,7 @@ export function GovernancePanel() {
                             </span>
                             <Badge
                               variant="secondary"
-                              className="rounded-md bg-brand-indigo-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-indigo"
+                              className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-primary"
                             >
                               ORG_OWNER · AAL2
                             </Badge>
@@ -1516,7 +1516,7 @@ export function GovernancePanel() {
 
                 <form
                   onSubmit={handlePromoteCoOwner}
-                  className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/40 p-4"
+                  className="space-y-3 rounded-xl border border-border bg-surface-subtle/40 p-4"
                 >
                   <div className="space-y-0.5">
                     <h3 className="text-xs font-semibold text-foreground">
@@ -1580,8 +1580,8 @@ export function GovernancePanel() {
             </Card>
 
             {/* Dual Organization Email Security Policy Panel */}
-            <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-              <CardHeader className="border-b border-border/60">
+            <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+              <CardHeader className="border-b border-border">
                 <CardTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
                   <Mail
                     className="size-4 text-brand-teal"
@@ -1647,7 +1647,7 @@ export function GovernancePanel() {
                         className={cn(
                           "min-h-14 h-auto scroll-mt-24 flex-col items-start justify-start gap-1 rounded-xl p-3.5 text-left whitespace-normal",
                           draftEmailMode === "CORPORATE_DOMAIN_ONLY"
-                            ? "border-brand-indigo bg-brand-indigo-subtle/60 text-foreground ring-1 ring-brand-indigo"
+                            ? "border-primary bg-primary-subtle/60 text-foreground ring-1 ring-primary"
                             : "border-border-strong bg-card text-foreground hover:bg-muted/50"
                         )}
                       >
@@ -1687,7 +1687,7 @@ export function GovernancePanel() {
                   </fieldset>
 
                   {/* Corporate Domain & DNS TXT Panel */}
-                  <div className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-4">
+                  <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label
                         htmlFor="governance-corp-domain"
@@ -1741,7 +1741,7 @@ export function GovernancePanel() {
                       {domainValidation.message}
                     </p>
 
-                    <dl className="space-y-1.5 rounded-lg border border-border/70 bg-card p-3 font-mono text-[11px]">
+                    <dl className="space-y-1.5 rounded-lg border border-border bg-card p-3 font-mono text-[11px]">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <dt className="text-muted-foreground">TXT Host</dt>
                         <dd className="break-all font-semibold text-foreground">
@@ -1781,8 +1781,8 @@ export function GovernancePanel() {
           </div>
 
           {/* Owner-Only Organization Deletion Guard */}
-          <Card className="border border-status-overbreak-border/70 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-            <CardHeader className="flex flex-col gap-3 border-b border-border/60 sm:flex-row sm:items-center sm:justify-between">
+          <Card className="border border-status-overbreak-border/70 bg-card [--card-spacing:--spacing(6)]">
+            <CardHeader className="flex flex-col gap-3 border-b border-border sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
                 <CardTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
                   <Lock

@@ -122,16 +122,16 @@ function SidebarNavigationContent({
   return (
     <div className="flex h-full flex-col">
       <div className="space-y-4 px-3 py-4">
-        <div className="rounded-xl border border-border/80 bg-surface-subtle/60 px-3 py-2.5">
+        <div className="rounded-lg border border-border bg-card px-3 py-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
             {activeMember.isOwner ? (
               <Building2
-                className="size-4 shrink-0 text-brand-indigo"
+                className="size-4 shrink-0 text-primary"
                 aria-hidden="true"
               />
             ) : isGlobalHr ? (
               <ShieldCheck
-                className="size-4 shrink-0 text-brand-indigo"
+                className="size-4 shrink-0 text-primary"
                 aria-hidden="true"
               />
             ) : activeMember.isOuScopedHr ? (
@@ -166,7 +166,7 @@ function SidebarNavigationContent({
                 {activeEmployeeCount} / {seatCap} active seats
                 {activeMember.mem_is_dpo ? " · DPO" : ""}
               </p>
-              <p className="truncate font-mono text-[10px] text-brand-indigo">
+              <p className="truncate font-mono text-[10px] text-primary">
                 ALL OUs (/) · AAL2 Active
               </p>
             </div>
@@ -206,7 +206,7 @@ function SidebarNavigationContent({
         </div>
 
         {showMobileMemberSwitcher && switchableMembers.length > 0 && (
-          <div className="space-y-1.5 rounded-xl border border-border/60 bg-background p-2.5">
+          <div className="space-y-1.5 rounded-xl border border-border bg-background p-2.5">
             <label
               htmlFor="mobile-member-switcher"
               className="block text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
@@ -259,17 +259,23 @@ function SidebarNavigationContent({
                     onClick={onNavigate}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
-                      "group flex min-h-11 min-w-11 scroll-mt-24 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+                      "group relative flex min-h-11 min-w-11 scroll-mt-24 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-100 ease-out",
                       isActive
-                        ? "bg-brand-indigo-subtle font-semibold text-brand-indigo ring-1 ring-brand-indigo/25"
-                        : "font-medium text-foreground hover:bg-muted/70 hover:text-foreground"
+                        ? "bg-primary-subtle font-semibold text-primary"
+                        : "font-medium text-foreground hover:bg-card/80 hover:text-foreground"
                     )}
                   >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-2 bottom-2 left-0 w-0.5 rounded-r bg-primary"
+                      />
+                    )}
                     <Icon
                       className={cn(
                         "size-4 shrink-0",
                         isActive
-                          ? "text-brand-indigo"
+                          ? "text-primary"
                           : "text-muted-foreground group-hover:text-foreground"
                       )}
                       aria-hidden="true"
@@ -278,7 +284,7 @@ function SidebarNavigationContent({
                       {item.label}
                     </span>
                     {item.badgeText && (
-                      <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                      <span className="rounded bg-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
                         {item.badgeText}
                       </span>
                     )}
@@ -290,7 +296,7 @@ function SidebarNavigationContent({
         </nav>
       </div>
 
-      <div className="mt-auto space-y-2 border-t border-border/60 px-3 py-4">
+      <div className="mt-auto space-y-2 border-t border-border px-3 py-4">
         <Button
           type="button"
           variant="ghost"
@@ -298,13 +304,13 @@ function SidebarNavigationContent({
             onResetWorkspace();
             onNavigate?.();
           }}
-          className="min-h-11 min-w-11 w-full scroll-mt-24 justify-start gap-2.5 rounded-lg px-3 text-xs font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+          className="min-h-11 min-w-11 w-full scroll-mt-24 justify-start gap-2.5 rounded-lg px-3 text-xs font-medium text-muted-foreground hover:bg-card hover:text-foreground"
         >
           <RotateCcw className="size-4 shrink-0" aria-hidden="true" />
           <span>Reset Session Data</span>
         </Button>
 
-        <Separator className="bg-border/60" />
+        <Separator className="bg-border" />
 
         <nav
           aria-label="Secondary workspace links"
@@ -313,7 +319,7 @@ function SidebarNavigationContent({
           <Link
             href="/sandbox"
             onClick={onNavigate}
-            className="flex min-h-11 min-w-11 scroll-mt-24 items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+            className="flex min-h-11 min-w-11 scroll-mt-24 items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors duration-100 hover:bg-card hover:text-foreground"
           >
             <FlaskConical
               className="size-4 shrink-0 text-brand-teal"
@@ -325,7 +331,7 @@ function SidebarNavigationContent({
           <Link
             href="/login"
             onClick={onNavigate}
-            className="flex min-h-11 min-w-11 scroll-mt-24 items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+            className="flex min-h-11 min-w-11 scroll-mt-24 items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors duration-100 hover:bg-card hover:text-foreground"
           >
             <LogOut className="size-4 shrink-0" aria-hidden="true" />
             <span>Sign Out</span>
@@ -447,9 +453,9 @@ export function ProductionWorkspaceShell({
       </div>
 
       {/* Single sticky workspace topbar */}
-      <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-card/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 w-full border-b border-border bg-card">
         <div className="flex min-h-16 w-full items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6">
-          {/* Topbar Left: Mobile drawer trigger + Logo + Organization pill */}
+          {/* Topbar Left: Mobile drawer trigger + Logo + Organization tag */}
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
               <SheetTrigger
@@ -467,9 +473,9 @@ export function ProductionWorkspaceShell({
 
               <SheetContent
                 side="left"
-                className="w-72 max-w-[85vw] bg-card p-0 text-card-foreground sm:max-w-xs"
+                className="w-72 max-w-[85vw] bg-background p-0 text-foreground sm:max-w-xs"
               >
-                <SheetHeader className="border-b border-border/60 px-4 py-4 pr-12">
+                <SheetHeader className="border-b border-border bg-card px-4 py-4 pr-12">
                   <SheetTitle>
                     <Link
                       href={activeMember.homeRoute}
@@ -501,7 +507,7 @@ export function ProductionWorkspaceShell({
                   />
                 </div>
 
-                <SheetFooter className="border-t border-border/60 bg-muted/30 px-4 py-3 text-[11px] text-muted-foreground">
+                <SheetFooter className="border-t border-border bg-card px-4 py-3 text-[11px] text-muted-foreground">
                   <span className="flex items-center gap-1.5 font-mono">
                     <ShieldCheck
                       className="size-3.5 text-brand-teal"
@@ -533,12 +539,12 @@ export function ProductionWorkspaceShell({
 
             <Separator
               orientation="vertical"
-              className="hidden h-6 bg-border/80 md:block"
+              className="hidden h-6 bg-border md:block"
             />
 
-            <div className="hidden min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface-subtle/80 px-3 py-1.5 text-xs font-semibold text-foreground md:inline-flex">
+            <div className="hidden min-w-0 items-center gap-1.5 rounded-md border border-border bg-surface-subtle px-2.5 py-1.5 text-xs font-semibold text-foreground md:inline-flex">
               <Building2
-                className="size-3.5 shrink-0 text-brand-indigo"
+                className="size-3.5 shrink-0 text-primary"
                 aria-hidden="true"
               />
               <span className="max-w-36 truncate xl:max-w-56">
@@ -547,7 +553,7 @@ export function ProductionWorkspaceShell({
             </div>
           </div>
 
-          {/* Topbar Right: Active Member Switcher + Role/AAL2 Badge + exact top-right HelpSheet */}
+          {/* Topbar Right: Active Member Switcher + Role/AAL2 Tag + exact top-right HelpSheet */}
           <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5">
             {switchableMembers.length > 0 && (
               <div className="hidden items-center gap-1.5 sm:flex">
@@ -567,7 +573,7 @@ export function ProductionWorkspaceShell({
                     className="min-h-11 w-60 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground md:w-72"
                   >
                     <UserCog
-                      className="size-3.5 shrink-0 text-brand-indigo"
+                      className="size-3.5 shrink-0 text-primary"
                       aria-hidden="true"
                     />
                     <SelectValue placeholder="Active member" />
@@ -586,9 +592,9 @@ export function ProductionWorkspaceShell({
             <Badge
               variant="secondary"
               className={cn(
-                "hidden items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold xl:inline-flex",
+                "hidden items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold xl:inline-flex",
                 activeMember.isGlobalScope
-                  ? "border-brand-indigo/25 bg-brand-indigo-subtle text-brand-indigo"
+                  ? "border-primary/25 bg-primary-subtle text-primary"
                   : "border-brand-teal/30 bg-brand-teal-subtle text-accent-foreground"
               )}
             >
@@ -611,11 +617,11 @@ export function ProductionWorkspaceShell({
         </div>
       </header>
 
-      {/* Main layout grid: Desktop Sidebar + Fluid Content Area */}
-      <div className="flex flex-1">
+      {/* Main layout grid: Mist Slate 240px Sidebar + Pure White Fluid Workspace */}
+      <div className="flex flex-1 bg-card">
         <aside
           aria-label="Primary workspace sidebar"
-          className="hidden lg:sticky lg:top-16 lg:flex lg:h-[calc(100vh-4rem)] lg:w-64 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-border/60 lg:bg-card"
+          className="hidden lg:sticky lg:top-16 lg:flex lg:h-[calc(100vh-4rem)] lg:w-60 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-border lg:bg-background"
         >
           <SidebarNavigationContent
             pathname={pathname}
@@ -634,9 +640,9 @@ export function ProductionWorkspaceShell({
         <main
           id="main-content"
           tabIndex={-1}
-          className="scroll-mt-24 min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8"
+          className="scroll-mt-24 min-w-0 flex-1 bg-card px-4 py-6 sm:px-6"
         >
-          <div className="mx-auto w-full max-w-6xl">
+          <div className="mx-auto w-full max-w-7xl">
             {routeDecision.allowed ? (
               children
             ) : (

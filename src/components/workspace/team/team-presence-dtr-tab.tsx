@@ -79,7 +79,8 @@ const PRESENCE_BADGE_META: Record<
   ON_MEAL: {
     label: "On Meal",
     code: "ON_MEAL",
-    badgeClass: "border-brand-indigo/30 bg-primary-subtle text-brand-indigo",
+    badgeClass:
+      "border-status-meal-border bg-status-meal-bg text-status-meal-fg",
     Icon: UtensilsCrossed,
   },
   OVERBREAK: {
@@ -358,7 +359,7 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
   return (
     <div className="space-y-6">
       {/* Reporting-Tree Roster Summary & Realtime Transport Bar */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(5)]">
         <CardContent className="space-y-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="space-y-1">
@@ -426,7 +427,7 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <div className="rounded-xl border border-border/70 bg-surface-subtle/60 p-3.5">
+            <div className="rounded-xl border border-border bg-surface-subtle/60 p-3.5">
               <p className="text-xs font-semibold text-muted-foreground">
                 Team Roster
               </p>
@@ -465,7 +466,7 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
               </p>
             </div>
 
-            <div className="col-span-2 rounded-xl border border-border/70 bg-card p-3.5 sm:col-span-1">
+            <div className="col-span-2 rounded-xl border border-border bg-card p-3.5 sm:col-span-1">
               <div className="flex items-center justify-between gap-1 text-xs font-semibold text-muted-foreground">
                 <span>Exempt Staff</span>
                 <UserCheck className="size-4 shrink-0" aria-hidden="true" />
@@ -479,8 +480,8 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
       </Card>
 
       {/* Live Presence Board (Zero PII, Hairline-Divided) */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-        <CardHeader className="border-b border-border/60 pb-4">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+        <CardHeader className="border-b border-border pb-4">
           <CardTitle>
             <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground">
               Live Team Presence Board
@@ -505,7 +506,7 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
           ) : (
             <ul
               aria-label="Reporting-tree live presence records"
-              className="divide-y divide-border/60"
+              className="divide-y divide-border"
             >
               {trackedRows.map((row) => {
                 const meta = PRESENCE_BADGE_META[row.statusCode];
@@ -645,7 +646,7 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
           )}
 
           {exemptTeamStaff.length > 0 && (
-            <div className="border-t border-border/60 bg-surface-subtle/50 px-5 py-4 sm:px-6">
+            <div className="border-t border-border bg-surface-subtle/50 px-5 py-4 sm:px-6">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-2.5 text-xs">
                   <UserCheck
@@ -683,8 +684,8 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
       </Card>
 
       {/* Team DTR Exception Queue (Reporting-Tree Scoped + Anti-Self-Approval + Out-of-Tree 403) */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-        <CardHeader className="flex flex-col gap-3 border-b border-border/60 pb-4 sm:flex-row sm:items-start sm:justify-between">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+        <CardHeader className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1">
             <CardTitle className="flex flex-wrap items-center gap-2">
               <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground">
@@ -692,7 +693,7 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
               </h2>
               <Badge
                 variant="secondary"
-                className="rounded-full bg-brand-indigo-subtle px-2.5 py-0.5 font-mono text-xs font-semibold text-brand-indigo tabular-nums"
+                className="rounded-full bg-primary-subtle px-2.5 py-0.5 font-mono text-xs font-semibold text-primary tabular-nums"
               >
                 {pendingScopedCount} pending
               </Badge>
@@ -755,7 +756,7 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
           ) : (
             <ul
               aria-label="Reporting-tree DTR exceptions"
-              className="divide-y divide-border/60 rounded-xl border border-border/60"
+              className="divide-y divide-border rounded-xl border border-border"
             >
               {scopedExceptions.map((exc) => {
                 const emp = employeeById.get(exc.exc_emp_id);

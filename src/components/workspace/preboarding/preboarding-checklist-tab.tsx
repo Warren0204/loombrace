@@ -68,7 +68,7 @@ const SLOT_STATUS_META: Record<
   },
   SUBMITTED: {
     label: "Submitted · AV Clean",
-    badgeClass: "border-brand-indigo/30 bg-primary-subtle text-brand-indigo",
+    badgeClass: "border-primary/30 bg-primary-subtle text-primary",
     Icon: FileUp,
   },
   NEEDS_RESUBMISSION: {
@@ -299,7 +299,7 @@ function PreBoardingUploadDialogBody({
       </div>
 
       {/* Security Verification Probes (T-04 / SEC-10) */}
-      <div className="space-y-2 rounded-xl border border-border/70 bg-surface-subtle/60 p-3">
+      <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/60 p-3">
         <p className="font-mono text-[11px] font-semibold text-muted-foreground uppercase">
           Security Validation Probes
         </p>
@@ -418,7 +418,7 @@ export function PreBoardingChecklistTab({
   return (
     <div className="space-y-5">
       {/* Checklist Filter Bar & Entitlement File Cap Info */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <div className="space-y-1">
           <h2 className="font-heading text-lg font-semibold text-foreground">
             201 Pre-Boarding Document Checklist
@@ -472,7 +472,7 @@ export function PreBoardingChecklistTab({
 
       {/* Checklist Cards */}
       {visibleSlots.length === 0 ? (
-        <Card className="border border-border/80 bg-card shadow-xs ring-0">
+        <Card className="border border-border bg-card">
           <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
             <FileCheck2
               className="size-8 text-status-working-fg"
@@ -501,12 +501,12 @@ export function PreBoardingChecklistTab({
               <Card
                 key={slot.slot_id}
                 className={cn(
-                  "border bg-card shadow-xs ring-0 transition-colors",
+                  "border bg-card transition-colors",
                   slot.status === "NEEDS_RESUBMISSION"
                     ? "border-status-overbreak-border"
                     : slot.doc_is_health_spi
                       ? "border-brand-teal/40"
-                      : "border-border/80"
+                      : "border-border"
                 )}
               >
                 <CardHeader className="p-4 sm:p-5">
@@ -585,7 +585,7 @@ export function PreBoardingChecklistTab({
                           className={cn(
                             "min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg px-4 text-xs font-semibold sm:w-auto",
                             slot.status !== "NEEDS_RESUBMISSION" &&
-                              "border-brand-indigo/40 text-brand-indigo hover:bg-brand-indigo-subtle"
+                              "border-primary/40 text-primary hover:bg-primary-subtle"
                           )}
                         >
                           <Upload className="size-4" aria-hidden="true" />
@@ -598,7 +598,7 @@ export function PreBoardingChecklistTab({
                           </span>
                         </Button>
                       ) : (
-                        <span className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border/60 bg-surface-subtle/70 px-3 text-xs font-semibold text-muted-foreground">
+                        <span className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border bg-surface-subtle/70 px-3 text-xs font-semibold text-muted-foreground">
                           <ShieldCheck
                             className="size-4 text-status-working-fg"
                             aria-hidden="true"

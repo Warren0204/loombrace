@@ -260,12 +260,12 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
           return (
             <Card
               key={tier}
-              className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(4)]"
+              className="border border-border bg-card [--card-spacing:--spacing(4)]"
             >
               <CardHeader className="pb-1.5">
                 <Badge
                   variant="outline"
-                  className="w-fit rounded-md font-mono text-[10px] font-semibold text-brand-indigo"
+                  className="w-fit rounded-md font-mono text-[10px] font-semibold text-primary"
                 >
                   {meta.code}
                 </Badge>
@@ -282,8 +282,8 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
       </div>
 
       {/* 2. Separation Date Recalculation Preview (`emp_separated_at`) */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
-        <CardHeader className="border-b border-border/60 pb-4">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(5)]">
+        <CardHeader className="border-b border-border pb-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
             <div className="space-y-1">
               <CardTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
@@ -371,7 +371,7 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
               {separationPreviewRows.map((row) => (
                 <div
                   key={row.doc_id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-border/70 bg-surface-subtle/40 p-3 text-xs"
+                  className="flex items-start justify-between gap-3 rounded-xl border border-border bg-surface-subtle/40 p-3 text-xs"
                 >
                   <div className="min-w-0 space-y-1">
                     <p className="truncate font-semibold text-foreground">
@@ -409,8 +409,8 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
       </Card>
 
       {/* 3. OU-Scoped Retention, Legal Hold & Certified Disposal Queue */}
-      <Card className="overflow-hidden border border-border/80 bg-card shadow-xs ring-0">
-        <CardHeader className="border-b border-border/60 p-5 sm:p-6">
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
           <div className="space-y-1">
             <CardTitle>
               <h2 className="font-heading text-lg font-semibold text-foreground">
@@ -433,7 +433,7 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
         <CardContent className="p-0">
           <Table>
             <TableHeader>
-              <TableRow className="border-border/60 bg-muted/30 hover:bg-muted/30">
+              <TableRow className="border-border bg-muted/30 hover:bg-muted/30">
                 <TableHead className="px-5 py-3 text-xs font-semibold text-muted-foreground">
                   Employee &amp; Status
                 </TableHead>
@@ -469,7 +469,7 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
                   <TableRow
                     key={doc.doc_id}
                     className={cn(
-                      "border-border/60 hover:bg-muted/30",
+                      "border-border hover:bg-muted/30",
                       isDisposed && "bg-muted/25 opacity-80"
                     )}
                   >
@@ -609,8 +609,8 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
 
       {/* 4. Issued Certificates of Disposal (RA 10173 Sec. 27(b)) */}
       {scopedCertificates.length > 0 && (
-        <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
-          <CardHeader className="border-b border-border/60 pb-3">
+        <Card className="border border-border bg-card [--card-spacing:--spacing(5)]">
+          <CardHeader className="border-b border-border pb-3">
             <CardTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
               <Archive className="size-4 text-brand-teal" aria-hidden="true" />
               <span>
@@ -622,7 +622,7 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
             {scopedCertificates.map((cert) => (
               <div
                 key={cert.cert_id}
-                className="flex flex-col gap-3 rounded-xl border border-border/70 bg-surface-subtle/50 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 rounded-xl border border-border bg-surface-subtle/50 p-3.5 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="space-y-0.5 text-xs">
                   <p className="font-semibold text-foreground">
@@ -663,7 +663,7 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
             <>
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-                  <Lock className="size-4 text-brand-indigo" aria-hidden="true" />
+                  <Lock className="size-4 text-primary" aria-hidden="true" />
                   <span>Manage Statutory Legal Hold</span>
                 </DialogTitle>
                 <DialogDescription className="text-xs leading-relaxed">
@@ -813,7 +813,7 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
 
                 <label
                   htmlFor="disposal-confirm-checkbox"
-                  className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-3.5 text-xs leading-relaxed text-foreground"
+                  className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface-subtle/50 p-3.5 text-xs leading-relaxed text-foreground"
                 >
                   <Checkbox
                     id="disposal-confirm-checkbox"
@@ -888,7 +888,7 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
                 </DialogDescription>
               </DialogHeader>
 
-              <dl className="divide-y divide-border/60 rounded-xl border border-border/80 bg-surface-subtle/50 px-4 text-xs">
+              <dl className="divide-y divide-border rounded-xl border border-border bg-surface-subtle/50 px-4 text-xs">
                 <div className="flex justify-between gap-2 py-2.5">
                   <dt className="text-muted-foreground">Data Subject</dt>
                   <dd className="font-semibold text-foreground">
@@ -930,7 +930,7 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
                 </div>
                 <div className="flex justify-between gap-2 py-2.5">
                   <dt className="text-muted-foreground">Certificate Digest</dt>
-                  <dd className="font-mono font-semibold text-brand-indigo">
+                  <dd className="font-mono font-semibold text-primary">
                     {activeCertificate.cert_sha256_digest}
                   </dd>
                 </div>
@@ -960,9 +960,9 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
       </Dialog>
 
       {/* Retention advisory footer note */}
-      <div className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-surface-subtle/50 p-4 text-xs text-muted-foreground">
+      <div className="flex items-start gap-2.5 rounded-xl border border-border bg-surface-subtle/50 p-4 text-xs text-muted-foreground">
         <AlertTriangle
-          className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+          className="mt-0.5 size-4 shrink-0 text-primary"
           aria-hidden="true"
         />
         <p className="leading-relaxed">

@@ -106,13 +106,13 @@ export function SuperadminAuditTab({ onNotice }: SuperadminAuditTabProps) {
   };
 
   return (
-    <Card className="border border-border/80 bg-card shadow-xs ring-0">
-      <CardHeader className="gap-4 border-b border-border/60 pb-4">
+    <Card className="border border-border bg-card">
+      <CardHeader className="gap-4 border-b border-border pb-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <ScrollText
-                className="size-4 text-brand-indigo"
+                className="size-4 text-primary"
                 aria-hidden="true"
               />
               <CardTitle className="text-base font-semibold text-foreground">
@@ -120,7 +120,7 @@ export function SuperadminAuditTab({ onNotice }: SuperadminAuditTabProps) {
               </CardTitle>
               <Badge
                 variant="secondary"
-                className="rounded-full border border-brand-indigo/30 bg-brand-indigo-subtle px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo"
+                className="rounded-full border border-primary/30 bg-primary-subtle px-2.5 py-0.5 font-mono text-[11px] font-semibold text-primary"
               >
                 aud_is_superadmin = true
               </Badge>
@@ -233,7 +233,7 @@ export function SuperadminAuditTab({ onNotice }: SuperadminAuditTabProps) {
       <CardContent className="p-0">
         <Table>
           <TableHeader>
-            <TableRow className="border-b border-border/70 bg-surface-subtle/50 hover:bg-surface-subtle/50">
+            <TableRow className="border-b border-border bg-surface-subtle/50 hover:bg-surface-subtle/50">
               <TableHead className="px-4 py-3 text-xs font-semibold text-muted-foreground">
                 Audit ID &amp; UTC Time
               </TableHead>
@@ -267,7 +267,7 @@ export function SuperadminAuditTab({ onNotice }: SuperadminAuditTabProps) {
                 return (
                   <TableRow
                     key={entry.aud_id}
-                    className="border-b border-border/60"
+                    className="border-b border-border"
                   >
                     <TableCell className="px-4 py-3.5 align-top font-mono text-[11px]">
                       <p className="font-semibold text-foreground">
@@ -315,7 +315,7 @@ export function SuperadminAuditTab({ onNotice }: SuperadminAuditTabProps) {
                       </p>
                       {entry.aud_legal_proof_sha256 && (
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
-                          <span className="rounded bg-brand-indigo-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-indigo">
+                          <span className="rounded bg-primary-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
                             legal_proof_sha256: {entry.aud_legal_proof_sha256}
                           </span>
                           {entry.aud_dns_verified_at_utc && (

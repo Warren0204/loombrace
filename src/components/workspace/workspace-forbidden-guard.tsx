@@ -37,8 +37,8 @@ export function WorkspaceForbiddenGuard({
       aria-labelledby="workspace-forbidden-heading"
       className="mx-auto max-w-2xl py-6 sm:py-10"
     >
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-        <CardHeader className="space-y-3 border-b border-border/60 pb-5">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+        <CardHeader className="space-y-3 border-b border-border pb-5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant="secondary"
@@ -69,7 +69,7 @@ export function WorkspaceForbiddenGuard({
         </CardHeader>
 
         <CardContent className="space-y-4 pt-5">
-          <dl className="divide-y divide-border/60 rounded-xl border border-border/60 bg-surface-subtle/50 px-4 text-xs">
+          <dl className="divide-y divide-border rounded-xl border border-border bg-surface-subtle/50 px-4 text-xs">
             <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between">
               <dt className="font-medium text-muted-foreground">
                 Requested Route
@@ -84,7 +84,7 @@ export function WorkspaceForbiddenGuard({
               </dt>
               <dd className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
                 <span>{activeMemberName}</span>
-                <span className="rounded bg-brand-indigo-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-indigo">
+                <span className="rounded bg-primary-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-primary">
                   {decision.actorGroupCode} (Rank {decision.actorPrivilegeRank})
                 </span>
               </dd>
@@ -105,10 +105,10 @@ export function WorkspaceForbiddenGuard({
 
           <div
             role="note"
-            className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/40 p-4 text-xs leading-relaxed text-muted-foreground"
+            className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 p-4 text-xs leading-relaxed text-muted-foreground"
           >
             <Lock
-              className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+              className="mt-0.5 size-4 shrink-0 text-primary"
               aria-hidden="true"
             />
             <p>
@@ -133,7 +133,7 @@ export function WorkspaceForbiddenGuard({
           </div>
         </CardContent>
 
-        <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-5">
+        <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
           <p className="text-xs text-muted-foreground">
             Return to your authorized operational workspace below.
           </p>

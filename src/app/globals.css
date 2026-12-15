@@ -7,9 +7,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-heading: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-ibm-plex-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-heading: var(--font-jakarta-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
 
   /* Core semantic surfaces & ink */
   --color-card: var(--card);
@@ -18,6 +18,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-surface-subtle: var(--surface-subtle);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-subtle: var(--primary-subtle);
   --color-secondary: var(--secondary);
@@ -33,15 +34,12 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
-  /* Loombrace brand accents */
-  --color-brand-indigo: var(--brand-indigo);
-  --color-brand-indigo-hover: var(--brand-indigo-hover);
-  --color-brand-indigo-subtle: var(--brand-indigo-subtle);
+  /* Loombrace secondary operational teal accent */
   --color-brand-teal: var(--brand-teal);
   --color-brand-teal-foreground: var(--brand-teal-foreground);
   --color-brand-teal-subtle: var(--brand-teal-subtle);
 
-  /* Semantic workforce presence statuses (WCAG AA >= 4.5:1 text contrast) */
+  /* Semantic workforce presence statuses (WCAG AA >= 6.84:1 text contrast) */
   --color-status-working-bg: var(--status-working-bg);
   --color-status-working-fg: var(--status-working-fg);
   --color-status-working-border: var(--status-working-border);
@@ -51,6 +49,11 @@
   --color-status-break-fg: var(--status-break-fg);
   --color-status-break-border: var(--status-break-border);
   --color-status-break-dot: var(--status-break-dot);
+
+  --color-status-meal-bg: var(--status-meal-bg);
+  --color-status-meal-fg: var(--status-meal-fg);
+  --color-status-meal-border: var(--status-meal-border);
+  --color-status-meal-dot: var(--status-meal-dot);
 
   --color-status-overbreak-bg: var(--status-overbreak-bg);
   --color-status-overbreak-fg: var(--status-overbreak-fg);
@@ -72,60 +75,58 @@
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
 
-  /* Radius scale */
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  /* Architectural radius scale (DESIGN.md: 4px / 8px / 12px / full) */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 12px;
+  --radius-3xl: 16px;
+  --radius-4xl: 9999px;
 }
 
 :root {
-  /* Crisp surface + Deep slate ink (>= 17:1 on white, >= 16.5:1 on background) */
-  --background: #f8fafc;
+  /* Nordic Mist Slate outer canvas + Pure White workspace/cards + Ice Slate hover/headers */
+  --background: #f1f5f9;
   --foreground: #0f172a;
   --card: #ffffff;
   --card-foreground: #0f172a;
   --popover: #ffffff;
   --popover-foreground: #0f172a;
-  --surface-subtle: #f1f5f9;
+  --surface-subtle: #f8fafc;
 
-  /* Brand Indigo primary (#3730a3 on white = 9.93:1 AAA) */
-  --primary: #3730a3;
+  /* Primary Structural Accent: Deep Petroleum-Teal (#0F4C5C on white = 9.51:1 AAA) */
+  --primary: #0f4c5c;
+  --primary-hover: #0b3a47;
   --primary-foreground: #ffffff;
-  --primary-subtle: #eef2ff;
+  --primary-subtle: #e0f2f5;
 
-  /* Neutral secondary & muted (#475569 on #f8fafc = 7.25:1, on #f1f5f9 = 6.93:1) */
+  /* Neutral secondary & muted (#475569 on #F1F5F9 = 6.92:1, on #F8FAFC = 7.24:1) */
   --secondary: #f1f5f9;
   --secondary-foreground: #0f172a;
   --muted: #f1f5f9;
   --muted-foreground: #475569;
 
-  /* Engineering Teal accent (#115e59 on #f0fdfa = 7.0:1; #0f766e on white = 5.47:1) */
-  --accent: #f0fdfa;
-  --accent-foreground: #115e59;
+  /* Secondary Operational Accent: Oceanic Teal (#0F766E on white = 5.47:1; #00201D on #CCFBF1 = 15.22:1) */
+  --accent: #ccfbf1;
+  --accent-foreground: #00201d;
 
-  /* Destructive (#b91c1c on white = 6.47:1) */
+  /* Destructive (#B91C1C on white = 6.47:1) */
   --destructive: #b91c1c;
   --destructive-foreground: #ffffff;
 
-  /* Structural hairlines vs. >=3:1 interactive control boundaries */
-  --border: #cbd5e1;
+  /* 1px architectural hairlines (#E2E8F0) vs. WCAG 1.4.11 >= 3:1 interactive boundaries (#64748B) */
+  --border: #e2e8f0;
   --border-strong: #64748b;
   --input: #64748b;
-  --ring: #4338ca;
+  --ring: #0f4c5c;
 
-  /* Brand tokens */
-  --brand-indigo: #3730a3;
-  --brand-indigo-hover: #312e81;
-  --brand-indigo-subtle: #eef2ff;
+  /* Brand operational teal tokens */
   --brand-teal: #0f766e;
   --brand-teal-foreground: #ffffff;
-  --brand-teal-subtle: #f0fdfa;
+  --brand-teal-subtle: #ccfbf1;
 
-  /* Semantic Presence Statuses (all text/bg pairs >= 6.9:1 contrast) */
+  /* Semantic Presence Statuses (all text/bg pairs >= 6.84:1 contrast) */
   --status-working-bg: #ecfdf5;
   --status-working-fg: #065f46;
   --status-working-border: #6ee7b7;
@@ -136,26 +137,31 @@
   --status-break-border: #fcd34d;
   --status-break-dot: #b45309;
 
+  --status-meal-bg: #f0f9ff;
+  --status-meal-fg: #075985;
+  --status-meal-border: #7dd3fc;
+  --status-meal-dot: #0369a1;
+
   --status-overbreak-bg: #fef2f2;
   --status-overbreak-fg: #991b1b;
   --status-overbreak-border: #fca5a5;
   --status-overbreak-dot: #b91c1c;
 
   /* Charts & Sidebar */
-  --chart-1: #3730a3;
+  --chart-1: #0f4c5c;
   --chart-2: #0f766e;
   --chart-3: #475569;
   --chart-4: #b45309;
   --chart-5: #b91c1c;
-  --radius: 0.625rem;
-  --sidebar: #f8fafc;
+  --radius: 0.5rem;
+  --sidebar: #f1f5f9;
   --sidebar-foreground: #0f172a;
-  --sidebar-primary: #3730a3;
+  --sidebar-primary: #0f4c5c;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #eef2ff;
-  --sidebar-accent-foreground: #3730a3;
-  --sidebar-border: #cbd5e1;
-  --sidebar-ring: #4338ca;
+  --sidebar-accent: #e0f2f5;
+  --sidebar-accent-foreground: #0f4c5c;
+  --sidebar-border: #e2e8f0;
+  --sidebar-ring: #0f4c5c;
 }
 
 .dark {
@@ -167,9 +173,10 @@
   --popover-foreground: #f8fafc;
   --surface-subtle: #1e293b;
 
-  --primary: #818cf8;
-  --primary-foreground: #0b1120;
-  --primary-subtle: #1e1b4b;
+  --primary: #2dd4bf;
+  --primary-hover: #5eead4;
+  --primary-foreground: #042f2e;
+  --primary-subtle: #0f3a43;
 
   --secondary: #1e293b;
   --secondary-foreground: #f8fafc;
@@ -185,11 +192,8 @@
   --border: #334155;
   --border-strong: #94a3b8;
   --input: #94a3b8;
-  --ring: #a5b4fc;
+  --ring: #5eead4;
 
-  --brand-indigo: #818cf8;
-  --brand-indigo-hover: #a5b4fc;
-  --brand-indigo-subtle: #1e1b4b;
   --brand-teal: #2dd4bf;
   --brand-teal-foreground: #042f2e;
   --brand-teal-subtle: #134e4a;
@@ -204,24 +208,29 @@
   --status-break-border: #f59e0b;
   --status-break-dot: #fbbf24;
 
+  --status-meal-bg: #082f49;
+  --status-meal-fg: #e0f2fe;
+  --status-meal-border: #0284c7;
+  --status-meal-dot: #38bdf8;
+
   --status-overbreak-bg: #450a0a;
   --status-overbreak-fg: #fee2e2;
   --status-overbreak-border: #ef4444;
   --status-overbreak-dot: #f87171;
 
-  --chart-1: #818cf8;
-  --chart-2: #2dd4bf;
+  --chart-1: #2dd4bf;
+  --chart-2: #38bdf8;
   --chart-3: #94a3b8;
   --chart-4: #fbbf24;
   --chart-5: #f87171;
-  --sidebar: #111827;
+  --sidebar: #0f172a;
   --sidebar-foreground: #f8fafc;
-  --sidebar-primary: #818cf8;
-  --sidebar-primary-foreground: #0b1120;
-  --sidebar-accent: #1e293b;
-  --sidebar-accent-foreground: #f8fafc;
+  --sidebar-primary: #2dd4bf;
+  --sidebar-primary-foreground: #042f2e;
+  --sidebar-accent: #0f3a43;
+  --sidebar-accent-foreground: #ccfbf1;
   --sidebar-border: #334155;
-  --sidebar-ring: #a5b4fc;
+  --sidebar-ring: #5eead4;
 }
 
 @layer base {

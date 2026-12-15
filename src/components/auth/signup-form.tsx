@@ -161,12 +161,12 @@ export function SignupForm() {
 
   return (
     <div className="w-full max-w-lg">
-      <Card className="border border-border/80 bg-card shadow-sm ring-0 [--card-spacing:--spacing(6)]">
-        <CardHeader className="space-y-3 border-b border-border/60">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+        <CardHeader className="space-y-3 border-b border-border">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Badge
               variant="secondary"
-              className="gap-1.5 rounded-full bg-brand-indigo-subtle px-2.5 py-1 text-xs font-semibold text-brand-indigo"
+              className="gap-1.5 rounded-full bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-primary"
             >
               <ShieldCheck className="size-3.5" aria-hidden="true" />
               <span>Organization Owner · AAL2 Protected</span>
@@ -408,7 +408,7 @@ export function SignupForm() {
               <div
                 id="signup-password-checklist"
                 aria-live="polite"
-                className="space-y-2 rounded-lg border border-border/70 bg-surface-subtle/60 p-3.5"
+                className="space-y-2 rounded-lg border border-border bg-surface-subtle/60 p-3.5"
               >
                 <p className="text-xs font-semibold text-foreground">
                   Password guidance (NIST SP 800-63B-4)
@@ -483,7 +483,7 @@ export function SignupForm() {
                   "flex min-h-11 items-start gap-3 rounded-lg border p-3.5 transition-colors",
                   errors.consent
                     ? "border-destructive bg-status-overbreak-bg/40"
-                    : "border-border/80 bg-background"
+                    : "border-border bg-background"
                 )}
               >
                 <Checkbox
@@ -548,7 +548,7 @@ export function SignupForm() {
               Already have an account?{" "}
               <Link
                 href="/login"
-                className="inline-flex min-h-11 items-center font-semibold text-brand-indigo underline-offset-4 hover:underline"
+                className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
               >
                 Sign in
               </Link>

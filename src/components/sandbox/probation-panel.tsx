@@ -338,7 +338,7 @@ export function ProbationPanel({
       </div>
 
       {filteredPlans.length === 0 ? (
-        <div className="rounded-xl border border-border/70 bg-card px-6 py-12 text-center text-sm text-muted-foreground">
+        <div className="rounded-xl border border-border bg-card px-6 py-12 text-center text-sm text-muted-foreground">
           No probation plans match this cadence filter under your current role
           scope.
         </div>
@@ -351,8 +351,8 @@ export function ProbationPanel({
         >
           {/* LEFT MASTER LIST (Omitted for Employee Self-Service) */}
           {!isEmployeeSelfOnly && (
-            <div className="overflow-hidden rounded-xl border border-border/70 bg-card lg:col-span-5">
-              <div className="flex items-center justify-between border-b border-border/60 bg-muted/30 px-5 py-3.5">
+            <div className="overflow-hidden rounded-xl border border-border bg-card lg:col-span-5">
+              <div className="flex items-center justify-between border-b border-border bg-muted/30 px-5 py-3.5">
                 <h2 className="text-xs font-semibold text-foreground">
                   {isManagerReviewer
                     ? "Team Probationers"
@@ -365,7 +365,7 @@ export function ProbationPanel({
 
               <ul
                 aria-label="Probationary employees"
-                className="divide-y divide-border/60"
+                className="divide-y divide-border"
               >
                 {filteredPlans.map((plan) => {
                   const emp = employeeMap.get(plan.ppl_emp_id);
@@ -402,7 +402,7 @@ export function ProbationPanel({
                         {isSelected && (
                           <span
                             aria-hidden="true"
-                            className="absolute top-0 bottom-0 left-0 w-1 bg-brand-indigo"
+                            className="absolute top-0 bottom-0 left-0 w-1 bg-primary"
                           />
                         )}
 
@@ -476,8 +476,8 @@ export function ProbationPanel({
               )}
             >
               {/* 1. Selected Probationer Summary & Milestone Timeline */}
-              <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-                <div className="space-y-4 border-b border-border/60 p-5 sm:p-6">
+              <div className="overflow-hidden rounded-xl border border-border bg-card">
+                <div className="space-y-4 border-b border-border p-5 sm:p-6">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
                       <h2 className="font-heading text-lg font-semibold text-foreground">
@@ -527,7 +527,7 @@ export function ProbationPanel({
                   <h3 className="mb-3 text-xs font-semibold text-muted-foreground">
                     Milestone Timeline
                   </h3>
-                  <ol className="divide-y divide-border/50">
+                  <ol className="divide-y divide-border">
                     {activeMilestones.map((evl) => {
                       const isFormal = evl.evl_kind === "FORMAL_EVALUATION";
                       const statusMeta = MILESTONE_STATUS_META[evl.evl_status];
@@ -548,7 +548,7 @@ export function ProbationPanel({
                               className={cn(
                                 "mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md",
                                 isFormal
-                                  ? "bg-primary-subtle text-brand-indigo"
+                                  ? "bg-primary-subtle text-primary"
                                   : "bg-brand-teal-subtle text-brand-teal"
                               )}
                             >
@@ -629,8 +629,8 @@ export function ProbationPanel({
               </div>
 
               {/* 2. Locked Day-1 Regularization Criteria Card */}
-              <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-                <div className="flex flex-col gap-3 border-b border-border/60 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6">
+              <div className="overflow-hidden rounded-xl border border-border bg-card">
+                <div className="flex flex-col gap-3 border-b border-border p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6">
                   <div className="space-y-1">
                     <h3 className="text-base font-semibold text-foreground">
                       Locked Day-1 Regularization Criteria
@@ -640,7 +640,7 @@ export function ProbationPanel({
                     </p>
                   </div>
 
-                  <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full border border-brand-indigo/30 bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-brand-indigo">
+                  <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-primary">
                     <FileLock2 className="size-3.5" aria-hidden="true" />
                     <span>Locked · 409 Guard</span>
                   </span>
@@ -649,7 +649,7 @@ export function ProbationPanel({
                 {/* Hairline-Divided Criteria List */}
                 <ul
                   aria-label="Locked Day-1 regularization criteria items"
-                  className="divide-y divide-border/50 px-5 sm:px-6"
+                  className="divide-y divide-border px-5 sm:px-6"
                 >
                   {activePlan.ppl_locked_criteria_json.items.map((item) => (
                     <li
@@ -672,7 +672,7 @@ export function ProbationPanel({
                 </ul>
 
                 {/* Audit Hash Footnote + 409 Conflict Test */}
-                <div className="space-y-4 border-t border-border/60 bg-muted/30 p-5 sm:p-6">
+                <div className="space-y-4 border-t border-border bg-muted/30 p-5 sm:p-6">
                   <dl className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
                     <div>
                       <dt className="text-muted-foreground">
@@ -708,7 +708,7 @@ export function ProbationPanel({
                       className="min-h-11 w-full justify-center gap-2 rounded-lg border-border-strong bg-card text-xs font-semibold text-foreground sm:w-auto sm:px-4"
                     >
                       <Lock
-                        className="size-3.5 text-brand-indigo"
+                        className="size-3.5 text-primary"
                         aria-hidden="true"
                       />
                       <span>Test Post-Signing Edit (409 Conflict Guard)</span>
@@ -739,7 +739,7 @@ export function ProbationPanel({
 
               {/* 3. Manager Recommendation Form (PEOPLE_MANAGER primary action) */}
               {canRecommend && (
-                <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5 sm:p-6">
+                <div className="space-y-4 rounded-xl border border-border bg-card p-5 sm:p-6">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-1">
                       <h3 className="text-base font-semibold text-foreground">
@@ -763,7 +763,7 @@ export function ProbationPanel({
                     <div className="space-y-2 rounded-lg bg-muted/40 p-4 text-xs">
                       <p className="font-semibold text-foreground">
                         Submitted Recommendation:{" "}
-                        <span className="font-mono text-brand-indigo">
+                        <span className="font-mono text-primary">
                           {activeRecommendation.recommendation}
                         </span>
                       </p>
@@ -843,7 +843,7 @@ export function ProbationPanel({
 
               {/* 4. Final Statutory Outcome & Pre-Expiry Bilateral Extension (HR/Owner Actionable; Restricted Notice for Managers) */}
               {!isEmployeeSelfOnly && (
-                <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5 sm:p-6">
+                <div className="space-y-4 rounded-xl border border-border bg-card p-5 sm:p-6">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
                       <h3 className="text-base font-semibold text-foreground">
@@ -868,10 +868,10 @@ export function ProbationPanel({
                   {!canFinalizeOutcome ? (
                     <div
                       role="note"
-                      className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-muted/40 p-4 text-xs text-muted-foreground"
+                      className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-4 text-xs text-muted-foreground"
                     >
                       <Lock
-                        className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+                        className="mt-0.5 size-4 shrink-0 text-primary"
                         aria-hidden="true"
                       />
                       <p className="leading-relaxed">
@@ -932,7 +932,7 @@ export function ProbationPanel({
                       )}
 
                       {/* Pre-Expiry Bilateral Extension Guard */}
-                      <div className="space-y-3 border-t border-border/60 pt-4">
+                      <div className="space-y-3 border-t border-border pt-4">
                         {activePlan.ppl_bilateral_consent_signed ? (
                           <div className="flex items-center gap-2 rounded-lg border border-status-working-border bg-status-working-bg px-4 py-3 text-xs font-semibold text-status-working-fg">
                             <CheckCircle2
@@ -987,7 +987,7 @@ export function ProbationPanel({
                               className="min-h-11 justify-center gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
                             >
                               <ShieldCheck
-                                className="size-4 text-brand-indigo"
+                                className="size-4 text-primary"
                                 aria-hidden="true"
                               />
                               <span>Log Pre-Expiry Bilateral Extension</span>

@@ -178,14 +178,14 @@ export function DashboardOverview() {
       {/* Top Executive Identity & Governance Header */}
       <section
         aria-labelledby="dashboard-heading"
-        className="rounded-2xl border border-border/80 bg-card p-6 shadow-xs"
+        className="rounded-xl border border-border bg-card p-6"
       >
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge
                 variant="secondary"
-                className="gap-1.5 rounded-full bg-brand-indigo-subtle px-2.5 py-1 text-xs font-semibold text-brand-indigo"
+                className="gap-1.5 rounded-full bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-primary"
               >
                 <Building2 className="size-3.5" aria-hidden="true" />
                 <span>
@@ -240,7 +240,7 @@ export function DashboardOverview() {
               className={cn(
                 "gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold",
                 isCorporateDomainMode
-                  ? "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                  ? "border-primary/30 bg-primary-subtle text-primary"
                   : "border-brand-teal/30 bg-brand-teal-subtle text-accent-foreground"
               )}
             >
@@ -257,7 +257,7 @@ export function DashboardOverview() {
               className="gap-1.5 rounded-lg border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground"
             >
               <ShieldCheck
-                className="size-3.5 text-brand-indigo"
+                className="size-3.5 text-primary"
                 aria-hidden="true"
               />
               <span>
@@ -273,14 +273,14 @@ export function DashboardOverview() {
       <section aria-label="Key organization metrics">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {/* KPI 1: Active Staff & Entitlement Seat Cap */}
-          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+          <Card className="border border-border bg-card [--card-spacing:--spacing(5)]">
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between gap-2">
                 <CardDescription className="text-xs font-semibold text-muted-foreground">
                   Active Staff
                 </CardDescription>
                 <Users
-                  className="size-4 text-brand-indigo"
+                  className="size-4 text-primary"
                   aria-hidden="true"
                 />
               </div>
@@ -313,7 +313,7 @@ export function DashboardOverview() {
           </Card>
 
           {/* KPI 2: Organization Units */}
-          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+          <Card className="border border-border bg-card [--card-spacing:--spacing(5)]">
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between gap-2">
                 <CardDescription className="text-xs font-semibold text-muted-foreground">
@@ -354,7 +354,7 @@ export function DashboardOverview() {
           {/* KPI 3: Owner Continuity & AAL2 */}
           <Card
             className={cn(
-              "border bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]",
+              "border bg-card [--card-spacing:--spacing(5)]",
               isSingleOwnerAdvisory
                 ? "border-status-break-border"
                 : "border-status-working-border"
@@ -419,14 +419,14 @@ export function DashboardOverview() {
           </Card>
 
           {/* KPI 4: Default Shift & Break Policy */}
-          <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+          <Card className="border border-border bg-card [--card-spacing:--spacing(5)]">
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between gap-2">
                 <CardDescription className="text-xs font-semibold text-muted-foreground">
                   Default Shift &amp; Break Policy
                 </CardDescription>
                 <Clock
-                  className="size-4 text-brand-indigo"
+                  className="size-4 text-primary"
                   aria-hidden="true"
                 />
               </div>
@@ -488,8 +488,8 @@ export function DashboardOverview() {
 
       {/* Org Units & Headcount Breakdown Table */}
       <section aria-labelledby="ou-breakdown-heading">
-        <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-          <CardHeader className="flex flex-col gap-3 border-b border-border/60 sm:flex-row sm:items-center sm:justify-between">
+        <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+          <CardHeader className="flex flex-col gap-3 border-b border-border sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <CardTitle>
                 <h2
@@ -513,7 +513,7 @@ export function DashboardOverview() {
               )}
             >
               <FolderTree
-                className="size-4 text-brand-indigo"
+                className="size-4 text-primary"
                 aria-hidden="true"
               />
               <span>Manage Org Tree</span>
@@ -567,7 +567,7 @@ export function DashboardOverview() {
                           {unit.ou_is_root && (
                             <Badge
                               variant="secondary"
-                              className="rounded-md bg-brand-indigo-subtle px-1.5 py-0.5 text-[10px] font-semibold text-brand-indigo"
+                              className="rounded-md bg-primary-subtle px-1.5 py-0.5 text-[10px] font-semibold text-primary"
                             >
                               Root
                             </Badge>
@@ -619,10 +619,10 @@ export function DashboardOverview() {
         </h2>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <Card className="flex flex-col justify-between border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+          <Card className="flex flex-col justify-between border border-border bg-card [--card-spacing:--spacing(5)]">
             <CardHeader className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex size-10 items-center justify-center rounded-xl bg-brand-indigo-subtle text-brand-indigo">
+                <div className="flex size-10 items-center justify-center rounded-xl bg-primary-subtle text-primary">
                   <Activity className="size-5" aria-hidden="true" />
                 </div>
                 <div className="flex flex-wrap justify-end gap-1">
@@ -678,9 +678,9 @@ export function DashboardOverview() {
             </CardContent>
           </Card>
 
-          <Card className="flex flex-col justify-between border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+          <Card className="flex flex-col justify-between border border-border bg-card [--card-spacing:--spacing(5)]">
             <CardHeader className="space-y-2">
-              <div className="flex size-10 items-center justify-center rounded-xl bg-brand-indigo-subtle text-brand-indigo">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-primary-subtle text-primary">
                 <FolderTree className="size-5" aria-hidden="true" />
               </div>
               <CardTitle className="text-base font-semibold text-foreground">
@@ -705,7 +705,7 @@ export function DashboardOverview() {
             </CardContent>
           </Card>
 
-          <Card className="flex flex-col justify-between border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+          <Card className="flex flex-col justify-between border border-border bg-card [--card-spacing:--spacing(5)]">
             <CardHeader className="space-y-2">
               <div className="flex size-10 items-center justify-center rounded-xl bg-brand-teal-subtle text-brand-teal">
                 <Users className="size-5" aria-hidden="true" />
@@ -733,7 +733,7 @@ export function DashboardOverview() {
           </Card>
 
           {activeMember.isOwner ? (
-            <Card className="flex flex-col justify-between border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+            <Card className="flex flex-col justify-between border border-border bg-card [--card-spacing:--spacing(5)]">
               <CardHeader className="space-y-2">
                 <div className="flex size-10 items-center justify-center rounded-xl bg-surface-subtle text-foreground">
                   <SlidersHorizontal className="size-5" aria-hidden="true" />
@@ -761,9 +761,9 @@ export function DashboardOverview() {
               </CardContent>
             </Card>
           ) : (
-            <Card className="flex flex-col justify-between border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(5)]">
+            <Card className="flex flex-col justify-between border border-border bg-card [--card-spacing:--spacing(5)]">
               <CardHeader className="space-y-2">
-                <div className="flex size-10 items-center justify-center rounded-xl bg-brand-indigo-subtle text-brand-indigo">
+                <div className="flex size-10 items-center justify-center rounded-xl bg-primary-subtle text-primary">
                   <FileLock2 className="size-5" aria-hidden="true" />
                 </div>
                 <CardTitle className="text-base font-semibold text-foreground">

@@ -208,9 +208,9 @@ export function SuperadminControlPlaneShell({
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-background text-foreground">
       {/* Calm, Authoritative Single-Focus Control Plane Topbar */}
-      <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-card/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 w-full border-b border-border bg-card">
         <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-2 px-4 py-2 sm:gap-3 sm:px-6">
-          {/* Left: Brand Logo + Platform Control Plane Pill */}
+          {/* Left: Brand Logo + Platform Control Plane Tag */}
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <div className="inline-flex min-h-11 shrink-0 items-center">
               <LoombraceLogo size="md" />
@@ -218,12 +218,12 @@ export function SuperadminControlPlaneShell({
 
             <Separator
               orientation="vertical"
-              className="hidden h-6 bg-border/80 sm:block"
+              className="hidden h-6 bg-border sm:block"
             />
 
             <Badge
               variant="secondary"
-              className="hidden items-center gap-1.5 rounded-full border border-brand-indigo/30 bg-brand-indigo-subtle px-2.5 py-0.5 text-[11px] font-semibold text-brand-indigo sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-md border border-primary/30 bg-primary-subtle px-2.5 py-0.5 text-[11px] font-semibold text-primary sm:inline-flex"
             >
               <ShieldCheck className="size-3.5" aria-hidden="true" />
               <span>Platform Control Plane</span>
@@ -286,7 +286,7 @@ export function SuperadminControlPlaneShell({
                   className="min-h-11 w-64 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground md:w-72"
                 >
                   <ShieldCheck
-                    className="size-3.5 shrink-0 text-brand-indigo"
+                    className="size-3.5 shrink-0 text-primary"
                     aria-hidden="true"
                   />
                   <SelectValue placeholder="Select operator session" />
@@ -313,7 +313,7 @@ export function SuperadminControlPlaneShell({
         className="mx-auto w-full max-w-7xl flex-1 scroll-mt-24 space-y-6 px-4 py-6 sm:px-6 sm:py-8"
       >
         {/* Mobile Operator Session Controls (< 640px) */}
-        <div className="space-y-2.5 rounded-xl border border-border/80 bg-card p-3.5 shadow-xs sm:hidden">
+        <div className="space-y-2.5 rounded-xl border border-border bg-card p-3.5 sm:hidden">
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="superadmin-session-probe-mobile"
@@ -323,7 +323,7 @@ export function SuperadminControlPlaneShell({
             </label>
             <Badge
               variant="secondary"
-              className="rounded-full border border-brand-indigo/30 bg-brand-indigo-subtle px-2 py-0.5 text-[10px] font-semibold text-brand-indigo"
+              className="rounded-md border border-primary/30 bg-primary-subtle px-2 py-0.5 text-[10px] font-semibold text-primary"
             >
               Platform Control Plane
             </Badge>
@@ -358,8 +358,8 @@ export function SuperadminControlPlaneShell({
             aria-labelledby="superadmin-forbidden-heading"
             className="mx-auto max-w-2xl py-4 sm:py-8"
           >
-            <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-              <CardHeader className="space-y-3 border-b border-border/60 pb-5">
+            <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+              <CardHeader className="space-y-3 border-b border-border pb-5">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge
                     variant="secondary"
@@ -390,7 +390,7 @@ export function SuperadminControlPlaneShell({
               </CardHeader>
 
               <CardContent className="space-y-4 pt-5">
-                <dl className="divide-y divide-border/60 rounded-xl border border-border/60 bg-surface-subtle/50 px-4 text-xs">
+                <dl className="divide-y divide-border rounded-xl border border-border bg-surface-subtle/50 px-4 text-xs">
                   <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between">
                     <dt className="font-medium text-muted-foreground">
                       Simulated Actor Role
@@ -423,10 +423,10 @@ export function SuperadminControlPlaneShell({
 
                 <div
                   role="note"
-                  className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/40 p-4 text-xs leading-relaxed text-muted-foreground"
+                  className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 p-4 text-xs leading-relaxed text-muted-foreground"
                 >
                   <Lock
-                    className="mt-0.5 size-4 shrink-0 text-brand-indigo"
+                    className="mt-0.5 size-4 shrink-0 text-primary"
                     aria-hidden="true"
                   />
                   <p>
@@ -443,7 +443,7 @@ export function SuperadminControlPlaneShell({
                 </div>
               </CardContent>
 
-              <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-5">
+              <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
                 <p className="text-xs text-muted-foreground">
                   Return to verified Superadmin operator mode to continue
                   inspecting control-plane workflows.
@@ -473,7 +473,7 @@ export function SuperadminControlPlaneShell({
             {/* Operator Guard Header */}
             <section
               aria-labelledby="superadmin-heading"
-              className="rounded-2xl border border-border/80 bg-card p-5 shadow-xs sm:p-6"
+              className="rounded-xl border border-border bg-card p-5 sm:p-6"
             >
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div className="space-y-2">
@@ -550,12 +550,12 @@ export function SuperadminControlPlaneShell({
               aria-label="Platform telemetry summary"
               className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
             >
-              <Card className="border border-border/80 bg-card shadow-xs ring-0">
+              <Card className="border border-border bg-card">
                 <CardHeader className="pb-2">
                   <CardDescription className="flex items-center justify-between text-xs font-medium text-muted-foreground">
                     <span>Active Tenants</span>
                     <Building2
-                      className="size-4 text-brand-indigo"
+                      className="size-4 text-primary"
                       aria-hidden="true"
                     />
                   </CardDescription>
@@ -574,7 +574,7 @@ export function SuperadminControlPlaneShell({
                 </CardContent>
               </Card>
 
-              <Card className="border border-border/80 bg-card shadow-xs ring-0">
+              <Card className="border border-border bg-card">
                 <CardHeader className="pb-2">
                   <CardDescription className="flex items-center justify-between text-xs font-medium text-muted-foreground">
                     <span>Subscribed &amp; Pilot Seats</span>
@@ -596,12 +596,12 @@ export function SuperadminControlPlaneShell({
                 </CardContent>
               </Card>
 
-              <Card className="border border-border/80 bg-card shadow-xs ring-0">
+              <Card className="border border-border bg-card">
                 <CardHeader className="pb-2">
                   <CardDescription className="flex items-center justify-between text-xs font-medium text-muted-foreground">
                     <span>Aggregate Storage Used</span>
                     <Database
-                      className="size-4 text-brand-indigo"
+                      className="size-4 text-primary"
                       aria-hidden="true"
                     />
                   </CardDescription>
@@ -628,7 +628,7 @@ export function SuperadminControlPlaneShell({
                 </CardContent>
               </Card>
 
-              <Card className="border border-border/80 bg-card shadow-xs ring-0">
+              <Card className="border border-border bg-card">
                 <CardHeader className="pb-2">
                   <CardDescription className="flex items-center justify-between text-xs font-medium text-muted-foreground">
                     <span>Failed &amp; Dead-Letter Jobs</span>
@@ -675,25 +675,25 @@ export function SuperadminControlPlaneShell({
             >
               <TabsList
                 aria-label="Platform control plane sections"
-                className="flex h-auto w-full flex-wrap justify-start gap-1.5 rounded-xl border border-border/80 bg-surface-subtle/70 p-1.5 group-data-horizontal/tabs:h-auto"
+                className="flex h-auto w-full flex-wrap justify-start gap-1.5 rounded-xl border border-border bg-surface-subtle p-1.5 group-data-horizontal/tabs:h-auto"
               >
                 <TabsTrigger
                   value="tenants"
-                  className="min-h-11 min-w-11 flex-none scroll-mt-24 gap-2 rounded-lg px-4 py-2 text-xs font-semibold data-active:bg-card data-active:text-brand-indigo data-active:shadow-xs"
+                  className="min-h-11 min-w-11 flex-none scroll-mt-24 gap-2 rounded-lg px-4 py-2 text-xs font-semibold data-active:bg-card data-active:text-primary"
                 >
                   <Building2 className="size-4" aria-hidden="true" />
                   <span>Tenant Directory ({tenants.length})</span>
                 </TabsTrigger>
                 <TabsTrigger
                   value="recovery"
-                  className="min-h-11 min-w-11 flex-none scroll-mt-24 gap-2 rounded-lg px-4 py-2 text-xs font-semibold data-active:bg-card data-active:text-brand-indigo data-active:shadow-xs"
+                  className="min-h-11 min-w-11 flex-none scroll-mt-24 gap-2 rounded-lg px-4 py-2 text-xs font-semibold data-active:bg-card data-active:text-primary"
                 >
                   <KeyRound className="size-4" aria-hidden="true" />
                   <span>Dual-Proof Hostile Recovery</span>
                 </TabsTrigger>
                 <TabsTrigger
                   value="billing"
-                  className="min-h-11 min-w-11 flex-none scroll-mt-24 gap-2 rounded-lg px-4 py-2 text-xs font-semibold data-active:bg-card data-active:text-brand-indigo data-active:shadow-xs"
+                  className="min-h-11 min-w-11 flex-none scroll-mt-24 gap-2 rounded-lg px-4 py-2 text-xs font-semibold data-active:bg-card data-active:text-primary"
                 >
                   <CreditCard className="size-4" aria-hidden="true" />
                   <span>
@@ -702,7 +702,7 @@ export function SuperadminControlPlaneShell({
                 </TabsTrigger>
                 <TabsTrigger
                   value="audit"
-                  className="min-h-11 min-w-11 flex-none scroll-mt-24 gap-2 rounded-lg px-4 py-2 text-xs font-semibold data-active:bg-card data-active:text-brand-indigo data-active:shadow-xs"
+                  className="min-h-11 min-w-11 flex-none scroll-mt-24 gap-2 rounded-lg px-4 py-2 text-xs font-semibold data-active:bg-card data-active:text-primary"
                 >
                   <ScrollText className="size-4" aria-hidden="true" />
                   <span>Superadmin Audit ({auditLogs.length})</span>
@@ -729,7 +729,7 @@ export function SuperadminControlPlaneShell({
         )}
       </main>
 
-      <footer className="border-t border-border/60 bg-card/60">
+      <footer className="border-t border-border bg-card">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <p>
             Loombrace Platform Control Plane · Isolated Operator Boundary · Zero

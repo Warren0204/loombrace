@@ -45,7 +45,7 @@ const HERO_LIFECYCLE_STEPS = [
     detail: "201 packet submitted · PEME clinic-sealed",
     status: "Cleared",
     Icon: FileUp,
-    accentClass: "bg-primary-subtle text-brand-indigo",
+    accentClass: "bg-primary-subtle text-primary",
   },
   {
     id: "vault",
@@ -61,7 +61,7 @@ const HERO_LIFECYCLE_STEPS = [
     detail: "22:00–07:00 PHT · 15m paid break policy active",
     status: "On shift",
     Icon: Clock,
-    accentClass: "bg-primary-subtle text-brand-indigo",
+    accentClass: "bg-primary-subtle text-primary",
   },
   {
     id: "probation",
@@ -81,9 +81,9 @@ export default function HomePage() {
        * ================================================================== */}
       <section
         aria-labelledby="hero-heading"
-        className="border-b border-border/60 bg-card"
+        className="border-b border-border bg-card"
       >
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 md:py-24 lg:px-8">
+        <div className="mx-auto max-w-[1200px] px-4 py-16 sm:px-6 md:py-24 lg:px-8">
           <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-12">
             <div className="space-y-6 lg:col-span-7">
               <p className="inline-flex items-center gap-2 text-sm font-semibold text-brand-teal">
@@ -127,14 +127,14 @@ export default function HomePage() {
                 </Link>
                 <Link
                   href="#workflow"
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-brand-indigo transition-colors hover:bg-primary-subtle/60"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-primary transition-colors duration-100 hover:bg-primary-subtle/60"
                 >
                   <span>60-second tour</span>
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
               </div>
 
-              <dl className="grid grid-cols-1 gap-6 border-t border-border/60 pt-6 sm:grid-cols-3">
+              <dl className="grid grid-cols-1 gap-6 border-t border-border pt-6 sm:grid-cols-3">
                 <div className="space-y-1">
                   <dt className="text-xs font-medium text-muted-foreground">
                     PH Founding Partner
@@ -184,15 +184,15 @@ export default function HomePage() {
               aria-label="Loombrace connected employee lifecycle preview"
               className="lg:col-span-5"
             >
-              <div className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
+              <div className="overflow-hidden rounded-xl border border-border bg-card">
                 {/* Preview Header */}
-                <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-muted/40 px-5 py-4">
+                <div className="flex items-center justify-between gap-3 border-b border-border bg-surface-subtle px-5 py-4">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-foreground">
                       Camille Reyes
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      Operations · Wave 14 Night Shift
+                      Operations · Cohort 14 Night Shift
                     </p>
                   </div>
                   <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-status-working-border bg-status-working-bg px-2.5 py-0.5 text-xs font-semibold text-status-working-fg">
@@ -202,7 +202,7 @@ export default function HomePage() {
                 </div>
 
                 {/* Connected Four-Stage Backbone */}
-                <ol className="divide-y divide-border/50 px-5">
+                <ol className="divide-y divide-border px-5">
                   {HERO_LIFECYCLE_STEPS.map((step) => {
                     const StepIcon = step.Icon;
                     return (
@@ -237,7 +237,7 @@ export default function HomePage() {
                 </ol>
 
                 {/* Live Floor Presence Glance */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 bg-muted/40 px-5 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-surface-subtle px-5 py-3.5">
                   <span className="text-xs font-medium text-muted-foreground">
                     Live floor pulse
                   </span>
@@ -268,9 +268,9 @@ export default function HomePage() {
       <section
         id="workflow"
         aria-labelledby="workflow-heading"
-        className="scroll-mt-24 border-b border-border/60 bg-background py-16 md:py-24"
+        className="scroll-mt-24 border-b border-border bg-background py-16 md:py-24"
       >
-        <div className="mx-auto max-w-7xl space-y-10 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-[1200px] space-y-10 px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl space-y-3">
             <p className="text-sm font-semibold text-brand-teal">
               60-second product walkthrough
@@ -299,9 +299,9 @@ export default function HomePage() {
       <section
         id="compliance"
         aria-labelledby="compliance-heading"
-        className="scroll-mt-24 border-b border-border/60 bg-card py-16 md:py-24"
+        className="scroll-mt-24 border-b border-border bg-card py-16 md:py-24"
       >
-        <div className="mx-auto max-w-7xl space-y-12 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-[1200px] space-y-12 px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl space-y-3">
             <p className="text-sm font-semibold text-brand-teal">
               Compliance-first engineering
@@ -327,10 +327,10 @@ export default function HomePage() {
               return (
                 <article
                   key={pillar.id}
-                  className="flex flex-col justify-between rounded-xl border border-border/60 bg-background/60 p-6"
+                  className="flex flex-col justify-between rounded-xl border border-border bg-surface-subtle p-6"
                 >
                   <div className="space-y-3">
-                    <span className="inline-flex size-10 items-center justify-center rounded-lg bg-primary-subtle text-brand-indigo">
+                    <span className="inline-flex size-10 items-center justify-center rounded-lg bg-primary-subtle text-primary">
                       <Icon className="size-5" aria-hidden="true" />
                     </span>
 
@@ -348,7 +348,7 @@ export default function HomePage() {
                     </p>
                   </div>
 
-                  <p className="mt-5 flex items-center gap-2 border-t border-border/50 pt-4 text-xs font-medium text-foreground">
+                  <p className="mt-5 flex items-center gap-2 border-t border-border pt-4 text-xs font-medium text-foreground">
                     <Check
                       className="size-3.5 shrink-0 text-brand-teal"
                       aria-hidden="true"
@@ -361,8 +361,8 @@ export default function HomePage() {
           </div>
 
           {/* 4-Tier Statutory Retention Matrix (Sleek Horizontal Strip) */}
-          <div className="overflow-hidden rounded-xl border border-border/60 bg-card">
-            <div className="flex flex-col gap-2 border-b border-border/60 bg-muted/30 px-6 py-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="overflow-hidden rounded-xl border border-border bg-card">
+            <div className="flex flex-col gap-2 border-b border-border bg-surface-subtle px-6 py-5 sm:flex-row sm:items-end sm:justify-between">
               <div className="space-y-1">
                 <h3 className="text-lg font-semibold text-foreground">
                   4-Tier Statutory Retention Matrix
@@ -378,18 +378,18 @@ export default function HomePage() {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 divide-y divide-border/60 md:grid-cols-2 md:divide-y-0 lg:grid-cols-4 lg:divide-x">
+            <div className="grid grid-cols-1 divide-y divide-border md:grid-cols-2 md:divide-y-0 lg:grid-cols-4 lg:divide-x">
               {RETENTION_TIERS.map((tier) => (
                 <div
                   key={tier.code}
-                  className="flex flex-col justify-between gap-3 p-6 md:border-b md:border-border/60 lg:border-b-0"
+                  className="flex flex-col justify-between gap-3 p-6 md:border-b md:border-border lg:border-b-0"
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-2xl font-bold tracking-tight text-brand-indigo tabular-nums">
+                      <span className="text-2xl font-bold tracking-tight text-primary tabular-nums">
                         {tier.durationLabel}
                       </span>
-                      <span className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-xs font-semibold text-brand-indigo">
+                      <span className="rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-xs font-semibold text-primary">
                         {tier.shortBadge}
                       </span>
                     </div>
@@ -409,11 +409,11 @@ export default function HomePage() {
           </div>
 
           {/* Clean Legal Track Separation Strip */}
-          <div className="grid grid-cols-1 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/60 bg-background/60 lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface-subtle lg:grid-cols-3 lg:divide-x lg:divide-y-0">
             <div className="space-y-2 p-6">
               <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                 <FileSignature
-                  className="size-4 text-brand-indigo"
+                  className="size-4 text-primary"
                   aria-hidden="true"
                 />
                 <span>Routine Electronic Signatures</span>
@@ -471,9 +471,9 @@ export default function HomePage() {
       <section
         id="pricing"
         aria-labelledby="pricing-heading"
-        className="scroll-mt-24 border-b border-border/60 bg-background py-16 md:py-24"
+        className="scroll-mt-24 border-b border-border bg-background py-16 md:py-24"
       >
-        <div className="mx-auto max-w-7xl space-y-10 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-[1200px] space-y-10 px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl space-y-3">
             <p className="text-sm font-semibold text-brand-teal">
               Transparent dual-region pricing
@@ -502,8 +502,8 @@ export default function HomePage() {
         aria-labelledby="closing-cta-heading"
         className="bg-card py-16 md:py-20"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col items-start justify-between gap-8 rounded-xl border border-brand-indigo/20 bg-primary-subtle/40 px-6 py-10 sm:px-10 sm:py-12 lg:flex-row lg:items-center">
+        <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col items-start justify-between gap-8 rounded-xl border border-primary/20 bg-primary-subtle/50 px-6 py-10 sm:px-10 sm:py-12 lg:flex-row lg:items-center">
             <div className="max-w-2xl space-y-2">
               <h2
                 id="closing-cta-heading"

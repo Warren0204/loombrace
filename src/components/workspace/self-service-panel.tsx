@@ -120,7 +120,7 @@ export function SelfServiceWorkspacePanel() {
       {/* Calm Header & Self-Service Scope Metadata */}
       <section
         aria-labelledby="my-workspace-heading"
-        className="rounded-2xl border border-border/80 bg-card p-6 shadow-xs"
+        className="rounded-xl border border-border bg-card p-6"
       >
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-2">
@@ -131,7 +131,7 @@ export function SelfServiceWorkspacePanel() {
                   "gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold",
                   isEmployeeHome
                     ? "border-brand-teal/30 bg-brand-teal-subtle text-accent-foreground"
-                    : "border-brand-indigo/30 bg-brand-indigo-subtle text-brand-indigo"
+                    : "border-primary/30 bg-primary-subtle text-primary"
                 )}
               >
                 <UserCheck className="size-3.5" aria-hidden="true" />

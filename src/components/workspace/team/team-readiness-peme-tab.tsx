@@ -149,7 +149,7 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
       {/* RA 10173 Sec. 26(b) / NPC AO 2019-010 PEME Isolation Wall */}
       <div
         role="note"
-        className="flex flex-col gap-4 rounded-2xl border border-status-overbreak-border bg-status-overbreak-bg/35 p-5 sm:flex-row sm:items-center sm:justify-between"
+        className="flex flex-col gap-4 rounded-xl border border-status-overbreak-border bg-status-overbreak-bg/35 p-5 sm:flex-row sm:items-center sm:justify-between"
       >
         <div className="flex items-start gap-3">
           <span className="mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-status-overbreak-bg text-status-overbreak-fg">
@@ -214,7 +214,7 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
               </DialogDescription>
             </DialogHeader>
 
-            <pre className="overflow-x-auto rounded-xl border border-border/60 bg-surface-subtle p-4 font-mono text-[11px] leading-relaxed text-foreground">
+            <pre className="overflow-x-auto rounded-xl border border-border bg-surface-subtle p-4 font-mono text-[11px] leading-relaxed text-foreground">
               {JSON.stringify(pemeProbePayload, null, 2)}
             </pre>
 
@@ -228,8 +228,8 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
       </div>
 
       {/* Non-SPI Day-1 Readiness List */}
-      <Card className="border border-border/80 bg-card shadow-xs ring-0 [--card-spacing:--spacing(6)]">
-        <CardHeader className="flex flex-col gap-2 border-b border-border/60 pb-4 sm:flex-row sm:items-center sm:justify-between">
+      <Card className="border border-border bg-card [--card-spacing:--spacing(6)]">
+        <CardHeader className="flex flex-col gap-2 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <CardTitle>
               <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground">
@@ -262,7 +262,7 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
           ) : (
             <ul
               aria-label="Non-SPI team onboarding readiness records"
-              className="divide-y divide-border/60"
+              className="divide-y divide-border"
             >
               {scopedRecords.map(
                 ({ record, relationship, ouName, directManagerName }) => {
@@ -283,7 +283,7 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
                             </p>
                             <Badge
                               variant="secondary"
-                              className="rounded-full border border-brand-indigo/25 bg-brand-indigo-subtle px-2.5 py-0.5 text-[11px] font-semibold text-brand-indigo"
+                              className="rounded-full border border-primary/25 bg-primary-subtle px-2.5 py-0.5 text-[11px] font-semibold text-primary"
                             >
                               {relationship === "DIRECT"
                                 ? "Direct Report"
@@ -388,7 +388,7 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
 
                         <span className="inline-flex items-center gap-1.5">
                           <UserCheck
-                            className="size-3.5 text-brand-indigo"
+                            className="size-3.5 text-primary"
                             aria-hidden="true"
                           />
                           <span>

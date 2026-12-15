@@ -70,7 +70,7 @@ const PREVIEW_MODULES = buildPreviewModules();
 
 export function TotpQrPreview({ accountLabel }: TotpQrPreviewProps) {
   return (
-    <div className="inline-flex rounded-xl border border-border bg-white p-2.5 shadow-xs">
+    <div className="inline-flex rounded-xl border border-border bg-white p-2.5">
       <svg
         viewBox={`0 0 ${VIEWBOX_SIZE} ${VIEWBOX_SIZE}`}
         width={150}
