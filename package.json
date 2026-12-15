@@ -11,7 +11,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:bootstrap": "node scripts/db-bootstrap.mjs --apply",
-    "db:verify-rls": "node scripts/db-bootstrap.mjs --verify-only"
+    "db:verify-rls": "node scripts/db-bootstrap.mjs --verify-only",
+    "db:seed-dev": "node scripts/db-seed-dev.mjs",
+    "db:dev-totp": "node scripts/db-dev-totp.mjs"
   },
   "engines": {
     "node": "26.x"

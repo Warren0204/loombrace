@@ -12,7 +12,6 @@ import {
   FolderTree,
   GitBranch,
   LayoutDashboard,
-  LogOut,
   Menu,
   RotateCcw,
   ShieldAlert,
@@ -23,6 +22,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import { SignOutButton } from "@/components/auth/sign-out-button";
 import { LoombraceLogo } from "@/components/brand/loombrace-logo";
 import { HelpSheet } from "@/components/shared/help-sheet";
 import { Badge } from "@/components/ui/badge";
@@ -328,14 +328,12 @@ function SidebarNavigationContent({
             <span>Interactive Sandbox</span>
           </Link>
 
-          <Link
-            href="/login"
-            onClick={onNavigate}
-            className="flex min-h-11 min-w-11 scroll-mt-24 items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors duration-100 hover:bg-card hover:text-foreground"
-          >
-            <LogOut className="size-4 shrink-0" aria-hidden="true" />
-            <span>Sign Out</span>
-          </Link>
+          <SignOutButton
+            label="Sign Out"
+            variant="ghost"
+            onBeforeSignOut={onNavigate}
+            className="w-full justify-start gap-2.5 px-3 py-2 text-muted-foreground hover:bg-card hover:text-foreground"
+          />
         </nav>
       </div>
     </div>

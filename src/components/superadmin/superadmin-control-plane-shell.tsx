@@ -16,6 +16,7 @@ import {
   ShieldOff,
   Users,
 } from "lucide-react";
+import { SignOutButton } from "@/components/auth/sign-out-button";
 import { LoombraceLogo } from "@/components/brand/loombrace-logo";
 import { HelpSheet } from "@/components/shared/help-sheet";
 import { SuperadminAuditTab } from "@/components/superadmin/superadmin-audit-tab";
@@ -300,6 +301,12 @@ export function SuperadminControlPlaneShell({
                 </SelectContent>
               </Select>
             </div>
+
+            <SignOutButton
+              label="Sign Out"
+              variant="outline"
+              className="border-border-strong bg-card px-3 font-semibold text-foreground hover:bg-muted/60"
+            />
 
             {/* WCAG 2.2 SC 3.2.6 Consistent Help in exact top-right slot */}
             <HelpSheet supportUrl={supportUrl} />

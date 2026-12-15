@@ -12,7 +12,11 @@ import {
   EyeOff,
   ShieldCheck,
 } from "lucide-react";
-import { useAuthFlow } from "@/components/auth/auth-flow-provider";
+import {
+  extractManualSecretFromTotpUri,
+  useAuthFlow,
+  type LiveTotpEnrollment,
+} from "@/components/auth/auth-flow-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,6 +34,7 @@ import {
   isValidEmailSyntax,
   validatePassword,
 } from "@/lib/auth/password-policy";
+import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
 interface FormErrors {
@@ -38,6 +43,7 @@ interface FormErrors {
   orgName?: string;
   password?: string;
   consent?: string;
+  submit?: string;
 }
 
 const INPUT_CLASS =
@@ -55,6 +61,7 @@ export function SignupForm() {
   // NPC Advisory 2025-02: all consent checkboxes default to unchecked
   const [consentAccepted, setConsentAccepted] = React.useState(false);
   const [errors, setErrors] = React.useState<FormErrors>({});
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [liveStatus, setLiveStatus] = React.useState("");
 
   const fullNameRef = React.useRef<HTMLInputElement>(null);
@@ -74,22 +81,25 @@ export function SignupForm() {
 
   const clearFieldError = React.useCallback((field: keyof FormErrors) => {
     setErrors((prev) => {
-      if (!prev[field]) {
+      if (!prev[field] && !prev.submit) {
         return prev;
       }
       const next = { ...prev };
       delete next[field];
+      delete next.submit;
       return next;
     });
   }, []);
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSubmitting) return;
 
     const nextErrors: FormErrors = {};
 
     if (fullName.trim().length < 2) {
-      nextErrors.fullName = "Enter your full name to establish an accountable owner record.";
+      nextErrors.fullName =
+        "Enter your full name to establish an accountable owner record.";
     }
 
     if (!isValidEmailSyntax(email)) {
@@ -132,16 +142,76 @@ export function SignupForm() {
       return;
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
+    const cleanedName = fullName.trim();
+    const cleanedOrgName = orgName.trim();
+
     setErrors({});
-    setLiveStatus("Account details validated. Proceeding to two-factor setup.");
+    setIsSubmitting(true);
+    setLiveStatus("Creating your owner account and preparing two-factor setup.");
 
-    startOwnerEnrollment({
-      fullName: fullName.trim(),
-      email: email.trim().toLowerCase(),
-      orgName: orgName.trim(),
-    });
+    try {
+      const signUpResult = await authClient.signUp.email({
+        name: cleanedName,
+        email: normalizedEmail,
+        password,
+      });
 
-    router.push("/mfa-verify");
+      if (signUpResult.error) {
+        const message =
+          signUpResult.error.message ||
+          "Unable to create owner account. Verify your details and try again.";
+        setErrors({ submit: message });
+        setLiveStatus(message);
+        return;
+      }
+
+      // Initiate live Better Auth TOTP enrollment while the fresh session is active
+      let enrollment: LiveTotpEnrollment | null = null;
+      const enableResult = await authClient.twoFactor.enable({
+        password,
+        issuer: "Loombrace",
+      });
+
+      if (
+        !enableResult.error &&
+        enableResult.data &&
+        "totpURI" in enableResult.data &&
+        typeof enableResult.data.totpURI === "string"
+      ) {
+        const totpUri = enableResult.data.totpURI;
+        const backupCodes = Array.isArray(enableResult.data.backupCodes)
+          ? enableResult.data.backupCodes
+          : [];
+        enrollment = {
+          totpUri,
+          manualSecret: extractManualSecretFromTotpUri(totpUri),
+          backupCodes,
+        };
+      }
+
+      // Immediately clear plaintext password from client state before navigating
+      setPassword("");
+      setLiveStatus(
+        "Owner account created. Proceeding to mandatory AAL2 two-factor setup."
+      );
+
+      startOwnerEnrollment({
+        fullName: cleanedName,
+        email: normalizedEmail,
+        orgName: cleanedOrgName,
+        enrollment,
+      });
+
+      router.push("/mfa-verify");
+    } catch {
+      const fallbackMessage =
+        "Unable to reach the authentication service. Confirm your connection and try again.";
+      setErrors({ submit: fallbackMessage });
+      setLiveStatus(fallbackMessage);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const emailDescribedBy = [
@@ -194,6 +264,20 @@ export function SignupForm() {
             {liveStatus}
           </div>
 
+          {errors.submit && (
+            <div
+              role="alert"
+              aria-live="polite"
+              className="mb-5 flex items-start gap-2.5 rounded-lg border border-status-overbreak-border bg-status-overbreak-bg p-3.5 text-sm text-status-overbreak-fg"
+            >
+              <AlertTriangle
+                className="mt-0.5 size-4 shrink-0"
+                aria-hidden="true"
+              />
+              <span>{errors.submit}</span>
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} noValidate className="space-y-5">
             {/* Full Name */}
             <div className="space-y-1.5">
@@ -210,6 +294,7 @@ export function SignupForm() {
                 type="text"
                 autoComplete="name"
                 required
+                disabled={isSubmitting}
                 value={fullName}
                 onChange={(event) => {
                   setFullName(event.target.value);
@@ -252,6 +337,7 @@ export function SignupForm() {
                 type="email"
                 autoComplete="email"
                 required
+                disabled={isSubmitting}
                 value={email}
                 onChange={(event) => {
                   setEmail(event.target.value);
@@ -326,12 +412,13 @@ export function SignupForm() {
                 type="text"
                 autoComplete="organization"
                 required
+                disabled={isSubmitting}
                 value={orgName}
                 onChange={(event) => {
                   setOrgName(event.target.value);
                   clearFieldError("orgName");
                 }}
-                placeholder="e.g., CebuWave Logistics & BPO Inc."
+                placeholder="e.g., CebuWave Operations Inc."
                 aria-invalid={Boolean(errors.orgName)}
                 aria-describedby={
                   errors.orgName ? "signup-org-name-error" : undefined
@@ -363,8 +450,8 @@ export function SignupForm() {
                   Password or passphrase
                 </label>
                 <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {passwordEvaluation.characterCount} / {passwordEvaluation.maxLength}{" "}
-                  chars
+                  {passwordEvaluation.characterCount} /{" "}
+                  {passwordEvaluation.maxLength} chars
                 </span>
               </div>
 
@@ -376,6 +463,7 @@ export function SignupForm() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
                   required
+                  disabled={isSubmitting}
                   value={password}
                   onChange={(event) => {
                     setPassword(event.target.value);
@@ -416,7 +504,8 @@ export function SignupForm() {
                 <ul className="space-y-1.5 text-xs">
                   {passwordEvaluation.rules.map((rule) => {
                     const isBreachFailure =
-                      rule.id === "not_breached" && passwordEvaluation.isBreached;
+                      rule.id === "not_breached" &&
+                      passwordEvaluation.isBreached;
                     const isLengthOverflow =
                       rule.id === "max_length" &&
                       !passwordEvaluation.withinMaxLength;
@@ -489,13 +578,16 @@ export function SignupForm() {
                 <Checkbox
                   id="signup-consent"
                   checked={consentAccepted}
+                  disabled={isSubmitting}
                   onCheckedChange={(checked) => {
                     setConsentAccepted(checked === true);
                     clearFieldError("consent");
                   }}
                   aria-invalid={Boolean(errors.consent)}
                   aria-describedby={
-                    errors.consent ? "signup-consent-error" : "signup-consent-note"
+                    errors.consent
+                      ? "signup-consent-error"
+                      : "signup-consent-note"
                   }
                   className="mt-0.5 size-5 scroll-mt-24 rounded-[5px]"
                 />
@@ -534,9 +626,15 @@ export function SignupForm() {
 
             <Button
               type="submit"
+              disabled={isSubmitting}
+              aria-busy={isSubmitting}
               className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg px-4 text-sm font-semibold"
             >
-              <span>Create Owner Account &amp; Set Up MFA</span>
+              <span>
+                {isSubmitting
+                  ? "Creating Account & Preparing MFA..."
+                  : "Create Owner Account & Set Up MFA"}
+              </span>
               <ArrowRight className="size-4" aria-hidden="true" />
             </Button>
           </form>

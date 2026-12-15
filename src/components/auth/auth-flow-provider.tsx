@@ -1,275 +1,274 @@
 "use client";
 
 import * as React from "react";
-import {
-  createMockRegisteredPasskey,
-  SAMPLE_ENROLLED_PASSKEY,
-  SAMPLE_PENDING_OWNER,
-  SESSION_GOVERNANCE_POLICY,
-  type AuthFlowMode,
-  type MfaMethod,
-  type PendingAuthUser,
-  type SyntheticPasskeyRecord,
-  type VerifiedSessionRecord,
-} from "@/lib/fixtures/auth";
+import type { SessionContextDto } from "@/lib/authz";
+import type { AuthFlowMode, MfaMethod } from "@/lib/fixtures/auth";
+
+export interface LivePendingAccount {
+  readonly fullName: string;
+  readonly email: string;
+  readonly orgName: string;
+  readonly roleLabel: string;
+}
+
+export interface LiveTotpEnrollment {
+  readonly totpUri: string;
+  readonly manualSecret: string;
+  readonly backupCodes: readonly string[];
+}
 
 export interface StartOwnerEnrollmentInput {
   readonly fullName: string;
   readonly email: string;
   readonly orgName: string;
+  readonly enrollment?: LiveTotpEnrollment | null;
 }
 
-export type TotpVerificationResult =
-  | { readonly ok: true; readonly session: VerifiedSessionRecord }
-  | {
-      readonly ok: false;
-      readonly reason: "INVALID_FORMAT" | "REPLAYED_CODE";
-      readonly message: string;
-    };
+export interface StartReturningVerificationInput {
+  readonly email: string;
+  readonly fullName?: string;
+  readonly orgName?: string;
+  readonly roleLabel?: string;
+  readonly twoFactorMethods?: readonly string[];
+}
 
 export interface AuthFlowContextValue {
   readonly flowMode: AuthFlowMode | null;
-  readonly pendingUser: PendingAuthUser | null;
+  readonly pendingAccount: LivePendingAccount | null;
   readonly mfaMethod: MfaMethod;
-  readonly usedTotpCodes: readonly string[];
-  readonly enrolledPasskey: SyntheticPasskeyRecord | null;
-  readonly verifiedSession: VerifiedSessionRecord | null;
+  readonly totpEnrollment: LiveTotpEnrollment | null;
+  readonly twoFactorMethods: readonly string[];
+  readonly sessionContext: SessionContextDto | null;
+  readonly verifiedFactor: MfaMethod | null;
   readonly startOwnerEnrollment: (input: StartOwnerEnrollmentInput) => void;
+  readonly setTotpEnrollment: (enrollment: LiveTotpEnrollment | null) => void;
   readonly startReturningVerification: (
-    user?: Partial<PendingAuthUser>,
+    input: StartReturningVerificationInput,
     preferredMethod?: MfaMethod
   ) => void;
   readonly selectFlowMode: (mode: AuthFlowMode) => void;
   readonly setMfaMethod: (method: MfaMethod) => void;
-  readonly verifyTotpCode: (
-    rawCode: string,
-    activeMode: AuthFlowMode
-  ) => TotpVerificationResult;
-  readonly verifyWithPasskey: (activeMode: AuthFlowMode) => VerifiedSessionRecord;
-  readonly rechallengeMfa: () => void;
+  readonly completeLiveVerification: (
+    context: SessionContextDto,
+    factor: MfaMethod
+  ) => void;
+  readonly refreshSessionContext: () => Promise<SessionContextDto | null>;
+  readonly clearVerifiedStateForRechallenge: () => void;
   readonly resetAuthFlow: () => void;
 }
 
 const AuthFlowContext = React.createContext<AuthFlowContextValue | null>(null);
 
-const SIX_DIGIT_CODE_PATTERN = /^\d{6}$/;
+/**
+ * Extracts the Base32 `secret` query parameter from an `otpauth://totp/...` URI
+ * for manual authenticator entry.
+ */
+export function extractManualSecretFromTotpUri(totpUri: string): string {
+  try {
+    const parsed = new URL(totpUri);
+    const secret = parsed.searchParams.get("secret")?.trim();
+    return secret || "";
+  } catch {
+    const match = /[?&]secret=([^&]+)/i.exec(totpUri);
+    return match ? decodeURIComponent(match[1]) : "";
+  }
+}
+
+/**
+ * Queries `GET /api/auth/session-context` without browser caching to resolve
+ * the authenticated user's verified role, AAL level, active organization, and
+ * authorized home route.
+ */
+export async function fetchSessionContext(): Promise<SessionContextDto | null> {
+  try {
+    const response = await fetch("/api/auth/session-context", {
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: {
+        Accept: "application/json",
+      },
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const data: unknown = await response.json();
+    if (
+      data &&
+      typeof data === "object" &&
+      "authenticated" in data &&
+      (data as { authenticated?: unknown }).authenticated === true
+    ) {
+      return data as SessionContextDto;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Strictly in-memory authentication and AAL2 MFA flow provider.
  * Never persists credentials, PII, MFA codes, or session data to
- * localStorage, sessionStorage, cookies, or URL query parameters (ASVS V14.2.1).
+ * `localStorage`, `sessionStorage`, or URL query parameters (ASVS V14.2.1).
  */
 export function AuthFlowProvider({ children }: { children: React.ReactNode }) {
   const [flowMode, setFlowModeState] = React.useState<AuthFlowMode | null>(null);
-  const [pendingUser, setPendingUser] = React.useState<PendingAuthUser | null>(
+  const [pendingAccount, setPendingAccount] =
+    React.useState<LivePendingAccount | null>(null);
+  const [mfaMethod, setMfaMethodState] = React.useState<MfaMethod>("TOTP");
+  const [totpEnrollment, setTotpEnrollmentState] =
+    React.useState<LiveTotpEnrollment | null>(null);
+  const [twoFactorMethods, setTwoFactorMethods] = React.useState<
+    readonly string[]
+  >(["totp"]);
+  const [sessionContext, setSessionContext] =
+    React.useState<SessionContextDto | null>(null);
+  const [verifiedFactor, setVerifiedFactor] = React.useState<MfaMethod | null>(
     null
   );
-  const [mfaMethod, setMfaMethodState] = React.useState<MfaMethod>("TOTP");
-  const [usedTotpCodes, setUsedTotpCodes] = React.useState<string[]>([]);
-  const [enrolledPasskey, setEnrolledPasskey] =
-    React.useState<SyntheticPasskeyRecord | null>(null);
-  const [verifiedSession, setVerifiedSession] =
-    React.useState<VerifiedSessionRecord | null>(null);
 
   const startOwnerEnrollment = React.useCallback(
     (input: StartOwnerEnrollmentInput) => {
-      const nextUser: PendingAuthUser = {
-        usr_id: "usr_demo_owner_002",
-        org_id: "org_demo_workspace_002",
-        mem_id: "mem_demo_owner_002",
+      setPendingAccount({
         fullName: input.fullName.trim(),
         email: input.email.trim().toLowerCase(),
         orgName: input.orgName.trim(),
-        role: "ORG_OWNER",
-      };
-
-      setPendingUser(nextUser);
+        roleLabel: "ORG_OWNER",
+      });
       setFlowModeState("ENROLL_OWNER");
       setMfaMethodState("TOTP");
-      setEnrolledPasskey(null);
-      setVerifiedSession(null);
+      setTotpEnrollmentState(input.enrollment ?? null);
+      setVerifiedFactor(null);
+    },
+    []
+  );
+
+  const setTotpEnrollment = React.useCallback(
+    (enrollment: LiveTotpEnrollment | null) => {
+      setTotpEnrollmentState(enrollment);
     },
     []
   );
 
   const startReturningVerification = React.useCallback(
-    (user?: Partial<PendingAuthUser>, preferredMethod: MfaMethod = "TOTP") => {
-      const nextUser: PendingAuthUser = {
-        ...SAMPLE_PENDING_OWNER,
-        ...user,
-        email: (user?.email ?? SAMPLE_PENDING_OWNER.email).trim().toLowerCase(),
-        role: "ORG_OWNER",
-      };
-
-      setPendingUser(nextUser);
+    (
+      input: StartReturningVerificationInput,
+      preferredMethod: MfaMethod = "TOTP"
+    ) => {
+      setPendingAccount({
+        fullName: input.fullName?.trim() || input.email.trim().toLowerCase(),
+        email: input.email.trim().toLowerCase(),
+        orgName: input.orgName?.trim() || "Loombrace Workspace",
+        roleLabel: input.roleLabel || "AAL2 Account",
+      });
       setFlowModeState("VERIFY_RETURNING");
       setMfaMethodState(preferredMethod);
-      setEnrolledPasskey(SAMPLE_ENROLLED_PASSKEY);
-      setVerifiedSession(null);
+      setTwoFactorMethods(
+        input.twoFactorMethods && input.twoFactorMethods.length > 0
+          ? input.twoFactorMethods
+          : ["totp"]
+      );
+      setTotpEnrollmentState(null);
+      setSessionContext(null);
+      setVerifiedFactor(null);
     },
     []
   );
 
   const selectFlowMode = React.useCallback((mode: AuthFlowMode) => {
     setFlowModeState(mode);
-    setPendingUser((current) => current ?? SAMPLE_PENDING_OWNER);
-    setVerifiedSession(null);
-    if (mode === "VERIFY_RETURNING") {
-      setEnrolledPasskey((current) => current ?? SAMPLE_ENROLLED_PASSKEY);
-    } else {
-      setEnrolledPasskey(null);
-    }
+    setVerifiedFactor(null);
   }, []);
 
   const setMfaMethod = React.useCallback((method: MfaMethod) => {
     setMfaMethodState(method);
   }, []);
 
-  const verifyTotpCode = React.useCallback(
-    (rawCode: string, activeMode: AuthFlowMode): TotpVerificationResult => {
-      const normalized = rawCode.replace(/\s+/g, "");
-
-      if (!SIX_DIGIT_CODE_PATTERN.test(normalized)) {
-        return {
-          ok: false,
-          reason: "INVALID_FORMAT",
-          message:
-            "Enter the 6-digit numeric code from your authenticator app.",
-        };
-      }
-
-      if (usedTotpCodes.includes(normalized)) {
-        return {
-          ok: false,
-          reason: "REPLAYED_CODE",
-          message:
-            "This verification code has already been used. Each 30-second authenticator code is single-use — wait for the next code and try again.",
-        };
-      }
-
-      const activeUser = pendingUser ?? SAMPLE_PENDING_OWNER;
-      const session: VerifiedSessionRecord = {
-        ses_id:
-          activeMode === "ENROLL_OWNER"
-            ? "ses_demo_enroll_001"
-            : "ses_demo_return_001",
-        usr_id: activeUser.usr_id,
-        org_id: activeUser.org_id,
-        mem_id: activeUser.mem_id,
-        mem_role: activeUser.role,
-        usr_full_name: activeUser.fullName,
-        usr_email: activeUser.email,
-        org_name: activeUser.orgName,
-        ses_aal_level: SESSION_GOVERNANCE_POLICY.ses_aal_requirement,
-        ses_mfa_method: "TOTP",
-        ses_flow_origin: activeMode,
-        ses_max_duration_hours: SESSION_GOVERNANCE_POLICY.ses_max_duration_hours,
-        ses_idle_timeout_minutes:
-          SESSION_GOVERNANCE_POLICY.ses_idle_timeout_minutes,
-        ses_next_destination:
-          activeMode === "ENROLL_OWNER" ? "/setup" : "/dashboard",
-      };
-
-      setUsedTotpCodes((prev) => [...prev, normalized]);
-      setPendingUser(activeUser);
-      setFlowModeState(activeMode);
-      setMfaMethodState("TOTP");
-      setVerifiedSession(session);
-
-      return { ok: true, session };
+  const completeLiveVerification = React.useCallback(
+    (context: SessionContextDto, factor: MfaMethod) => {
+      setSessionContext(context);
+      setVerifiedFactor(factor);
+      setPendingAccount({
+        fullName: context.user.name,
+        email: context.user.email,
+        orgName: context.organization?.name ?? "Platform Control Plane",
+        roleLabel: context.role.groupCode,
+      });
     },
-    [pendingUser, usedTotpCodes]
+    []
   );
 
-  const verifyWithPasskey = React.useCallback(
-    (activeMode: AuthFlowMode): VerifiedSessionRecord => {
-      const activeUser = pendingUser ?? SAMPLE_PENDING_OWNER;
-      const passkey =
-        activeMode === "ENROLL_OWNER"
-          ? createMockRegisteredPasskey(activeUser.usr_id)
-          : enrolledPasskey ?? SAMPLE_ENROLLED_PASSKEY;
+  const refreshSessionContext =
+    React.useCallback(async (): Promise<SessionContextDto | null> => {
+      const ctx = await fetchSessionContext();
+      setSessionContext(ctx);
+      if (ctx) {
+        setPendingAccount((current) => ({
+          fullName: ctx.user.name,
+          email: ctx.user.email,
+          orgName:
+            ctx.organization?.name ??
+            current?.orgName ??
+            (ctx.role.kind === "PLATFORM_SUPERADMIN"
+              ? "Platform Control Plane"
+              : "Loombrace Workspace"),
+          roleLabel: ctx.role.groupCode,
+        }));
+      }
+      return ctx;
+    }, []);
 
-      const session: VerifiedSessionRecord = {
-        ses_id:
-          activeMode === "ENROLL_OWNER"
-            ? "ses_demo_passkey_enroll_001"
-            : "ses_demo_passkey_return_001",
-        usr_id: activeUser.usr_id,
-        org_id: activeUser.org_id,
-        mem_id: activeUser.mem_id,
-        mem_role: activeUser.role,
-        usr_full_name: activeUser.fullName,
-        usr_email: activeUser.email,
-        org_name: activeUser.orgName,
-        ses_aal_level: SESSION_GOVERNANCE_POLICY.ses_aal_requirement,
-        ses_mfa_method: "PASSKEY",
-        ses_flow_origin: activeMode,
-        ses_max_duration_hours: SESSION_GOVERNANCE_POLICY.ses_max_duration_hours,
-        ses_idle_timeout_minutes:
-          SESSION_GOVERNANCE_POLICY.ses_idle_timeout_minutes,
-        ses_next_destination:
-          activeMode === "ENROLL_OWNER" ? "/setup" : "/dashboard",
-        pky_device_type: passkey.pky_device_type,
-      };
-
-      setPendingUser(activeUser);
-      setFlowModeState(activeMode);
-      setMfaMethodState("PASSKEY");
-      setEnrolledPasskey(passkey);
-      setVerifiedSession(session);
-
-      return session;
-    },
-    [enrolledPasskey, pendingUser]
-  );
-
-  const rechallengeMfa = React.useCallback(() => {
-    setVerifiedSession(null);
+  const clearVerifiedStateForRechallenge = React.useCallback(() => {
+    setVerifiedFactor(null);
     setFlowModeState("VERIFY_RETURNING");
-    setPendingUser((current) => current ?? SAMPLE_PENDING_OWNER);
-    setEnrolledPasskey((current) => current ?? SAMPLE_ENROLLED_PASSKEY);
   }, []);
 
   const resetAuthFlow = React.useCallback(() => {
     setFlowModeState(null);
-    setPendingUser(null);
+    setPendingAccount(null);
     setMfaMethodState("TOTP");
-    setUsedTotpCodes([]);
-    setEnrolledPasskey(null);
-    setVerifiedSession(null);
+    setTotpEnrollmentState(null);
+    setTwoFactorMethods(["totp"]);
+    setSessionContext(null);
+    setVerifiedFactor(null);
   }, []);
 
   const value = React.useMemo<AuthFlowContextValue>(
     () => ({
       flowMode,
-      pendingUser,
+      pendingAccount,
       mfaMethod,
-      usedTotpCodes,
-      enrolledPasskey,
-      verifiedSession,
+      totpEnrollment,
+      twoFactorMethods,
+      sessionContext,
+      verifiedFactor,
       startOwnerEnrollment,
+      setTotpEnrollment,
       startReturningVerification,
       selectFlowMode,
       setMfaMethod,
-      verifyTotpCode,
-      verifyWithPasskey,
-      rechallengeMfa,
+      completeLiveVerification,
+      refreshSessionContext,
+      clearVerifiedStateForRechallenge,
       resetAuthFlow,
     }),
     [
       flowMode,
-      pendingUser,
+      pendingAccount,
       mfaMethod,
-      usedTotpCodes,
-      enrolledPasskey,
-      verifiedSession,
+      totpEnrollment,
+      twoFactorMethods,
+      sessionContext,
+      verifiedFactor,
       startOwnerEnrollment,
+      setTotpEnrollment,
       startReturningVerification,
       selectFlowMode,
       setMfaMethod,
-      verifyTotpCode,
-      verifyWithPasskey,
-      rechallengeMfa,
+      completeLiveVerification,
+      refreshSessionContext,
+      clearVerifiedStateForRechallenge,
       resetAuthFlow,
     ]
   );

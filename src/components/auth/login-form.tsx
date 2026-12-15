@@ -17,7 +17,10 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { useAuthFlow } from "@/components/auth/auth-flow-provider";
+import {
+  fetchSessionContext,
+  useAuthFlow,
+} from "@/components/auth/auth-flow-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,14 +32,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import {
-  isValidEmailSyntax,
-  validatePassword,
-} from "@/lib/auth/password-policy";
-import {
-  SAMPLE_PENDING_OWNER,
-  SAMPLE_RETURNING_OWNER_USER,
-} from "@/lib/fixtures/auth";
+import { isValidEmailSyntax } from "@/lib/auth/password-policy";
+import { authClient } from "@/lib/auth-client";
+import { SAMPLE_RETURNING_OWNER_USER } from "@/lib/fixtures/auth";
 import { cn } from "@/lib/utils";
 
 const INVALID_CREDENTIALS_MESSAGE =
@@ -47,18 +45,25 @@ const INPUT_CLASS =
 
 export function LoginForm() {
   const router = useRouter();
-  const { pendingUser, startReturningVerification } = useAuthFlow();
+  const {
+    startOwnerEnrollment,
+    startReturningVerification,
+    completeLiveVerification,
+  } = useAuthFlow();
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [isPasskeyPending, setIsPasskeyPending] = React.useState(false);
   const [helperAnnouncement, setHelperAnnouncement] = React.useState("");
 
   // Collapsible Forgot Password recovery panel
   const [forgotOpen, setForgotOpen] = React.useState(false);
   const [recoveryEmail, setRecoveryEmail] = React.useState("");
   const [recoveryError, setRecoveryError] = React.useState<string | null>(null);
+  const [recoverySubmitting, setRecoverySubmitting] = React.useState(false);
   const [recoverySubmitted, setRecoverySubmitted] = React.useState(false);
 
   const passwordInputRef = React.useRef<HTMLInputElement>(null);
@@ -67,48 +72,146 @@ export function LoginForm() {
     setEmail(SAMPLE_RETURNING_OWNER_USER.usr_email);
     setAuthError(null);
     setHelperAnnouncement(
-      `Filled sample owner email ${SAMPLE_RETURNING_OWNER_USER.usr_email}. Enter any 8+ character passphrase or sign in with Passkey.`
+      `Filled sample owner email ${SAMPLE_RETURNING_OWNER_USER.usr_email}. Enter your account passphrase or sign in with Passkey.`
     );
     passwordInputRef.current?.focus();
   };
 
-  const handlePasswordSignIn = (event: React.FormEvent<HTMLFormElement>) => {
+  const handlePasswordSignIn = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
+    if (isSubmitting || isPasskeyPending) return;
 
     const normalizedEmail = email.trim().toLowerCase();
-    const recognizedEmails = new Set<string>([
-      SAMPLE_RETURNING_OWNER_USER.usr_email.toLowerCase(),
-    ]);
-
-    if (pendingUser?.email) {
-      recognizedEmails.add(pendingUser.email.toLowerCase());
-    }
-
-    const passwordCheck = validatePassword(password, { requiresMfa: true });
-    const emailRecognized =
-      isValidEmailSyntax(normalizedEmail) &&
-      recognizedEmails.has(normalizedEmail);
-
-    if (!emailRecognized || !passwordCheck.valid) {
+    if (!isValidEmailSyntax(normalizedEmail) || password.length === 0) {
       setAuthError(INVALID_CREDENTIALS_MESSAGE);
       return;
     }
 
     setAuthError(null);
+    setIsSubmitting(true);
+    setHelperAnnouncement("Signing in and checking session requirements.");
 
-    const matchedUser =
-      pendingUser && pendingUser.email.toLowerCase() === normalizedEmail
-        ? pendingUser
-        : SAMPLE_PENDING_OWNER;
+    try {
+      const result = await authClient.signIn.email({
+        email: normalizedEmail,
+        password,
+      });
 
-    startReturningVerification(matchedUser, "TOTP");
-    router.push("/mfa-verify");
+      if (result.error) {
+        if (result.error.status === 429) {
+          setAuthError(
+            "Too many sign-in attempts. Wait briefly before trying again."
+          );
+        } else {
+          setAuthError(INVALID_CREDENTIALS_MESSAGE);
+        }
+        return;
+      }
+
+      const payload = result.data as
+        | { twoFactorRedirect?: boolean; twoFactorMethods?: string[] }
+        | null
+        | undefined;
+
+      // Clear plaintext password from component state immediately
+      setPassword("");
+
+      if (payload?.twoFactorRedirect) {
+        startReturningVerification(
+          {
+            email: normalizedEmail,
+            twoFactorMethods: payload.twoFactorMethods,
+          },
+          "TOTP"
+        );
+        setHelperAnnouncement(
+          "Password accepted. Proceeding to two-factor verification."
+        );
+        router.push("/mfa-verify");
+        return;
+      }
+
+      const sessionContext = await fetchSessionContext();
+      if (!sessionContext) {
+        setAuthError(
+          "Sign-in succeeded, but your active workspace membership could not be loaded. Please try again."
+        );
+        return;
+      }
+
+      // Mandatory AAL2 roles must complete enrollment if MFA is not yet verified
+      if (
+        sessionContext.session.requiresAal2 &&
+        !sessionContext.session.isAal2
+      ) {
+        startOwnerEnrollment({
+          fullName: sessionContext.user.name,
+          email: sessionContext.user.email,
+          orgName:
+            sessionContext.organization?.name ?? "Loombrace Organization",
+          enrollment: null,
+        });
+        setHelperAnnouncement(
+          "Two-factor protection is required for your role. Redirecting to AAL2 setup."
+        );
+        router.push("/mfa-verify");
+        return;
+      }
+
+      completeLiveVerification(sessionContext, "TOTP");
+      setHelperAnnouncement(
+        `Signed in as ${sessionContext.user.name} (${sessionContext.role.groupCode}). Navigating to ${sessionContext.homeRoute}.`
+      );
+      router.push(sessionContext.homeRoute);
+      router.refresh();
+    } catch {
+      setAuthError(
+        "Unable to reach the authentication service. Confirm your connection and try again."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handlePasskeySignIn = () => {
+  const handlePasskeySignIn = async () => {
+    if (isSubmitting || isPasskeyPending) return;
     setAuthError(null);
-    startReturningVerification(SAMPLE_PENDING_OWNER, "PASSKEY");
-    router.push("/mfa-verify");
+    setIsPasskeyPending(true);
+    setHelperAnnouncement("Opening WebAuthn Passkey prompt.");
+
+    try {
+      const result = await authClient.signIn.passkey();
+      if (result.error) {
+        setAuthError(
+          result.error.message ||
+            "Passkey verification was cancelled or no enrolled passkey matched this device."
+        );
+        return;
+      }
+
+      const sessionContext = await fetchSessionContext();
+      if (!sessionContext) {
+        setAuthError(
+          "Passkey verified, but your active session context could not be loaded. Please try again."
+        );
+        return;
+      }
+
+      completeLiveVerification(sessionContext, "PASSKEY");
+      setHelperAnnouncement(
+        `Signed in via Passkey as ${sessionContext.user.name}. Navigating to ${sessionContext.homeRoute}.`
+      );
+      router.push(sessionContext.homeRoute);
+      router.refresh();
+    } catch {
+      setAuthError(
+        "WebAuthn Passkey authentication is unavailable or was cancelled in this browser."
+      );
+    } finally {
+      setIsPasskeyPending(false);
+    }
   };
 
   const handleToggleForgot = () => {
@@ -122,8 +225,11 @@ export function LoginForm() {
     setRecoveryError(null);
   };
 
-  const handleRecoverySubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleRecoverySubmit = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
+    if (recoverySubmitting) return;
 
     if (!isValidEmailSyntax(recoveryEmail)) {
       setRecoveryError("Enter a valid work email address.");
@@ -132,7 +238,22 @@ export function LoginForm() {
     }
 
     setRecoveryError(null);
-    setRecoverySubmitted(true);
+    setRecoverySubmitting(true);
+    try {
+      const redirectTo =
+        typeof window !== "undefined"
+          ? `${window.location.origin}/login`
+          : "/login";
+      await authClient.requestPasswordReset({
+        email: recoveryEmail.trim().toLowerCase(),
+        redirectTo,
+      });
+    } catch {
+      // Non-enumerating confirmation regardless of account existence (ASVS V6.4.3)
+    } finally {
+      setRecoverySubmitting(false);
+      setRecoverySubmitted(true);
+    }
   };
 
   return (
@@ -166,7 +287,7 @@ export function LoginForm() {
         </CardHeader>
 
         <CardContent className="space-y-5 pt-2">
-          {/* Quick synthetic owner prefill helper for evaluators */}
+          {/* Quick sample email prefill helper for evaluators */}
           <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-surface-subtle/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-0.5 text-xs">
               <p className="flex items-center gap-1.5 font-semibold text-foreground">
@@ -174,13 +295,13 @@ export function LoginForm() {
                   className="size-3.5 shrink-0 text-primary"
                   aria-hidden="true"
                 />
-                <span>Evaluation sample owner</span>
+                <span>Seeded owner account</span>
               </p>
               <p className="text-muted-foreground">
                 <span className="font-mono text-foreground">
                   {SAMPLE_RETURNING_OWNER_USER.usr_email}
                 </span>{" "}
-                · enter any 8+ char passphrase or use Passkey
+                · sign in with your account passphrase or Passkey
               </p>
             </div>
             <Button
@@ -224,6 +345,7 @@ export function LoginForm() {
                 type="email"
                 autoComplete="username"
                 required
+                disabled={isSubmitting || isPasskeyPending}
                 value={email}
                 onChange={(event) => {
                   setEmail(event.target.value);
@@ -270,6 +392,7 @@ export function LoginForm() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   required
+                  disabled={isSubmitting || isPasskeyPending}
                   value={password}
                   onChange={(event) => {
                     setPassword(event.target.value);
@@ -300,9 +423,11 @@ export function LoginForm() {
 
             <Button
               type="submit"
+              disabled={isSubmitting || isPasskeyPending}
+              aria-busy={isSubmitting}
               className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg px-4 text-sm font-semibold"
             >
-              <span>Continue to Two-Factor Verification</span>
+              <span>{isSubmitting ? "Signing In..." : "Sign In"}</span>
               <ArrowRight className="size-4" aria-hidden="true" />
             </Button>
           </form>
@@ -361,6 +486,7 @@ export function LoginForm() {
                     name="recoveryEmail"
                     type="email"
                     autoComplete="email"
+                    disabled={recoverySubmitting}
                     value={recoveryEmail}
                     onChange={(event) => {
                       setRecoveryEmail(event.target.value);
@@ -391,9 +517,13 @@ export function LoginForm() {
                 <Button
                   type="submit"
                   variant="outline"
+                  disabled={recoverySubmitting}
+                  aria-busy={recoverySubmitting}
                   className="min-h-11 min-w-11 w-full scroll-mt-24 rounded-lg border-border-strong bg-card px-4 text-sm font-medium text-foreground"
                 >
-                  Send Recovery Link
+                  {recoverySubmitting
+                    ? "Sending Recovery Link..."
+                    : "Send Recovery Link"}
                 </Button>
               </form>
 
@@ -428,6 +558,8 @@ export function LoginForm() {
           <Button
             type="button"
             variant="outline"
+            disabled={isSubmitting || isPasskeyPending}
+            aria-busy={isPasskeyPending}
             onClick={handlePasskeySignIn}
             className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted/60"
           >
@@ -435,7 +567,11 @@ export function LoginForm() {
               className="size-4 text-brand-teal"
               aria-hidden="true"
             />
-            <span>Sign in with Passkey</span>
+            <span>
+              {isPasskeyPending
+                ? "Verifying Passkey..."
+                : "Sign in with Passkey"}
+            </span>
           </Button>
         </CardContent>
 
