@@ -1,0 +1,341 @@
+#!/usr/bin/env node
+/**
+ * Loombrace Windows/Neon-Compatible PostgreSQL Bootstrap & RLS Verification Script.
+ *
+ * Modes:
+ *   --apply       Applies init-roles.sql, Drizzle migrations, 0001_rls_force_and_triggers.sql,
+ *                 and runs the full security verification suite.
+ *   --verify-only Runs the read-only + rolled-back transaction RLS verification suite.
+ *
+ * Zero native `psql` dependency; never prints DATABASE_URL or credentials.
+ */
+
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { migrate } from "drizzle-orm/postgres-js/migrator";
+import postgres from "postgres";
+
+const GLOBAL_AUTH_TABLES = [
+  "users",
+  "sessions",
+  "accounts",
+  "verifications",
+  "two_factors",
+  "passkeys",
+];
+
+const TENANT_RLS_TABLES = [
+  "organizations",
+  "organization_domains",
+  "organization_entitlements",
+  "subscriptions",
+  "org_units",
+  "permission_groups",
+  "organization_memberships",
+  "membership_group_scopes",
+  "employees",
+  "it_provisioning_tickets",
+  "document_templates",
+  "employee_documents",
+  "esign_envelopes",
+  "shift_policies",
+  "shift_schedules",
+  "attendance_logs",
+  "break_logs",
+  "probation_templates",
+  "probation_plans",
+  "employee_evaluations",
+  "security_incidents",
+  "audit_logs",
+  "outbox_jobs",
+];
+
+const ALL_EXPECTED_TABLES = [...GLOBAL_AUTH_TABLES, ...TENANT_RLS_TABLES];
+
+const EXPECTED_TRIGGERS = [
+  "trg_audit_logs_immutable",
+  "trg_probation_criteria_lock",
+  "trg_protect_last_org_owner",
+];
+
+function redactConnectionStrings(text) {
+  return String(text ?? "").replace(
+    /postgres(?:ql)?:\/\/[^\s'"]+/gi,
+    "postgresql://[REDACTED]"
+  );
+}
+
+function requiresTls(connectionUrl) {
+  try {
+    const parsed = new URL(connectionUrl);
+    const sslMode = parsed.searchParams.get("sslmode")?.toLowerCase();
+    return (
+      sslMode === "require" ||
+      sslMode === "verify-ca" ||
+      sslMode === "verify-full"
+    );
+  } catch {
+    return /sslmode=(?:require|verify-ca|verify-full)/i.test(connectionUrl);
+  }
+}
+
+function describeDatabaseHost(connectionUrl) {
+  try {
+    const parsed = new URL(connectionUrl);
+    const dbName = parsed.pathname.replace(/^\//, "") || "(default)";
+    return `${parsed.hostname}/${dbName}`;
+  } catch {
+    return "(configured database)";
+  }
+}
+
+async function verifyDatabase(sql) {
+  const failures = [];
+
+  // 1. Assert loombrace_app role exists with rolbypassrls = false, rolsuper = false, rolcanlogin = false
+  const roleRows = await sql`
+    SELECT rolname, rolbypassrls, rolsuper, rolcanlogin
+    FROM pg_roles
+    WHERE rolname = 'loombrace_app'
+  `;
+  if (roleRows.length !== 1) {
+    failures.push("Role 'loombrace_app' does not exist in pg_roles.");
+  } else {
+    const role = roleRows[0];
+    if (role.rolbypassrls !== false) {
+      failures.push(
+        `Role 'loombrace_app' has rolbypassrls=${String(role.rolbypassrls)} (expected false).`
+      );
+    }
+    if (role.rolsuper !== false) {
+      failures.push(
+        `Role 'loombrace_app' has rolsuper=${String(role.rolsuper)} (expected false).`
+      );
+    }
+    if (role.rolcanlogin !== false) {
+      failures.push(
+        `Role 'loombrace_app' has rolcanlogin=${String(role.rolcanlogin)} (expected false).`
+      );
+    }
+  }
+
+  // 2. Assert all 29 expected tables exist in public
+  const tableRows = await sql`
+    SELECT table_name
+    FROM information_schema.tables
+    WHERE table_schema = 'public'
+      AND table_type = 'BASE TABLE'
+  `;
+  const existingTables = new Set(tableRows.map((row) => row.table_name));
+  const missingTables = ALL_EXPECTED_TABLES.filter(
+    (name) => !existingTables.has(name)
+  );
+  if (missingTables.length > 0) {
+    failures.push(
+      `Missing expected public tables (${missingTables.length}): ${missingTables.join(", ")}`
+    );
+  }
+
+  // 3. Assert all 23 tenant tables have relrowsecurity = true AND relforcerowsecurity = true
+  //    and the 6 global Better Auth tables remain outside RLS.
+  const rlsRows = await sql`
+    SELECT c.relname AS table_name, c.relrowsecurity, c.relforcerowsecurity
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind = 'r'
+  `;
+  const rlsByTable = new Map(rlsRows.map((row) => [row.table_name, row]));
+
+  const badRlsTenantTables = [];
+  for (const tableName of TENANT_RLS_TABLES) {
+    const entry = rlsByTable.get(tableName);
+    if (!entry || entry.relrowsecurity !== true || entry.relforcerowsecurity !== true) {
+      badRlsTenantTables.push(tableName);
+    }
+  }
+  if (badRlsTenantTables.length > 0) {
+    failures.push(
+      `Tenant tables missing ENABLE+FORCE RLS (${badRlsTenantTables.length}): ${badRlsTenantTables.join(", ")}`
+    );
+  }
+
+  const unexpectedRlsGlobalTables = GLOBAL_AUTH_TABLES.filter((tableName) => {
+    const entry = rlsByTable.get(tableName);
+    return entry && (entry.relrowsecurity === true || entry.relforcerowsecurity === true);
+  });
+  if (unexpectedRlsGlobalTables.length > 0) {
+    failures.push(
+      `Global Better Auth tables unexpectedly have RLS enabled: ${unexpectedRlsGlobalTables.join(", ")}`
+    );
+  }
+
+  // 4. Assert all 3 security/continuity triggers exist
+  const triggerRows = await sql`
+    SELECT t.tgname AS trigger_name
+    FROM pg_trigger t
+    JOIN pg_class c ON c.oid = t.tgrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND NOT t.tgisinternal
+  `;
+  const existingTriggers = new Set(triggerRows.map((row) => row.trigger_name));
+  const missingTriggers = EXPECTED_TRIGGERS.filter(
+    (name) => !existingTriggers.has(name)
+  );
+  if (missingTriggers.length > 0) {
+    failures.push(`Missing triggers: ${missingTriggers.join(", ")}`);
+  }
+
+  // 5. Assert append-only privilege revokes on public.audit_logs
+  const privRows = await sql`
+    SELECT
+      has_table_privilege('loombrace_app', 'public.audit_logs', 'SELECT') AS can_select,
+      has_table_privilege('loombrace_app', 'public.audit_logs', 'INSERT') AS can_insert,
+      has_table_privilege('loombrace_app', 'public.audit_logs', 'UPDATE') AS can_update,
+      has_table_privilege('loombrace_app', 'public.audit_logs', 'DELETE') AS can_delete
+  `;
+  const priv = privRows[0];
+  if (
+    !priv ||
+    priv.can_select !== true ||
+    priv.can_insert !== true ||
+    priv.can_update !== false ||
+    priv.can_delete !== false
+  ) {
+    failures.push(
+      `Unexpected loombrace_app privileges on public.audit_logs: SELECT=${String(priv?.can_select)}, INSERT=${String(priv?.can_insert)}, UPDATE=${String(priv?.can_update)}, DELETE=${String(priv?.can_delete)}`
+    );
+  }
+
+  // 6. Assert SET LOCAL ROLE loombrace_app + nil tenant UUID returns 0 rows (default-deny)
+  const ROLLBACK_SENTINEL = Symbol("rls-probe-rollback");
+  let observedOrgRows = -1;
+  try {
+    await sql.begin(async (tx) => {
+      await tx.unsafe("SET LOCAL ROLE loombrace_app");
+      await tx`SELECT set_config('app.bypass_rls', 'off', true)`;
+      await tx`SELECT set_config('app.organization_id', '00000000-0000-0000-0000-000000000000', true)`;
+      const countRows = await tx`
+        SELECT count(*)::int AS cnt
+        FROM public.organizations
+      `;
+      observedOrgRows = Number(countRows[0]?.cnt ?? -1);
+      throw ROLLBACK_SENTINEL;
+    });
+  } catch (err) {
+    if (err !== ROLLBACK_SENTINEL) {
+      failures.push(
+        `SET LOCAL ROLE loombrace_app default-deny probe failed: ${redactConnectionStrings(err?.message ?? err)}`
+      );
+    }
+  }
+
+  if (observedOrgRows !== 0) {
+    failures.push(
+      `Default-deny RLS probe on public.organizations returned ${observedOrgRows} rows (expected 0).`
+    );
+  }
+
+  if (failures.length > 0) {
+    process.stderr.write("RLS verification FAILED:\n");
+    for (const msg of failures) {
+      process.stderr.write(`  - ${msg}\n`);
+    }
+    process.exitCode = 1;
+    return false;
+  }
+
+  process.stdout.write(
+    [
+      "RLS verification PASSED:",
+      "  - Role loombrace_app: rolbypassrls=false, rolsuper=false, rolcanlogin=false",
+      `  - Public tables verified: ${ALL_EXPECTED_TABLES.length}/29 present`,
+      `  - Tenant FORCE RLS verified: ${TENANT_RLS_TABLES.length}/23 enabled+forced (${GLOBAL_AUTH_TABLES.length}/6 global auth tables excluded)`,
+      `  - Triggers verified: ${EXPECTED_TRIGGERS.join(", ")}`,
+      "  - Append-only audit_logs privileges: SELECT=true, INSERT=true, UPDATE=false, DELETE=false",
+      "  - Default-deny probe (SET LOCAL ROLE loombrace_app + nil org UUID): 0 rows from public.organizations",
+    ].join("\n") + "\n"
+  );
+  return true;
+}
+
+async function main() {
+  const args = new Set(process.argv.slice(2));
+  const applyMode = args.has("--apply");
+  const verifyOnlyMode = args.has("--verify-only");
+
+  if ((applyMode && verifyOnlyMode) || (!applyMode && !verifyOnlyMode)) {
+    process.stderr.write(
+      "Usage: node scripts/db-bootstrap.mjs <--apply | --verify-only>\n"
+    );
+    process.exit(1);
+  }
+
+  if (existsSync(".env.local")) {
+    process.loadEnvFile(".env.local");
+  }
+
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (!databaseUrl) {
+    process.stderr.write(
+      "Error: DATABASE_URL is not set. Configure DATABASE_URL in .env.local or your environment.\n"
+    );
+    process.exit(1);
+  }
+
+  const tlsEnabled = requiresTls(databaseUrl);
+  const targetLabel = describeDatabaseHost(databaseUrl);
+
+  const sql = postgres(databaseUrl, {
+    max: 1,
+    prepare: false,
+    idle_timeout: 20,
+    connect_timeout: 15,
+    ssl: tlsEnabled ? "require" : undefined,
+    onnotice: () => {
+      // Suppress verbose Postgres NOTICE messages during idempotent DDL runs
+    },
+  });
+
+  try {
+    process.stdout.write(
+      `Connected target: ${targetLabel} (TLS=${tlsEnabled ? "require" : "disabled"})\n`
+    );
+
+    if (applyMode) {
+      const initRolesPath = path.resolve("docker/postgres/init-roles.sql");
+      const rlsTriggersPath = path.resolve("drizzle/0001_rls_force_and_triggers.sql");
+      const migrationsFolder = path.resolve("drizzle");
+
+      process.stdout.write("1/4 Applying docker/postgres/init-roles.sql...\n");
+      const initRolesSql = readFileSync(initRolesPath, "utf8");
+      await sql.unsafe(initRolesSql);
+
+      process.stdout.write("2/4 Running Drizzle migrations from ./drizzle...\n");
+      const migrationDb = drizzle(sql);
+      await migrate(migrationDb, { migrationsFolder });
+
+      process.stdout.write(
+        "3/4 Applying drizzle/0001_rls_force_and_triggers.sql...\n"
+      );
+      const rlsTriggersSql = readFileSync(rlsTriggersPath, "utf8");
+      await sql.unsafe(rlsTriggersSql);
+
+      process.stdout.write("4/4 Verifying roles, 29 tables, 23 FORCE RLS flags, 3 triggers, and default-deny probe...\n");
+    }
+
+    await verifyDatabase(sql);
+  } catch (err) {
+    process.stderr.write(
+      `Database bootstrap error: ${redactConnectionStrings(err?.message ?? err)}\n`
+    );
+    process.exitCode = 1;
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
+await main();

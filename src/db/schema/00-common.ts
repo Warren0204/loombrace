@@ -1,0 +1,227 @@
+import { sql } from "drizzle-orm";
+import {
+  pgEnum,
+  pgPolicy,
+  pgRole,
+  timestamp,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core";
+
+/**
+ * Least-privileged runtime PostgreSQL role (NOLOGIN, NOBYPASSRLS, NOSUPERUSER).
+ * Provisioned idempotently by `docker/postgres/init-roles.sql`.
+ */
+export const loombraceAppRole = pgRole("loombrace_app").existing();
+
+/**
+ * Standard UTC timestamp column builder (`timestamptz(3)`).
+ */
+export const utcTimestamp = (columnName: string) =>
+  timestamp(columnName, { withTimezone: true, precision: 3 });
+
+/**
+ * Standard tenant-isolation RLS policy applied to all 23 tenant-scoped tables.
+ * Enforces strict default-deny unless `app.bypass_rls = 'on'` (superadmin context)
+ * or `app.organization_id` matches the row's organization UUID column.
+ */
+export function tenantIsolationPolicy(
+  tableName: string,
+  orgIdCol: AnyPgColumn
+) {
+  const predicate = sql`current_setting('app.bypass_rls', true) = 'on' OR ${orgIdCol} = nullif(current_setting('app.organization_id', true), '')::uuid`;
+
+  return pgPolicy(`rls_${tableName}_tenant_isolation`, {
+    as: "permissive",
+    for: "all",
+    to: loombraceAppRole,
+    using: predicate,
+    withCheck: predicate,
+  });
+}
+
+// =============================================================================
+// 24 Canonical PostgreSQL Enums
+// =============================================================================
+
+export const jurisdictionEnum = pgEnum("enum_org_jurisdiction", [
+  "PH",
+  "GLOBAL",
+]);
+
+export const emailPolicyEnum = pgEnum("enum_org_email_policy", [
+  "CORPORATE_DOMAIN_ONLY",
+  "PERSONAL_EMAIL_MFA_REQUIRED",
+]);
+
+export const entitlementStatusEnum = pgEnum("enum_ent_status", [
+  "SANDBOX",
+  "TRIAL_ACTIVE",
+  "GUIDED_PILOT",
+  "SUBSCRIBED_ACTIVE",
+  "PAST_DUE_GRACE",
+  "READ_ONLY_ARCHIVE",
+  "SUSPENDED",
+]);
+
+export const billingProviderEnum = pgEnum("enum_sub_provider", [
+  "HITPAY",
+  "PADDLE",
+  "OFFLINE_INVOICE",
+]);
+
+export const accessLevelEnum = pgEnum("enum_mem_access_level", [
+  "ORG_OWNER",
+  "PEOPLE_ADMIN",
+  "PEOPLE_MANAGER",
+  "EMPLOYEE",
+  "PRE_BOARDING",
+]);
+
+export const membershipStatusEnum = pgEnum("enum_mem_status", [
+  "INVITED",
+  "ACTIVE",
+  "SUSPENDED",
+  "TERMINATED",
+]);
+
+export const scopeTypeEnum = pgEnum("enum_mgs_scope_type", [
+  "ALL",
+  "ASSIGNED_OU",
+  "DIRECT_AND_INDIRECT",
+  "DIRECT_ONLY",
+  "SELF",
+]);
+
+export const employmentTypeEnum = pgEnum("enum_emp_type", [
+  "PROBATIONARY",
+  "REGULAR",
+  "PROJECT_FIXED",
+  "CONTRACTOR",
+]);
+
+export const employeeLifecycleEnum = pgEnum("enum_emp_lifecycle", [
+  "PRE_BOARDING",
+  "READY_FOR_DAY1",
+  "ACTIVE",
+  "TERMINATED",
+]);
+
+export const itTicketStatusEnum = pgEnum("enum_itp_status", [
+  "QUEUED",
+  "SENT",
+  "FULFILLED",
+  "CANCELLED",
+]);
+
+export const docCategoryEnum = pgEnum("enum_doc_category", [
+  "GOV_SSS",
+  "GOV_PHILHEALTH",
+  "GOV_PAGIBIG",
+  "GOV_TIN_BIR1902",
+  "GOV_BIR2316",
+  "GOV_PSA",
+  "GOV_NBI",
+  "HEALTH_PEME",
+  "CONTRACT_OFFER",
+  "DAY1_STANDARDS",
+  "NDA_IP",
+  "PRIVACY_CONSENT",
+  "HANDBOOK_POLICY",
+  "PROBATION_EVAL",
+  "PROBATION_EXTENSION",
+  "NOTARIZED_ENF_DOC",
+  "GLOBAL_TAX_ID",
+  "GLOBAL_RTW_ID",
+  "OTHER",
+]);
+
+export const docStatusEnum = pgEnum("enum_doc_status", [
+  "PENDING",
+  "SUBMITTED",
+  "NEEDS_RESUBMISSION",
+  "WAIVED",
+  "VERIFIED",
+  "DISPOSED",
+]);
+
+export const retentionClassEnum = pgEnum("enum_doc_retention_class", [
+  "LABOR_DOLE_3Y",
+  "CIVIL_CONTRACT_4Y",
+  "TAX_BIR_5Y",
+  "SSS_CONTRIBUTION_20Y",
+]);
+
+export const avScanStatusEnum = pgEnum("enum_doc_av_status", [
+  "PENDING",
+  "CLEAN",
+  "INFECTED",
+  "QUARANTINED",
+]);
+
+export const esignStatusEnum = pgEnum("enum_esg_status", [
+  "SENT",
+  "VIEWED",
+  "SIGNED",
+  "VOIDED",
+]);
+
+export const breakTypeEnum = pgEnum("enum_brk_type", [
+  "MEAL_REGULAR_UNPAID",
+  "MEAL_SHORTENED_PAID",
+  "SHORT_BREAK_PAID",
+]);
+
+export const presenceStatusEnum = pgEnum("enum_att_presence", [
+  "OFF_SHIFT",
+  "WORKING",
+  "ON_SHORT_BREAK",
+  "ON_MEAL_BREAK",
+  "OVERBREAK",
+]);
+
+export const promptModeEnum = pgEnum("enum_pol_prompt_mode", [
+  "GUIDED",
+  "STRICT",
+]);
+
+export const milestoneTypeEnum = pgEnum("enum_evl_milestone_type", [
+  "CHECK_IN",
+  "FORMAL_EVALUATION",
+]);
+
+export const evalRecommendationEnum = pgEnum("enum_evl_recommendation", [
+  "PASS",
+  "COACHING_NEEDED",
+  "RECOMMEND_REGULARIZATION",
+  "RECOMMEND_NON_REGULARIZATION",
+]);
+
+export const probationOutcomeEnum = pgEnum("enum_evl_outcome", [
+  "REGULARIZE",
+  "CONTINUE_PROBATION",
+  "EXTEND_PROBATION",
+  "NON_REGULARIZE",
+]);
+
+export const incidentStatusEnum = pgEnum("enum_inc_status", [
+  "TRIAGE",
+  "INVESTIGATING",
+  "NPC_NOTIFIED",
+  "CONTAINED",
+  "CLOSED",
+]);
+
+export const auditActorTypeEnum = pgEnum("enum_aud_actor_type", [
+  "HUMAN",
+  "SYSTEM",
+  "AI_ASSISTED",
+]);
+
+export const outboxStatusEnum = pgEnum("enum_obx_status", [
+  "PENDING",
+  "PROCESSING",
+  "COMPLETED",
+  "FAILED_RETRY",
+  "DEAD_LETTER",
+  "QUOTA_EXCEEDED",
+]);
