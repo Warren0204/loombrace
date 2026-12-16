@@ -90,6 +90,7 @@ interface SidebarNavigationContentProps {
   onSwitchMember: (memId: string) => void;
   onNavigate?: () => void;
   onResetWorkspace: () => void;
+  isLiveMode: boolean;
   showMobileMemberSwitcher?: boolean;
 }
 
@@ -105,6 +106,7 @@ function SidebarNavigationContent({
   onSwitchMember,
   onNavigate,
   onResetWorkspace,
+  isLiveMode,
   showMobileMemberSwitcher = false,
 }: SidebarNavigationContentProps) {
   const hasTeamFloor = activeMember.capabilities.has("team.floor.view");
@@ -167,7 +169,7 @@ function SidebarNavigationContent({
                 {activeMember.mem_is_dpo ? " · DPO" : ""}
               </p>
               <p className="truncate font-mono text-[10px] text-primary">
-                ALL OUs (/) · AAL2 Active
+                ALL OUs (/) · {activeMember.mem_aal2_verified ? "AAL2 Active" : "AAL1"}
               </p>
             </div>
           ) : activeMember.isOuScopedHr ? (
@@ -297,20 +299,24 @@ function SidebarNavigationContent({
       </div>
 
       <div className="mt-auto space-y-2 border-t border-border px-3 py-4">
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => {
-            onResetWorkspace();
-            onNavigate?.();
-          }}
-          className="min-h-11 min-w-11 w-full scroll-mt-24 justify-start gap-2.5 rounded-lg px-3 text-xs font-medium text-muted-foreground hover:bg-card hover:text-foreground"
-        >
-          <RotateCcw className="size-4 shrink-0" aria-hidden="true" />
-          <span>Reset Session Data</span>
-        </Button>
+        {!isLiveMode && (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                onResetWorkspace();
+                onNavigate?.();
+              }}
+              className="min-h-11 min-w-11 w-full scroll-mt-24 justify-start gap-2.5 rounded-lg px-3 text-xs font-medium text-muted-foreground hover:bg-card hover:text-foreground"
+            >
+              <RotateCcw className="size-4 shrink-0" aria-hidden="true" />
+              <span>Reset Session Data</span>
+            </Button>
 
-        <Separator className="bg-border" />
+            <Separator className="bg-border" />
+          </>
+        )}
 
         <nav
           aria-label="Secondary workspace links"
@@ -357,6 +363,9 @@ export function ProductionWorkspaceShell({
   const pathname = usePathname();
   const router = useRouter();
   const {
+    authStatus,
+    isLiveMode,
+    liveSession,
     organization,
     emailPolicy,
     entitlements,
@@ -368,6 +377,20 @@ export function ProductionWorkspaceShell({
   } = useWorkspaceState();
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   const [shellAnnouncement, setShellAnnouncement] = React.useState("");
+
+  React.useEffect(() => {
+    if (authStatus === "unauthenticated") {
+      router.replace("/login");
+    } else if (authStatus === "onboarding_owner") {
+      router.replace("/setup");
+    } else if (authStatus === "mfa_required") {
+      router.replace("/mfa-verify");
+    } else if (authStatus === "superadmin") {
+      router.replace("/superadmin");
+    } else if (authStatus === "preboarding") {
+      router.replace("/preboarding");
+    }
+  }, [authStatus, router]);
 
   const activeEmployeeCount = React.useMemo(
     () =>
@@ -394,17 +417,18 @@ export function ProductionWorkspaceShell({
   }, [switchableMembers]);
 
   const hasTeamFloor = activeMember.capabilities.has("team.floor.view");
+  const aalBadge = activeMember.mem_aal2_verified ? "AAL2" : "AAL1";
   const scopePillLabel = activeMember.isOwner
-    ? "AAL2"
+    ? aalBadge
     : activeMember.isGlobalScope
       ? activeMember.mem_is_dpo
-        ? "Global · DPO · AAL2"
-        : "Global · AAL2"
+        ? `Global · DPO · ${aalBadge}`
+        : `Global · ${aalBadge}`
       : activeMember.isOuScopedHr
-        ? `OU · AAL2`
+        ? `OU · ${aalBadge}`
         : hasTeamFloor
-          ? "Tree Scope"
-          : "SELF + Dept";
+          ? `Tree Scope · ${aalBadge}`
+          : `SELF + Dept · ${aalBadge}`;
 
   const handleSwitchMember = React.useCallback(
     (nextMemId: string) => {
@@ -443,6 +467,56 @@ export function ProductionWorkspaceShell({
       router.push("/dashboard");
     }
   }, [pathname, resetWorkspaceState, router]);
+
+  if (authStatus !== "authenticated") {
+    const statusTitle =
+      authStatus === "loading"
+        ? "Loading workspace session"
+        : authStatus === "unauthenticated"
+          ? "Redirecting to sign in"
+          : authStatus === "onboarding_owner"
+            ? "Redirecting to organization setup"
+            : authStatus === "mfa_required"
+              ? "Redirecting to MFA verification"
+              : "Redirecting to your workspace";
+
+    return (
+      <div className="flex min-h-screen flex-1 flex-col bg-background text-foreground">
+        <header className="sticky top-0 z-40 w-full border-b border-border bg-card">
+          <div className="flex min-h-16 w-full items-center justify-between gap-3 px-4 py-2 sm:px-6">
+            <Link
+              href="/"
+              aria-label="Loombrace Home"
+              className="inline-flex min-h-11 min-w-11 items-center rounded-lg px-1"
+            >
+              <LoombraceLogo size="md" />
+            </Link>
+            <HelpSheet supportUrl={supportUrl} />
+          </div>
+        </header>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          aria-busy={authStatus === "loading"}
+          className="flex flex-1 items-center justify-center bg-card px-4 py-12"
+        >
+          <div
+            role="status"
+            aria-live="polite"
+            className="w-full max-w-md space-y-2 rounded-xl border border-border bg-surface-subtle/50 p-6 text-center"
+          >
+            <h1 className="font-heading text-lg font-semibold text-foreground">
+              {statusTitle}
+            </h1>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Verifying your authenticated session and tenant authorization
+              scope before rendering workspace records.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-background text-foreground">
@@ -501,6 +575,7 @@ export function ProductionWorkspaceShell({
                     onSwitchMember={handleSwitchMember}
                     onNavigate={() => setMobileNavOpen(false)}
                     onResetWorkspace={handleResetWorkspace}
+                    isLiveMode={isLiveMode}
                     showMobileMemberSwitcher
                   />
                 </div>
@@ -551,40 +626,64 @@ export function ProductionWorkspaceShell({
             </div>
           </div>
 
-          {/* Topbar Right: Active Member Switcher + Role/AAL2 Tag + exact top-right HelpSheet */}
+          {/* Topbar Right: Real Signed-In User Pill (Live) or Member Switcher + Role/AAL2 Tag + exact top-right HelpSheet */}
           <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5">
-            {switchableMembers.length > 0 && (
-              <div className="hidden items-center gap-1.5 sm:flex">
-                <label htmlFor="workspace-member-switcher" className="sr-only">
-                  Switch active workspace member
-                </label>
-                <Select
-                  items={switcherItems}
-                  value={activeMember.mem_id}
-                  onValueChange={(value) => {
-                    if (value) handleSwitchMember(value);
-                  }}
-                >
-                  <SelectTrigger
-                    id="workspace-member-switcher"
-                    aria-label="Active workspace member"
-                    className="min-h-11 w-60 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground md:w-72"
-                  >
-                    <UserCog
-                      className="size-3.5 shrink-0 text-primary"
-                      aria-hidden="true"
-                    />
-                    <SelectValue placeholder="Active member" />
-                  </SelectTrigger>
-                  <SelectContent align="end">
-                    {switchableMembers.map((member) => (
-                      <SelectItem key={member.mem_id} value={member.mem_id}>
-                        {member.switcherLabel}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+            {isLiveMode ? (
+              <div
+                aria-label="Signed-in workspace account"
+                className="hidden items-center gap-2 rounded-lg border border-border-strong bg-surface-subtle/60 px-3 py-1.5 text-xs sm:inline-flex"
+              >
+                <UserCog
+                  className="size-3.5 shrink-0 text-primary"
+                  aria-hidden="true"
+                />
+                <span className="max-w-44 truncate font-semibold text-foreground">
+                  {liveSession?.user.name ?? activeMember.emp_legal_full_name}
+                </span>
+                <span className="text-muted-foreground" aria-hidden="true">
+                  ·
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  Rank {activeMember.grp_privilege_rank} ·{" "}
+                  {activeMember.isGlobalScope
+                    ? "ALL OUs"
+                    : activeMember.primaryOuPath}
+                </span>
               </div>
+            ) : (
+              switchableMembers.length > 0 && (
+                <div className="hidden items-center gap-1.5 sm:flex">
+                  <label htmlFor="workspace-member-switcher" className="sr-only">
+                    Switch active workspace member
+                  </label>
+                  <Select
+                    items={switcherItems}
+                    value={activeMember.mem_id}
+                    onValueChange={(value) => {
+                      if (value) handleSwitchMember(value);
+                    }}
+                  >
+                    <SelectTrigger
+                      id="workspace-member-switcher"
+                      aria-label="Active workspace member"
+                      className="min-h-11 w-60 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground md:w-72"
+                    >
+                      <UserCog
+                        className="size-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <SelectValue placeholder="Active member" />
+                    </SelectTrigger>
+                    <SelectContent align="end">
+                      {switchableMembers.map((member) => (
+                        <SelectItem key={member.mem_id} value={member.mem_id}>
+                          {member.switcherLabel}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )
             )}
 
             <Badge
@@ -632,6 +731,7 @@ export function ProductionWorkspaceShell({
             switcherItems={switcherItems}
             onSwitchMember={handleSwitchMember}
             onResetWorkspace={handleResetWorkspace}
+            isLiveMode={isLiveMode}
           />
         </aside>
 

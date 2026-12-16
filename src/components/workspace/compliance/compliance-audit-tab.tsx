@@ -146,9 +146,9 @@ export function ComplianceAuditTab({
     });
   }, [actionSearch, actorTypeFilter, auditLogs, tableFilter]);
 
-  const handleTamperProbe = (operation: "UPDATE" | "DELETE") => {
+  const handleTamperProbe = async (operation: "UPDATE" | "DELETE") => {
     const targetId = auditLogs[0]?.aud_id ?? "aud-hr-001";
-    const result = attemptAuditLogTamperAction(operation, targetId);
+    const result = await attemptAuditLogTamperAction(operation, targetId);
     setTamper405Result(result);
     onNotify({
       tone: "error",

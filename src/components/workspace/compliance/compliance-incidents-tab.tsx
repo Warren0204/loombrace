@@ -151,9 +151,11 @@ export function ComplianceIncidentsTab({
     setEditError(null);
   };
 
-  const handleCreateSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleCreateSubmit = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
-    const result = createSecurityIncident({
+    const result = await createSecurityIncident({
       inc_title: title,
       inc_description: description,
       inc_impact_confidentiality: impactC,
@@ -184,11 +186,13 @@ export function ComplianceIncidentsTab({
     });
   };
 
-  const handleUpdateSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleUpdateSubmit = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     if (!editingIncident) return;
 
-    const result = updateSecurityIncident({
+    const result = await updateSecurityIncident({
       incId: editingIncident.inc_id,
       inc_status: editStatus,
       inc_dbnms_ticket_ref: editDbnmsRef,

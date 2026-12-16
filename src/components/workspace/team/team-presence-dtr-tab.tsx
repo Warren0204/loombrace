@@ -264,8 +264,11 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
     [scopedExceptions]
   );
 
-  const handleTransition = (empId: string, action: PresenceTransitionAction) => {
-    const result = simulatePresenceTransition(empId, action);
+  const handleTransition = async (
+    empId: string,
+    action: PresenceTransitionAction
+  ) => {
+    const result = await simulatePresenceTransition(empId, action);
     onNotify({
       tone: result.ok ? "success" : "error",
       code: result.code,
@@ -282,12 +285,12 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
     });
   };
 
-  const handleResolveException = (
+  const handleResolveException = async (
     excId: string,
     decision: "APPROVED" | "REJECTED"
   ) => {
     const note = exceptionNotes[excId] ?? "";
-    const result = resolveDtrException({
+    const result = await resolveDtrException({
       excId,
       decision,
       resolutionNote: note,

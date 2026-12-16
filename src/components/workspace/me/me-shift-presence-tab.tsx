@@ -140,6 +140,7 @@ function formatBreakWindow(
 
 export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
   const {
+    isLiveMode,
     organization,
     shiftPolicy,
     orgUnits,
@@ -308,8 +309,10 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
     };
   }, [departmentBoard]);
 
-  const handlePunch = (action: SelfPresencePunchAction) => {
-    const result = submitSelfPresencePunch(action);
+  const handlePunch = async (action: SelfPresencePunchAction) => {
+    const result = await submitSelfPresencePunch(action, {
+      brkIsDutyFree: !interruptedMealPreview,
+    });
     setPresenceLiveNote(result.message);
     onNotify({
       tone: result.ok ? "success" : "error",
@@ -330,9 +333,9 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
     setDtrSheetOpen(true);
   };
 
-  const handleSubmitDtr = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitDtr = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const result = submitSelfDtrException({
+    const result = await submitSelfDtrException({
       shiftDate: dtrShiftDate,
       excType: dtrType,
       requestedAdjustment: dtrAdjustment,
@@ -617,10 +620,11 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
                 <code className="rounded bg-card px-1 py-0.5 font-mono text-[11px]">
                   is_attendance_tracked = false
                 </code>
-                . Shift punch controls are disabled; switch to{" "}
-                <strong>Bea Navarro (EMPLOYEE)</strong> or{" "}
-                <strong>Rafael Mendoza (PEOPLE_MANAGER)</strong> in the topbar
-                to execute live shift and break punches.
+                . Shift punch controls are disabled for attendance-exempt
+                records
+                {isLiveMode
+                  ? "."
+                  : "; switch to Bea Navarro (EMPLOYEE) or Rafael Mendoza (PEOPLE_MANAGER) in the topbar to execute live shift and break punches."}
               </p>
             </div>
           )}

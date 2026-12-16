@@ -1,0 +1,297 @@
+import { NextResponse } from "next/server";
+import type { z } from "zod";
+import { AuthzError } from "@/lib/authz";
+
+export const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, private",
+  Pragma: "no-cache",
+} as const;
+
+export type ModuleHttpStatus =
+  | 400
+  | 401
+  | 403
+  | 404
+  | 405
+  | 409
+  | 410
+  | 413
+  | 415
+  | 422
+  | 429
+  | 500;
+
+export class ModuleError extends Error {
+  readonly httpStatus: ModuleHttpStatus;
+  readonly code: string;
+  readonly details?: Record<string, unknown>;
+
+  constructor(
+    httpStatus: ModuleHttpStatus,
+    code: string,
+    message: string,
+    details?: Record<string, unknown>
+  ) {
+    super(message);
+    this.name = "ModuleError";
+    this.httpStatus = httpStatus;
+    this.code = code;
+    this.details = details;
+  }
+
+  toResponse(): NextResponse {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: this.code,
+        message: this.message,
+        ...(this.details ?? {}),
+      },
+      {
+        status: this.httpStatus,
+        headers: NO_STORE_HEADERS,
+      }
+    );
+  }
+}
+
+export interface TrustedRequestMeta {
+  readonly ipAddress: string | null;
+  readonly userAgent: string | null;
+}
+
+function sanitizeHeaderValue(
+  raw: string | null | undefined,
+  maxLength: number
+): string | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/[\r\n\t\x00-\x1f\x7f]/g, " ").trim();
+  if (!cleaned) return null;
+  return cleaned.slice(0, maxLength);
+}
+
+function firstForwardedIp(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const firstToken = raw.split(",")[0]?.trim();
+  return sanitizeHeaderValue(firstToken, 128);
+}
+
+/**
+ * Extracts trusted client IP and User-Agent metadata aligned with OWASP ASVS V4.1.3.
+ *
+ * Priority order:
+ * 1. `x-vercel-forwarded-for` (Vercel edge-injected trusted client IP)
+ * 2. `cf-connecting-ip` (Cloudflare proxy)
+ * 3. `x-real-ip` (reverse proxy single-hop header)
+ * 4. `x-forwarded-for` (local / generic reverse proxy fallback)
+ */
+export function extractTrustedRequestMeta(
+  headers: Headers
+): TrustedRequestMeta {
+  const ipAddress =
+    firstForwardedIp(headers.get("x-vercel-forwarded-for")) ??
+    sanitizeHeaderValue(headers.get("cf-connecting-ip"), 128) ??
+    sanitizeHeaderValue(headers.get("x-real-ip"), 128) ??
+    firstForwardedIp(headers.get("x-forwarded-for")) ??
+    null;
+
+  const userAgent = sanitizeHeaderValue(headers.get("user-agent"), 256);
+
+  return {
+    ipAddress,
+    userAgent,
+  };
+}
+
+export interface PgErrorInfo {
+  readonly code: string | undefined;
+  readonly constraint: string | undefined;
+  readonly message: string;
+}
+
+export function extractPgErrorInfo(error: unknown): PgErrorInfo {
+  let cursor: unknown = error;
+  let code: string | undefined;
+  let constraint: string | undefined;
+  const messages: string[] = [];
+
+  for (let depth = 0; depth < 4 && cursor && typeof cursor === "object"; depth += 1) {
+    const rec = cursor as {
+      code?: unknown;
+      constraint?: unknown;
+      constraint_name?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+
+    if (!code && typeof rec.code === "string") {
+      code = rec.code;
+    }
+    if (!constraint && typeof rec.constraint === "string") {
+      constraint = rec.constraint;
+    }
+    if (!constraint && typeof rec.constraint_name === "string") {
+      constraint = rec.constraint_name;
+    }
+    if (typeof rec.message === "string" && rec.message.trim().length > 0) {
+      messages.push(rec.message.trim());
+    }
+    cursor = rec.cause;
+  }
+
+  return {
+    code,
+    constraint,
+    message: messages.join(" ").trim(),
+  };
+}
+
+/**
+ * Parses and validates an incoming JSON request body using a strict Zod schema,
+ * rejecting malformed JSON and unexpected properties (BOPLA / mass-assignment defense).
+ */
+export async function parseStrictJson<T>(
+  request: Request,
+  schema: z.ZodType<T>
+): Promise<{ readonly data: T; readonly rawBody: Record<string, unknown> }> {
+  let parsedJson: unknown;
+  try {
+    parsedJson = await request.json();
+  } catch {
+    throw new ModuleError(
+      422,
+      "422_INVALID_JSON",
+      "Request body must be valid JSON."
+    );
+  }
+
+  if (
+    parsedJson === null ||
+    typeof parsedJson !== "object" ||
+    Array.isArray(parsedJson)
+  ) {
+    throw new ModuleError(
+      422,
+      "422_INVALID_REQUEST_BODY",
+      "Request body must be a JSON object."
+    );
+  }
+
+  const validation = schema.safeParse(parsedJson);
+  if (!validation.success) {
+    const firstIssue = validation.error.issues[0];
+    const pathLabel =
+      firstIssue && firstIssue.path.length > 0
+        ? `${firstIssue.path.join(".")}: `
+        : "";
+    throw new ModuleError(
+      422,
+      "422_INVALID_REQUEST_BODY",
+      `${pathLabel}${firstIssue?.message ?? "Request payload failed schema validation."}`,
+      {
+        issues: validation.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      }
+    );
+  }
+
+  return {
+    data: validation.data,
+    rawBody: parsedJson as Record<string, unknown>,
+  };
+}
+
+export function jsonSuccess<T>(payload: T, status: number = 200): NextResponse {
+  return NextResponse.json(payload, {
+    status,
+    headers: NO_STORE_HEADERS,
+  });
+}
+
+export function handleModuleError(error: unknown): NextResponse {
+  if (error instanceof AuthzError) {
+    return error.toResponse();
+  }
+
+  if (error instanceof ModuleError) {
+    return error.toResponse();
+  }
+
+  const pg = extractPgErrorInfo(error);
+
+  if (pg.message.includes("409_LAST_ORG_OWNER")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "409_LAST_ORG_OWNER",
+        message:
+          "409 Conflict (409_LAST_ORG_OWNER): Cannot remove, demote, or deactivate the last active ORG_OWNER. Promote a backup co-owner first.",
+      },
+      { status: 409, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (pg.message.includes("409_DAY1_STANDARDS_IMMUTABLE")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "409_DAY1_STANDARDS_IMMUTABLE",
+        message:
+          "409 Conflict (409_DAY1_STANDARDS_IMMUTABLE): Day-1 probation standards are sealed after RA 8792 signing and cannot be modified.",
+      },
+      { status: 409, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (
+    pg.code === "42501" &&
+    (pg.message.includes("405_AUDIT_LOG_IMMUTABLE") ||
+      pg.message.toLowerCase().includes("audit_logs"))
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "405_AUDIT_LOG_IMMUTABLE",
+        message:
+          "405 Method Not Allowed (405_AUDIT_LOG_IMMUTABLE): audit_logs is strictly append-only.",
+      },
+      { status: 405, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (pg.code === "23505") {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "409_CONFLICT",
+        message:
+          "A record with the same unique identifier or code already exists in this organization.",
+      },
+      { status: 409, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (pg.code === "23514") {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "422_CONSTRAINT_VIOLATION",
+        message:
+          "Requested update violated a statutory or structural database integrity rule.",
+      },
+      { status: 422, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  return NextResponse.json(
+    {
+      ok: false,
+      code: "500_INTERNAL_ERROR",
+      message:
+        "An unexpected server error occurred while processing the workspace request.",
+    },
+    { status: 500, headers: NO_STORE_HEADERS }
+  );
+}

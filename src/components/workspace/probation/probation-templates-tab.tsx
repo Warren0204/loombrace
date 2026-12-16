@@ -156,8 +156,8 @@ export function ProbationTemplatesTab({
     setSheetOpen(true);
   };
 
-  const handleTestReadOnly403 = () => {
-    const result = saveProbationTemplate({
+  const handleTestReadOnly403 = async () => {
+    const result = await saveProbationTemplate({
       prb_code: "SCOPED_ATTEMPT",
       prb_name: "Scoped HRBP Attempt",
       prb_jurisdiction: "PH",
@@ -186,11 +186,13 @@ export function ProbationTemplatesTab({
     });
   };
 
-  const handleSubmitTemplate = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitTemplate = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     const parsedDays = Number.parseInt(maxDurationDays, 10);
 
-    const result = saveProbationTemplate({
+    const result = await saveProbationTemplate({
       editingPrbId,
       prb_code: code,
       prb_name: name,

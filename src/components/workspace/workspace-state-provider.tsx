@@ -167,6 +167,13 @@ import {
   validatePreBoardingUpload,
   type CandidateProfileFieldKey,
 } from "@/lib/workspace/preboarding";
+import type { SessionContextDto } from "@/lib/authz";
+import {
+  callWorkspaceApi,
+  fetchOperationalPresence,
+  fetchWorkspaceBootstrap,
+} from "@/lib/workspace/live-api-client";
+import type { WorkspaceBootstrapDto } from "@/modules/workspace/bootstrap";
 import {
   canArchiveOrgUnit,
   canRemoveOrDemoteOwner,
@@ -175,6 +182,23 @@ import {
   validateScopeAssignment,
   type BulkCsvValidationResult,
 } from "@/lib/workspace/org-governance";
+
+export type WorkspaceAuthStatus =
+  | "loading"
+  | "authenticated"
+  | "onboarding_owner"
+  | "unauthenticated"
+  | "mfa_required"
+  | "superadmin"
+  | "preboarding";
+
+export interface VerifyDomainTxtResult extends WorkspaceActionResult {
+  readonly verified?: boolean;
+  readonly hostname?: string;
+  readonly dnsTxtHost?: string;
+  readonly verificationToken?: string;
+  readonly isExampleFallback?: boolean;
+}
 
 export interface WorkspaceActionResult {
   readonly ok: boolean;
@@ -464,6 +488,11 @@ export interface SignPreBoardingEnvelopeResult extends WorkspaceActionResult {
 }
 
 export interface WorkspaceStateContextValue {
+  readonly authStatus: WorkspaceAuthStatus;
+  readonly isLiveMode: boolean;
+  readonly liveSession: SessionContextDto | null;
+  readonly refreshWorkspaceState: () => Promise<void>;
+  readonly verifyDomainTxt: (hostname: string) => Promise<VerifyDomainTxtResult>;
   readonly organization: WorkspaceOrganizationProfile;
   readonly emailPolicy: WorkspaceEmailPolicy;
   readonly domainRecord: WorkspaceDomainRecord;
@@ -524,101 +553,104 @@ export interface WorkspaceStateContextValue {
   readonly switchActiveMember: (memId: string) => WorkspaceActionResult;
   readonly applySetupConfiguration: (
     payload: SetupConfigurationPayload
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly addOrgUnit: (
     parentOuId: string,
     rawName: string
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly renameOrgUnitById: (
     ouId: string,
     rawName: string
-  ) => WorkspaceActionResult;
-  readonly archiveOrgUnit: (ouId: string) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
+  readonly archiveOrgUnit: (ouId: string) => Promise<WorkspaceActionResult>;
   readonly createCustomGroup: (
     input: CreateCustomGroupInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly assignDelegatedScope: (
     input: AssignDelegatedScopeInput
-  ) => WorkspaceActionResult;
-  readonly revokeDelegatedScope: (mgsId: string) => WorkspaceActionResult;
-  readonly promoteToCoOwner: (targetMemId: string) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
+  readonly revokeDelegatedScope: (mgsId: string) => Promise<WorkspaceActionResult>;
+  readonly promoteToCoOwner: (targetMemId: string) => Promise<WorkspaceActionResult>;
   readonly demoteOrRemoveOwner: (
     targetMemId: string,
     fallbackGrpCode?: string
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly updateEmailPolicyAndDomain: (
     input: UpdateEmailPolicyInput
-  ) => WorkspaceActionResult;
-  readonly addEmployee: (input: AddEmployeeInput) => WorkspaceActionResult;
-  readonly commitBulkCsvEmployees: (csvText: string) => BulkCsvCommitResult;
+  ) => Promise<WorkspaceActionResult>;
+  readonly addEmployee: (input: AddEmployeeInput) => Promise<WorkspaceActionResult>;
+  readonly commitBulkCsvEmployees: (csvText: string) => Promise<BulkCsvCommitResult>;
   readonly reassignEmployeeManager: (
     empId: string,
     proposedManagerEmpId: string | null
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly toggleEmployeeAttendanceTracked: (
     empId: string
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly offboardEmployee: (
     empId: string,
     replacementManagerEmpId: string | null
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly updateShiftPolicy: (
     input: UpdateShiftPolicyInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly simulatePresenceTransition: (
     empId: string,
     action: PresenceTransitionAction
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly toggleRealtimeMode: () => WorkspaceActionResult;
   readonly updateWebhookConfig: (
     input: UpdateWebhookConfigInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly dispatchTestWebhook: (override?: {
     readonly pol_webhook_url?: string;
     readonly pol_webhook_provider?: WebhookProvider;
-  }) => WorkspaceActionResult;
+  }) => Promise<WorkspaceActionResult>;
   readonly resolveDtrException: (
     input: ResolveDtrExceptionInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly saveTeamShiftSchedule: (
     input: SaveTeamShiftScheduleInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly submitProbationRecommendation: (
     input: SubmitProbationRecommendationInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly finalizeProbationOutcome: (
     input: FinalizeProbationOutcomeInput
-  ) => CommitProbationOutcomeResult;
+  ) => Promise<CommitProbationOutcomeResult>;
   readonly commitProbationOutcome: (
     input: FinalizeProbationOutcomeInput
-  ) => CommitProbationOutcomeResult;
+  ) => Promise<CommitProbationOutcomeResult>;
   readonly saveProbationTemplate: (
     input: SaveProbationTemplateInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly attemptLockedCriteriaMutation: (
     pplId: string
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly attemptAuditLogTamperAction: (
     operation: "UPDATE" | "DELETE",
     audId: string
-  ) => AuditLogTamperGuardResult;
+  ) => Promise<AuditLogTamperGuardResult>;
   readonly simulatePresignGetBurst: () => SimulatePresignBurstResult;
   readonly createSecurityIncident: (
     input: SecurityIncidentMutationInput
-  ) => CreateSecurityIncidentResult;
+  ) => Promise<CreateSecurityIncidentResult>;
   readonly updateSecurityIncident: (
     input: UpdateSecurityIncidentInput
-  ) => CreateSecurityIncidentResult;
-  readonly generateDbnmsAsirPacket: (year: number) => GenerateAsirPacketResult;
+  ) => Promise<CreateSecurityIncidentResult>;
+  readonly generateDbnmsAsirPacket: (
+    year: number
+  ) => Promise<GenerateAsirPacketResult>;
   readonly toggleAiGovernanceFeature: (
     input: ToggleAiGovernanceInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly submitSelfPresencePunch: (
-    action: SelfPresencePunchAction
-  ) => WorkspaceActionResult;
+    action: SelfPresencePunchAction,
+    options?: { readonly brkIsDutyFree?: boolean; readonly idempotencyKey?: string }
+  ) => Promise<WorkspaceActionResult>;
   readonly submitSelfDtrException: (
     input: SubmitSelfDtrExceptionInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly uploadSelfDocumentMetadata: (
     input: UploadSelfDocumentInput
   ) => WorkspaceActionResult;
@@ -627,7 +659,7 @@ export interface WorkspaceStateContextValue {
   ) => WorkspaceActionResult;
   readonly acknowledgeOwnProbationEvaluation: (
     input: AcknowledgeOwnProbationInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly recordPresignedGetAccess: (
     input: RecordPresignedGetInput
   ) => RecordPresignedGetResult;
@@ -658,7 +690,7 @@ export interface WorkspaceStateContextValue {
   ) => PromotePreBoardingHireResult;
   readonly authorizeOuShortenedMeal: (
     input: AuthorizeOuShortenedMealInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly attemptOwnerOnlyOrganizationDeletion: () => WorkspaceActionResult;
   readonly resetWorkspaceState: () => void;
 }
@@ -730,45 +762,272 @@ export function WorkspaceStateProvider({
     React.useState<WorkspacePreBoardingPortalState>(() =>
       createInitialWorkspacePreBoardingPortalState()
     );
+  const [authStatus, setAuthStatus] =
+    React.useState<WorkspaceAuthStatus>("loading");
+  const [isLiveMode, setIsLiveMode] = React.useState(false);
+  const [liveSession, setLiveSession] =
+    React.useState<SessionContextDto | null>(null);
+
+  const applyBootstrapPayload = React.useCallback(
+    (dto: WorkspaceBootstrapDto) => {
+      setLiveSession(dto.session);
+      setIsLiveMode(true);
+
+      const needsMfa =
+        dto.session.session.requiresAal2 && !dto.session.session.isAal2;
+
+      if (dto.mode === "ONBOARDING_OWNER") {
+        setAuthStatus(needsMfa ? "mfa_required" : "onboarding_owner");
+        return;
+      }
+
+      setAuthStatus(needsMfa ? "mfa_required" : "authenticated");
+
+      if (
+        dto.activeOrg &&
+        dto.emailPolicy &&
+        dto.domainRecord &&
+        dto.shiftPolicy &&
+        dto.entitlements
+      ) {
+        const nextOrg = dto.activeOrg;
+        const nextEmailPolicy = dto.emailPolicy;
+        const nextDomainRecord = dto.domainRecord;
+        const nextShiftPolicy = dto.shiftPolicy;
+        const nextEntitlements = dto.entitlements;
+
+        setSnapshot((prev) => ({
+          ...prev,
+          organization: nextOrg,
+          emailPolicy: nextEmailPolicy,
+          domainRecord: nextDomainRecord,
+          shiftPolicy: nextShiftPolicy,
+          entitlements: nextEntitlements,
+          orgUnits: dto.orgUnits,
+          permissionGroups: dto.permissionGroups,
+          memberships: dto.memberships,
+          memberGroupScopes: dto.memberGroupScopes,
+          employees: dto.employees,
+          actorMemId: dto.actorMemId,
+        }));
+      }
+
+      setOperations((prev) => ({
+        ...prev,
+        presenceRecords: dto.presenceRecords,
+        realtimeMode: dto.realtimeMode,
+        webhookConfig: dto.webhookConfig ?? prev.webhookConfig,
+        outboxJobs: dto.outboxJobs,
+        dtrExceptions: dto.dtrExceptions,
+        payPeriods: dto.payPeriods.length > 0 ? dto.payPeriods : prev.payPeriods,
+        dtrSummaryRows: dto.dtrSummaryRows,
+      }));
+
+      setTeamFloor((prev) => ({
+        ...prev,
+        teamShiftSchedules: dto.teamShiftSchedules,
+        probationPlans: dto.probationPlans,
+        probationMilestones: dto.probationMilestones,
+      }));
+
+      if (dto.selfServiceDocuments.length > 0) {
+        setSelfService((prev) => ({
+          ...prev,
+          documents: dto.selfServiceDocuments,
+        }));
+      }
+
+      setProbationCompliance((prev) => ({
+        ...prev,
+        probationTemplates: dto.probationTemplates,
+        securityIncidents: dto.securityIncidents,
+        complianceOutboxAlerts: dto.complianceOutboxAlerts,
+      }));
+
+      setHrOps((prev) => ({
+        ...prev,
+        auditEvents: dto.auditLogs,
+      }));
+    },
+    []
+  );
+
+  const refreshWorkspaceState = React.useCallback(async () => {
+    const res = await fetchWorkspaceBootstrap();
+    if (res.status === 200 && "data" in res) {
+      applyBootstrapPayload(res.data);
+      return;
+    }
+
+    const code = "error" in res ? res.error.code : undefined;
+    if (code === "403_SUPERADMIN_ZERO_PII_SNOOPING") {
+      setAuthStatus("superadmin");
+      setIsLiveMode(false);
+      return;
+    }
+    if (code === "403_PRE_BOARDING_SANDBOX_ISOLATED") {
+      setAuthStatus("preboarding");
+      setIsLiveMode(false);
+      return;
+    }
+    if (res.status === 401) {
+      setAuthStatus("unauthenticated");
+      setIsLiveMode(false);
+      setLiveSession(null);
+      return;
+    }
+    setAuthStatus("unauthenticated");
+    setIsLiveMode(false);
+  }, [applyBootstrapPayload]);
+
+  // Client-only hydration on mount (zero SSR DB queries, build-time prerender safe)
+  React.useEffect(() => {
+    let active = true;
+    void (async () => {
+      const res = await fetchWorkspaceBootstrap();
+      if (!active) return;
+      if (res.status === 200 && "data" in res) {
+        applyBootstrapPayload(res.data);
+        return;
+      }
+      const code = "error" in res ? res.error.code : undefined;
+      if (code === "403_SUPERADMIN_ZERO_PII_SNOOPING") {
+        setAuthStatus("superadmin");
+        setIsLiveMode(false);
+      } else if (code === "403_PRE_BOARDING_SANDBOX_ISOLATED") {
+        setAuthStatus("preboarding");
+        setIsLiveMode(false);
+      } else {
+        setAuthStatus("unauthenticated");
+        setIsLiveMode(false);
+        setLiveSession(null);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [applyBootstrapPayload]);
+
+  // 30-second DB polling for live operational presence (`REALTIME_PROVIDER="polling"`)
+  React.useEffect(() => {
+    if (!isLiveMode || authStatus !== "authenticated") {
+      return;
+    }
+
+    let cancelled = false;
+    const poll = async () => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      const polled = await fetchOperationalPresence();
+      if (!polled || cancelled) return;
+      setOperations((prev) => ({
+        ...prev,
+        realtimeMode: polled.realtimeMode,
+        presenceRecords: polled.records.map((rec) => ({
+          att_id: rec.att_id,
+          att_org_id: rec.att_org_id,
+          att_emp_id: rec.att_emp_id,
+          shf_id: rec.shf_id,
+          shf_label: rec.shf_label,
+          att_shift_date: rec.att_shift_date,
+          att_iana_timezone: rec.att_iana_timezone,
+          att_presence_status: rec.att_presence_status,
+          att_expected_return_local: rec.att_expected_return_local,
+          att_overbreak_mins: rec.att_overbreak_mins,
+          brk_active_id: rec.brk_active_id,
+          brk_type: rec.brk_type,
+          brk_planned_mins: rec.brk_planned_mins,
+          att_last_updated_utc: rec.att_last_updated_utc,
+        })),
+      }));
+    };
+
+    const intervalId = window.setInterval(() => {
+      void poll();
+    }, 30_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [authStatus, isLiveMode]);
 
   const actorRank = React.useMemo(
     () =>
-      getMembershipRank(
-        snapshot.memberships,
-        snapshot.permissionGroups,
-        snapshot.actorMemId
-      ),
-    [snapshot.actorMemId, snapshot.memberships, snapshot.permissionGroups]
-  );
-
-  const activeMember = React.useMemo(
-    () =>
-      resolveActiveMemberContext({
-        actorMemId: snapshot.actorMemId,
-        memberships: snapshot.memberships,
-        employees: snapshot.employees,
-        permissionGroups: snapshot.permissionGroups,
-        memberGroupScopes: snapshot.memberGroupScopes,
-        orgUnits: snapshot.orgUnits,
-      }),
+      isLiveMode && liveSession
+        ? liveSession.role.privilegeRank
+        : getMembershipRank(
+            snapshot.memberships,
+            snapshot.permissionGroups,
+            snapshot.actorMemId
+          ),
     [
+      isLiveMode,
+      liveSession,
       snapshot.actorMemId,
-      snapshot.employees,
-      snapshot.memberGroupScopes,
       snapshot.memberships,
-      snapshot.orgUnits,
       snapshot.permissionGroups,
     ]
   );
 
+  const activeMember = React.useMemo(() => {
+    const resolved = resolveActiveMemberContext({
+      actorMemId: snapshot.actorMemId,
+      memberships: snapshot.memberships,
+      employees: snapshot.employees,
+      permissionGroups: snapshot.permissionGroups,
+      memberGroupScopes: snapshot.memberGroupScopes,
+      orgUnits: snapshot.orgUnits,
+    });
+
+    if (!isLiveMode || !liveSession) {
+      return resolved;
+    }
+
+    return {
+      ...resolved,
+      emp_legal_full_name:
+        resolved.emp_id ? resolved.emp_legal_full_name : liveSession.user.name,
+      grp_code: liveSession.role.groupCode,
+      grp_name: liveSession.role.groupName,
+      grp_privilege_rank: liveSession.role.privilegeRank,
+      mem_aal2_verified: liveSession.session.isAal2,
+      mem_is_dpo: liveSession.role.isDpo,
+      isOwner: liveSession.role.isOwner,
+      isGlobalScope: liveSession.role.isGlobalScope,
+      isGlobalPreview: liveSession.role.isGlobalScope,
+      isOuScopedHr: liveSession.role.isOuScopedHr,
+      homeRoute:
+        liveSession.homeRoute === "/superadmin" ||
+        liveSession.homeRoute === "/setup"
+          ? resolved.homeRoute
+          : liveSession.homeRoute,
+    };
+  }, [
+    isLiveMode,
+    liveSession,
+    snapshot.actorMemId,
+    snapshot.employees,
+    snapshot.memberGroupScopes,
+    snapshot.memberships,
+    snapshot.orgUnits,
+    snapshot.permissionGroups,
+  ]);
+
   const switchableMembers = React.useMemo(
     () =>
-      getSwitchableWorkspaceMembers({
-        memberships: snapshot.memberships,
-        employees: snapshot.employees,
-        permissionGroups: snapshot.permissionGroups,
-      }),
-    [snapshot.employees, snapshot.memberships, snapshot.permissionGroups]
+      isLiveMode
+        ? []
+        : getSwitchableWorkspaceMembers({
+            memberships: snapshot.memberships,
+            employees: snapshot.employees,
+            permissionGroups: snapshot.permissionGroups,
+          }),
+    [isLiveMode, snapshot.employees, snapshot.memberships, snapshot.permissionGroups]
   );
 
   const appendHrAuditEvent = React.useCallback(
@@ -6493,6 +6752,10 @@ export function WorkspaceStateProvider({
   );
 
   const resetWorkspaceState = React.useCallback(() => {
+    if (isLiveMode) {
+      void refreshWorkspaceState();
+      return;
+    }
     setSnapshot(createInitialWorkspaceOrgSnapshot());
     setOperations(createInitialWorkspaceOperationsState());
     setTeamFloor(createInitialWorkspaceTeamFloorState());
@@ -6500,10 +6763,797 @@ export function WorkspaceStateProvider({
     setHrOps(createInitialWorkspaceHrOpsState());
     setProbationCompliance(createInitialWorkspaceProbationComplianceState());
     setPreBoardingPortal(createInitialWorkspacePreBoardingPortalState());
-  }, []);
+  }, [isLiveMode, refreshWorkspaceState]);
+
+  // =========================================================================
+  // Live PostgreSQL API Dispatchers (Pass 4A: identity, attendance, probation, compliance)
+  // =========================================================================
+
+  const liveVerifyDomainTxt = React.useCallback(
+    async (hostname: string): Promise<VerifyDomainTxtResult> => {
+      if (!isLiveMode) {
+        const check = validateCorporateDomain(hostname);
+        return {
+          ok: check.valid,
+          verified: check.valid,
+          hostname: check.normalizedHostname,
+          dnsTxtHost: check.dnsTxtHost ?? undefined,
+          code: check.reasonCode,
+          message: check.message,
+        };
+      }
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        verified?: boolean;
+        hostname?: string;
+        dnsTxtHost?: string;
+        verificationToken?: string;
+        isExampleFallback?: boolean;
+        code?: string;
+        message: string;
+      }>("/api/workspace/identity/domains/verify", "POST", { hostname });
+      if (res.ok) {
+        await refreshWorkspaceState();
+      }
+      return {
+        ok: res.ok,
+        verified: res.data.verified,
+        hostname: res.data.hostname,
+        dnsTxtHost: res.data.dnsTxtHost,
+        verificationToken: res.data.verificationToken,
+        isExampleFallback: res.data.isExampleFallback,
+        code: res.data.code,
+        message: res.data.message ?? "DNS verification check completed.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveApplySetupConfiguration = React.useCallback(
+    async (payload: SetupConfigurationPayload): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return applySetupConfiguration(payload);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/setup",
+        "POST",
+        payload
+      );
+      if (res.ok) {
+        await refreshWorkspaceState();
+      }
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Organization setup updated.",
+      };
+    },
+    [applySetupConfiguration, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveAddOrgUnit = React.useCallback(
+    async (parentOuId: string, rawName: string): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return addOrgUnit(parentOuId, rawName);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/org-units",
+        "POST",
+        { parentOuId, name: rawName }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Organization unit updated.",
+      };
+    },
+    [addOrgUnit, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveRenameOrgUnitById = React.useCallback(
+    async (ouId: string, rawName: string): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return renameOrgUnitById(ouId, rawName);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/org-units",
+        "PATCH",
+        { ouId, name: rawName }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Organization unit renamed.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, renameOrgUnitById]
+  );
+
+  const liveArchiveOrgUnit = React.useCallback(
+    async (ouId: string): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return archiveOrgUnit(ouId);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/org-units",
+        "DELETE",
+        { ouId }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Organization unit archived.",
+      };
+    },
+    [archiveOrgUnit, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveCreateCustomGroup = React.useCallback(
+    async (input: CreateCustomGroupInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return createCustomGroup(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/governance",
+        "POST",
+        { action: "CREATE_GROUP", ...input }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Custom security group saved.",
+      };
+    },
+    [createCustomGroup, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveAssignDelegatedScope = React.useCallback(
+    async (input: AssignDelegatedScopeInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return assignDelegatedScope(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/governance",
+        "POST",
+        {
+          action: "ASSIGN_SCOPE",
+          targetMemId: input.targetMemId,
+          grpId: input.grpId,
+          ouId: input.ouId,
+          includeChildren: input.includeChildren,
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Delegated scope updated.",
+      };
+    },
+    [assignDelegatedScope, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveRevokeDelegatedScope = React.useCallback(
+    async (mgsId: string): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return revokeDelegatedScope(mgsId);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/governance",
+        "POST",
+        { action: "REVOKE_SCOPE", mgsId }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Delegated scope revoked.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, revokeDelegatedScope]
+  );
+
+  const livePromoteToCoOwner = React.useCallback(
+    async (targetMemId: string): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return promoteToCoOwner(targetMemId);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/governance",
+        "POST",
+        { action: "PROMOTE_OWNER", targetMemId }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Co-owner promoted.",
+      };
+    },
+    [isLiveMode, promoteToCoOwner, refreshWorkspaceState]
+  );
+
+  const liveDemoteOrRemoveOwner = React.useCallback(
+    async (
+      targetMemId: string,
+      fallbackGrpCode?: string
+    ): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return demoteOrRemoveOwner(targetMemId, fallbackGrpCode);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/governance",
+        "POST",
+        {
+          action: "DEMOTE_OWNER",
+          targetMemId,
+          ...(fallbackGrpCode ? { fallbackGrpCode } : {}),
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Owner demoted.",
+      };
+    },
+    [demoteOrRemoveOwner, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveUpdateEmailPolicyAndDomain = React.useCallback(
+    async (input: UpdateEmailPolicyInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return updateEmailPolicyAndDomain(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/governance",
+        "POST",
+        {
+          action: "UPDATE_EMAIL_POLICY",
+          pol_email_mode: input.pol_email_mode,
+          pol_idle_timeout_minutes: input.pol_idle_timeout_minutes,
+          dmn_hostname: input.dmn_hostname,
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Email security policy updated.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, updateEmailPolicyAndDomain]
+  );
+
+  const liveAddEmployee = React.useCallback(
+    async (input: AddEmployeeInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return addEmployee(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/roster",
+        "POST",
+        { action: "ADD_EMPLOYEE", ...input }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Employee added to roster.",
+      };
+    },
+    [addEmployee, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveCommitBulkCsvEmployees = React.useCallback(
+    async (csvText: string): Promise<BulkCsvCommitResult> => {
+      if (!isLiveMode) return commitBulkCsvEmployees(csvText);
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        committedCount?: number;
+        validation?: BulkCsvValidationResult;
+        message: string;
+      }>("/api/workspace/identity/roster", "POST", {
+        action: "BULK_CSV_IMPORT",
+        csvText,
+      });
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Bulk CSV import processed.",
+        committedCount: res.data.committedCount ?? 0,
+        validation:
+          res.data.validation ?? {
+            ok: res.ok,
+            totalRows: 0,
+            validRows: [],
+            previewRows: [],
+            errors: [],
+          },
+      };
+    },
+    [commitBulkCsvEmployees, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveReassignEmployeeManager = React.useCallback(
+    async (
+      empId: string,
+      proposedManagerEmpId: string | null
+    ): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return reassignEmployeeManager(empId, proposedManagerEmpId);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/roster",
+        "POST",
+        { action: "REASSIGN_MANAGER", empId, proposedManagerEmpId }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Manager updated.",
+      };
+    },
+    [isLiveMode, reassignEmployeeManager, refreshWorkspaceState]
+  );
+
+  const liveToggleEmployeeAttendanceTracked = React.useCallback(
+    async (empId: string): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return toggleEmployeeAttendanceTracked(empId);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/identity/roster",
+        "POST",
+        { action: "TOGGLE_ATTENDANCE_TRACKED", empId }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Attendance tracking updated.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, toggleEmployeeAttendanceTracked]
+  );
+
+  const liveOffboardEmployee = React.useCallback(
+    async (
+      empId: string,
+      replacementManagerEmpId: string | null
+    ): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return offboardEmployee(empId, replacementManagerEmpId);
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        sessionsRevokedCount?: number;
+        message: string;
+      }>("/api/workspace/identity/roster", "POST", {
+        action: "OFFBOARD_EMPLOYEE",
+        empId,
+        replacementManagerEmpId,
+      });
+      if (res.ok) {
+        if (typeof res.data.sessionsRevokedCount === "number") {
+          setSnapshot((prev) => ({
+            ...prev,
+            sessionRevocationCount:
+              prev.sessionRevocationCount + (res.data.sessionsRevokedCount ?? 0),
+          }));
+        }
+        await refreshWorkspaceState();
+      }
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Employee offboarded.",
+      };
+    },
+    [isLiveMode, offboardEmployee, refreshWorkspaceState]
+  );
+
+  const liveUpdateShiftPolicy = React.useCallback(
+    async (input: UpdateShiftPolicyInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return updateShiftPolicy(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/attendance/policies",
+        "POST",
+        { action: "UPDATE_SHIFT_POLICY", ...input }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Shift policy updated.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, updateShiftPolicy]
+  );
+
+  const liveSimulatePresenceTransition = React.useCallback(
+    async (
+      empId: string,
+      action: PresenceTransitionAction
+    ): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return simulatePresenceTransition(empId, action);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/attendance/punches",
+        "POST",
+        { action, targetEmpId: empId }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Presence transition persisted.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, simulatePresenceTransition]
+  );
+
+  const liveUpdateWebhookConfig = React.useCallback(
+    async (input: UpdateWebhookConfigInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return updateWebhookConfig(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/attendance/policies",
+        "POST",
+        { action: "UPDATE_WEBHOOK_CONFIG", ...input }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Webhook configuration updated.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, updateWebhookConfig]
+  );
+
+  const liveDispatchTestWebhook = React.useCallback(
+    async (override?: {
+      readonly pol_webhook_url?: string;
+      readonly pol_webhook_provider?: WebhookProvider;
+    }): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return dispatchTestWebhook(override);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/attendance/policies",
+        "POST",
+        {
+          action: "DISPATCH_TEST_WEBHOOK",
+          ...(override?.pol_webhook_url !== undefined
+            ? { pol_webhook_url: override.pol_webhook_url }
+            : {}),
+          ...(override?.pol_webhook_provider !== undefined
+            ? { pol_webhook_provider: override.pol_webhook_provider }
+            : {}),
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Test webhook enqueued.",
+      };
+    },
+    [dispatchTestWebhook, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveResolveDtrException = React.useCallback(
+    async (input: ResolveDtrExceptionInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return resolveDtrException(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/attendance/exceptions",
+        "PATCH",
+        {
+          excId: input.excId,
+          decision: input.decision,
+          resolutionNote: input.resolutionNote,
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "DTR exception updated.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, resolveDtrException]
+  );
+
+  const liveSaveTeamShiftSchedule = React.useCallback(
+    async (input: SaveTeamShiftScheduleInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return saveTeamShiftSchedule(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/attendance/schedules",
+        "POST",
+        { action: "SAVE_SHIFT_SCHEDULE", ...input }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Shift schedule saved.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, saveTeamShiftSchedule]
+  );
+
+  const liveAuthorizeOuShortenedMeal = React.useCallback(
+    async (
+      input: AuthorizeOuShortenedMealInput
+    ): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return authorizeOuShortenedMeal(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/attendance/schedules",
+        "POST",
+        { action: "AUTHORIZE_OU_SHORTENED_MEAL", ...input }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Sec. 7 shortened meal authorized.",
+      };
+    },
+    [authorizeOuShortenedMeal, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveSubmitSelfPresencePunch = React.useCallback(
+    async (
+      action: SelfPresencePunchAction,
+      options?: { readonly brkIsDutyFree?: boolean; readonly idempotencyKey?: string }
+    ): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return submitSelfPresencePunch(action);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/attendance/punches",
+        "POST",
+        {
+          action,
+          ...(options?.brkIsDutyFree !== undefined
+            ? { brkIsDutyFree: options.brkIsDutyFree }
+            : {}),
+          ...(options?.idempotencyKey
+            ? { idempotencyKey: options.idempotencyKey }
+            : {}),
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Punch recorded.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, submitSelfPresencePunch]
+  );
+
+  const liveSubmitSelfDtrException = React.useCallback(
+    async (
+      input: SubmitSelfDtrExceptionInput
+    ): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return submitSelfDtrException(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/attendance/exceptions",
+        "POST",
+        input
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "DTR correction submitted.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, submitSelfDtrException]
+  );
+
+  const liveSubmitProbationRecommendation = React.useCallback(
+    async (
+      input: SubmitProbationRecommendationInput
+    ): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return submitProbationRecommendation(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/probation/recommendations",
+        "POST",
+        input
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Probation recommendation saved.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, submitProbationRecommendation]
+  );
+
+  const liveFinalizeProbationOutcome = React.useCallback(
+    async (
+      input: FinalizeProbationOutcomeInput
+    ): Promise<CommitProbationOutcomeResult> => {
+      if (!isLiveMode) return finalizeProbationOutcome(input);
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        icmcPostCeilingWarning?: string | null;
+        message: string;
+      }>("/api/workspace/probation/outcomes", "POST", input);
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        icmcPostCeilingWarning: res.data.icmcPostCeilingWarning ?? null,
+        message: res.data.message ?? "Probation outcome processed.",
+      };
+    },
+    [finalizeProbationOutcome, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveSaveProbationTemplate = React.useCallback(
+    async (input: SaveProbationTemplateInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return saveProbationTemplate(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/probation/templates",
+        "POST",
+        input
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Probation template saved.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, saveProbationTemplate]
+  );
+
+  const liveAttemptLockedCriteriaMutation = React.useCallback(
+    async (pplId: string): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return attemptLockedCriteriaMutation(pplId);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/probation/lock-probe",
+        "POST",
+        { pplId }
+      );
+      await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code ?? "409_DAY1_STANDARDS_IMMUTABLE",
+        message:
+          res.data.message ??
+          "409 Conflict (409_DAY1_STANDARDS_IMMUTABLE): Day-1 standards are locked.",
+      };
+    },
+    [attemptLockedCriteriaMutation, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveAcknowledgeOwnProbationEvaluation = React.useCallback(
+    async (
+      input: AcknowledgeOwnProbationInput
+    ): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return acknowledgeOwnProbationEvaluation(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/probation/acknowledge",
+        "POST",
+        input
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Probation evaluation acknowledged.",
+      };
+    },
+    [acknowledgeOwnProbationEvaluation, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveAttemptAuditLogTamperAction = React.useCallback(
+    async (
+      operation: "UPDATE" | "DELETE",
+      audId: string
+    ): Promise<AuditLogTamperGuardResult> => {
+      if (!isLiveMode) return attemptAuditLogTamperAction(operation, audId);
+      const uuidPattern =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const body = uuidPattern.test(audId)
+        ? { operation, audId }
+        : { operation };
+      const res = await callWorkspaceApi<{
+        readonly audId?: string;
+        readonly message?: string;
+      }>("/api/workspace/compliance/audit-logs", "POST", body);
+      await refreshWorkspaceState();
+      return {
+        ok: false,
+        httpStatus: 405,
+        code: "405_AUDIT_LOG_IMMUTABLE",
+        operation,
+        audId: res.data.audId ?? audId,
+        triggerRef: "trg_audit_logs_immutable",
+        grantRef: "REVOKE UPDATE, DELETE ON aud_audit_logs FROM loombrace_app",
+        retentionPolicy: "24 months active (>= 12m NPC Circular 2023-06)",
+        message:
+          res.data.message ??
+          `405 Method Not Allowed (405_AUDIT_LOG_IMMUTABLE): ${operation} blocked by PostgreSQL.`,
+      };
+    },
+    [attemptAuditLogTamperAction, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveCreateSecurityIncident = React.useCallback(
+    async (
+      input: SecurityIncidentMutationInput
+    ): Promise<CreateSecurityIncidentResult> => {
+      if (!isLiveMode) return createSecurityIncident(input);
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        incident?: WorkspaceSecurityIncident;
+        message: string;
+      }>("/api/workspace/compliance/incidents", "POST", input);
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        incident: res.data.incident,
+        message: res.data.message ?? "Security incident logged.",
+      };
+    },
+    [createSecurityIncident, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveUpdateSecurityIncident = React.useCallback(
+    async (
+      input: UpdateSecurityIncidentInput
+    ): Promise<CreateSecurityIncidentResult> => {
+      if (!isLiveMode) return updateSecurityIncident(input);
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        incident?: WorkspaceSecurityIncident;
+        message: string;
+      }>("/api/workspace/compliance/incidents", "PATCH", input);
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        incident: res.data.incident,
+        message: res.data.message ?? "Security incident updated.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, updateSecurityIncident]
+  );
+
+  const liveGenerateDbnmsAsirPacket = React.useCallback(
+    async (year: number): Promise<GenerateAsirPacketResult> => {
+      if (!isLiveMode) return generateDbnmsAsirPacket(year);
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        packet?: WorkspaceDbnmsAsirPacket;
+        message: string;
+      }>(`/api/workspace/compliance/asir?year=${encodeURIComponent(String(year))}`, "GET");
+      if (res.ok && res.data.packet) {
+        const createdPacket = res.data.packet;
+        setProbationCompliance((prev) => ({
+          ...prev,
+          asirPackets: [
+            createdPacket,
+            ...prev.asirPackets.filter((p) => p.asir_id !== createdPacket.asir_id),
+          ],
+        }));
+        await refreshWorkspaceState();
+      }
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        packet: res.data.packet,
+        message: res.data.message ?? "DBNMS / ASIR packet exported.",
+      };
+    },
+    [generateDbnmsAsirPacket, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveToggleAiGovernanceFeature = React.useCallback(
+    async (input: ToggleAiGovernanceInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return toggleAiGovernanceFeature(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/compliance/ai-governance",
+        "POST",
+        input
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "AI governance updated.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, toggleAiGovernanceFeature]
+  );
 
   const value = React.useMemo<WorkspaceStateContextValue>(
     () => ({
+      authStatus,
+      isLiveMode,
+      liveSession,
+      refreshWorkspaceState,
+      verifyDomainTxt: liveVerifyDomainTxt,
       organization: snapshot.organization,
       emailPolicy: snapshot.emailPolicy,
       domainRecord: snapshot.domainRecord,
@@ -6551,44 +7601,44 @@ export function WorkspaceStateProvider({
       submitPreBoardingDocument,
       signPreBoardingEnvelope,
       switchActiveMember,
-      applySetupConfiguration,
-      addOrgUnit,
-      renameOrgUnitById,
-      archiveOrgUnit,
-      createCustomGroup,
-      assignDelegatedScope,
-      revokeDelegatedScope,
-      promoteToCoOwner,
-      demoteOrRemoveOwner,
-      updateEmailPolicyAndDomain,
-      addEmployee,
-      commitBulkCsvEmployees,
-      reassignEmployeeManager,
-      toggleEmployeeAttendanceTracked,
-      offboardEmployee,
-      updateShiftPolicy,
-      simulatePresenceTransition,
+      applySetupConfiguration: liveApplySetupConfiguration,
+      addOrgUnit: liveAddOrgUnit,
+      renameOrgUnitById: liveRenameOrgUnitById,
+      archiveOrgUnit: liveArchiveOrgUnit,
+      createCustomGroup: liveCreateCustomGroup,
+      assignDelegatedScope: liveAssignDelegatedScope,
+      revokeDelegatedScope: liveRevokeDelegatedScope,
+      promoteToCoOwner: livePromoteToCoOwner,
+      demoteOrRemoveOwner: liveDemoteOrRemoveOwner,
+      updateEmailPolicyAndDomain: liveUpdateEmailPolicyAndDomain,
+      addEmployee: liveAddEmployee,
+      commitBulkCsvEmployees: liveCommitBulkCsvEmployees,
+      reassignEmployeeManager: liveReassignEmployeeManager,
+      toggleEmployeeAttendanceTracked: liveToggleEmployeeAttendanceTracked,
+      offboardEmployee: liveOffboardEmployee,
+      updateShiftPolicy: liveUpdateShiftPolicy,
+      simulatePresenceTransition: liveSimulatePresenceTransition,
       toggleRealtimeMode,
-      updateWebhookConfig,
-      dispatchTestWebhook,
-      resolveDtrException,
-      saveTeamShiftSchedule,
-      submitProbationRecommendation,
-      finalizeProbationOutcome,
-      commitProbationOutcome: finalizeProbationOutcome,
-      saveProbationTemplate,
-      attemptLockedCriteriaMutation,
-      attemptAuditLogTamperAction,
+      updateWebhookConfig: liveUpdateWebhookConfig,
+      dispatchTestWebhook: liveDispatchTestWebhook,
+      resolveDtrException: liveResolveDtrException,
+      saveTeamShiftSchedule: liveSaveTeamShiftSchedule,
+      submitProbationRecommendation: liveSubmitProbationRecommendation,
+      finalizeProbationOutcome: liveFinalizeProbationOutcome,
+      commitProbationOutcome: liveFinalizeProbationOutcome,
+      saveProbationTemplate: liveSaveProbationTemplate,
+      attemptLockedCriteriaMutation: liveAttemptLockedCriteriaMutation,
+      attemptAuditLogTamperAction: liveAttemptAuditLogTamperAction,
       simulatePresignGetBurst,
-      createSecurityIncident,
-      updateSecurityIncident,
-      generateDbnmsAsirPacket,
-      toggleAiGovernanceFeature,
-      submitSelfPresencePunch,
-      submitSelfDtrException,
+      createSecurityIncident: liveCreateSecurityIncident,
+      updateSecurityIncident: liveUpdateSecurityIncident,
+      generateDbnmsAsirPacket: liveGenerateDbnmsAsirPacket,
+      toggleAiGovernanceFeature: liveToggleAiGovernanceFeature,
+      submitSelfPresencePunch: liveSubmitSelfPresencePunch,
+      submitSelfDtrException: liveSubmitSelfDtrException,
       uploadSelfDocumentMetadata,
       executeSelfTier1Esign,
-      acknowledgeOwnProbationEvaluation,
+      acknowledgeOwnProbationEvaluation: liveAcknowledgeOwnProbationEvaluation,
       recordPresignedGetAccess,
       verifyVaultDocument,
       applyEmployeeChecklistSwap,
@@ -6599,11 +7649,16 @@ export function WorkspaceStateProvider({
       invitePreBoardingHire,
       requestItProvisioningForHire,
       promotePreBoardingHireToActive,
-      authorizeOuShortenedMeal,
+      authorizeOuShortenedMeal: liveAuthorizeOuShortenedMeal,
       attemptOwnerOnlyOrganizationDeletion,
       resetWorkspaceState,
     }),
     [
+      authStatus,
+      isLiveMode,
+      liveSession,
+      refreshWorkspaceState,
+      liveVerifyDomainTxt,
       snapshot,
       operations,
       teamFloor,
@@ -6619,43 +7674,43 @@ export function WorkspaceStateProvider({
       submitPreBoardingDocument,
       signPreBoardingEnvelope,
       switchActiveMember,
-      applySetupConfiguration,
-      addOrgUnit,
-      renameOrgUnitById,
-      archiveOrgUnit,
-      createCustomGroup,
-      assignDelegatedScope,
-      revokeDelegatedScope,
-      promoteToCoOwner,
-      demoteOrRemoveOwner,
-      updateEmailPolicyAndDomain,
-      addEmployee,
-      commitBulkCsvEmployees,
-      reassignEmployeeManager,
-      toggleEmployeeAttendanceTracked,
-      offboardEmployee,
-      updateShiftPolicy,
-      simulatePresenceTransition,
+      liveApplySetupConfiguration,
+      liveAddOrgUnit,
+      liveRenameOrgUnitById,
+      liveArchiveOrgUnit,
+      liveCreateCustomGroup,
+      liveAssignDelegatedScope,
+      liveRevokeDelegatedScope,
+      livePromoteToCoOwner,
+      liveDemoteOrRemoveOwner,
+      liveUpdateEmailPolicyAndDomain,
+      liveAddEmployee,
+      liveCommitBulkCsvEmployees,
+      liveReassignEmployeeManager,
+      liveToggleEmployeeAttendanceTracked,
+      liveOffboardEmployee,
+      liveUpdateShiftPolicy,
+      liveSimulatePresenceTransition,
       toggleRealtimeMode,
-      updateWebhookConfig,
-      dispatchTestWebhook,
-      resolveDtrException,
-      saveTeamShiftSchedule,
-      submitProbationRecommendation,
-      finalizeProbationOutcome,
-      saveProbationTemplate,
-      attemptLockedCriteriaMutation,
-      attemptAuditLogTamperAction,
+      liveUpdateWebhookConfig,
+      liveDispatchTestWebhook,
+      liveResolveDtrException,
+      liveSaveTeamShiftSchedule,
+      liveSubmitProbationRecommendation,
+      liveFinalizeProbationOutcome,
+      liveSaveProbationTemplate,
+      liveAttemptLockedCriteriaMutation,
+      liveAttemptAuditLogTamperAction,
       simulatePresignGetBurst,
-      createSecurityIncident,
-      updateSecurityIncident,
-      generateDbnmsAsirPacket,
-      toggleAiGovernanceFeature,
-      submitSelfPresencePunch,
-      submitSelfDtrException,
+      liveCreateSecurityIncident,
+      liveUpdateSecurityIncident,
+      liveGenerateDbnmsAsirPacket,
+      liveToggleAiGovernanceFeature,
+      liveSubmitSelfPresencePunch,
+      liveSubmitSelfDtrException,
       uploadSelfDocumentMetadata,
       executeSelfTier1Esign,
-      acknowledgeOwnProbationEvaluation,
+      liveAcknowledgeOwnProbationEvaluation,
       recordPresignedGetAccess,
       verifyVaultDocument,
       applyEmployeeChecklistSwap,
@@ -6666,7 +7721,7 @@ export function WorkspaceStateProvider({
       invitePreBoardingHire,
       requestItProvisioningForHire,
       promotePreBoardingHireToActive,
-      authorizeOuShortenedMeal,
+      liveAuthorizeOuShortenedMeal,
       attemptOwnerOnlyOrganizationDeletion,
       resetWorkspaceState,
     ]

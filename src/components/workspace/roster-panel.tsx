@@ -391,9 +391,11 @@ export function RosterPanel() {
     setAddSheetOpen(true);
   };
 
-  const handleSubmitAddEmployee = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitAddEmployee = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
-    const result = addEmployee({
+    const result = await addEmployee({
       emp_code: addEmpCode,
       emp_legal_full_name: addFullName,
       emp_job_title: addJobTitle,
@@ -434,8 +436,8 @@ export function RosterPanel() {
     setCsvSheetOpen(true);
   };
 
-  const handleCommitCsv = () => {
-    const result = commitBulkCsvEmployees(csvText);
+  const handleCommitCsv = async () => {
+    const result = await commitBulkCsvEmployees(csvText);
     if (!result.ok) {
       setCsvInlineError(result.message);
       setNotice({
@@ -459,7 +461,7 @@ export function RosterPanel() {
     setManagerDialogError(null);
   };
 
-  const handleSubmitChangeManager = (
+  const handleSubmitChangeManager = async (
     event: React.FormEvent<HTMLFormElement>
   ) => {
     event.preventDefault();
@@ -467,7 +469,7 @@ export function RosterPanel() {
 
     const targetManager =
       proposedManagerId === "NONE" ? null : proposedManagerId;
-    const result = reassignEmployeeManager(
+    const result = await reassignEmployeeManager(
       managerDialogEmp.emp_id,
       targetManager
     );
@@ -488,8 +490,8 @@ export function RosterPanel() {
   };
 
   // Handlers — Attendance Toggle
-  const handleToggleAttendance = (emp: WorkspaceEmployee) => {
-    const result = toggleEmployeeAttendanceTracked(emp.emp_id);
+  const handleToggleAttendance = async (emp: WorkspaceEmployee) => {
+    const result = await toggleEmployeeAttendanceTracked(emp.emp_id);
     setNotice({
       tone: result.ok ? "success" : "error",
       code: result.code,
@@ -515,12 +517,15 @@ export function RosterPanel() {
     setOffboardDialogError(null);
   };
 
-  const handleConfirmOffboarding = () => {
+  const handleConfirmOffboarding = async () => {
     if (!offboardDialogEmp) return;
     const reparentTarget =
       offboardDirectReports.length > 0 ? replacementManagerId || null : null;
 
-    const result = offboardEmployee(offboardDialogEmp.emp_id, reparentTarget);
+    const result = await offboardEmployee(
+      offboardDialogEmp.emp_id,
+      reparentTarget
+    );
     if (!result.ok) {
       setOffboardDialogError(result.message);
       setNotice({

@@ -59,6 +59,7 @@ import {
   useWorkspaceState,
   type PresenceTransitionAction,
 } from "@/components/workspace/workspace-state-provider";
+import { downloadLivePayrollCsv } from "@/lib/workspace/live-api-client";
 import {
   SEC7_EXCEPTION_OPTIONS,
   type Sec7ExceptionCode,
@@ -259,6 +260,8 @@ function FeedbackBanner({ notice }: { notice: OperationsNotice | null }) {
 
 export function OperationsPanel() {
   const {
+    isLiveMode,
+    refreshWorkspaceState,
     organization,
     shiftPolicy,
     entitlements,
@@ -671,11 +674,11 @@ export function OperationsPanel() {
     });
   };
 
-  const handlePresenceAction = (
+  const handlePresenceAction = async (
     empId: string,
     action: PresenceTransitionAction
   ) => {
-    const result = simulatePresenceTransition(empId, action);
+    const result = await simulatePresenceTransition(empId, action);
     setNotice({
       tone: result.ok ? "success" : "error",
       code: result.code,
@@ -683,9 +686,11 @@ export function OperationsPanel() {
     });
   };
 
-  const handleSaveWebhookPolicy = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSaveWebhookPolicy = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
-    const result = updateWebhookConfig({
+    const result = await updateWebhookConfig({
       pol_webhook_provider: draftWebhookProvider,
       pol_webhook_url: draftWebhookUrl,
       pol_webhook_enabled: draftWebhookEnabled,
@@ -701,8 +706,8 @@ export function OperationsPanel() {
     });
   };
 
-  const handleDispatchTestWebhook = () => {
-    const result = dispatchTestWebhook({
+  const handleDispatchTestWebhook = async () => {
+    const result = await dispatchTestWebhook({
       pol_webhook_url: draftWebhookUrl,
       pol_webhook_provider: draftWebhookProvider,
     });
@@ -713,9 +718,11 @@ export function OperationsPanel() {
     });
   };
 
-  const handleSaveShiftPolicy = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSaveShiftPolicy = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
-    const result = updateShiftPolicy({
+    const result = await updateShiftPolicy({
       shf_name: effectiveShiftDraft.shf_name,
       shf_start_local: effectiveShiftDraft.shf_start_local,
       shf_end_local: effectiveShiftDraft.shf_end_local,
@@ -740,10 +747,12 @@ export function OperationsPanel() {
     });
   };
 
-  const handleAuthorizeOuSec7 = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleAuthorizeOuSec7 = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     if (!resolvedOuSec7EmpId) return;
-    const result = authorizeOuShortenedMeal({
+    const result = await authorizeOuShortenedMeal({
       empId: resolvedOuSec7EmpId,
       mealDurationMins: ouSec7MealDurationMins,
       mealStartOffsetMins: ouSec7MealOffsetMins,
@@ -756,7 +765,7 @@ export function OperationsPanel() {
     });
   };
 
-  const handleTestOutOfOuSec7Probe = () => {
+  const handleTestOutOfOuSec7Probe = async () => {
     const outOfOuEmployee =
       employees.find(
         (emp) =>
@@ -764,7 +773,7 @@ export function OperationsPanel() {
           !isOuWithinActorScope(activeMember, emp.emp_ou_id, orgUnits)
       ) ?? employees[0];
     if (!outOfOuEmployee) return;
-    const result = authorizeOuShortenedMeal({
+    const result = await authorizeOuShortenedMeal({
       empId: outOfOuEmployee.emp_id,
       mealDurationMins: 30,
       mealStartOffsetMins: 240,
@@ -777,11 +786,11 @@ export function OperationsPanel() {
     });
   };
 
-  const handleResolveException = (
+  const handleResolveException = async (
     exc: WorkspaceDtrException,
     decision: "APPROVED" | "REJECTED"
   ) => {
-    const result = resolveDtrException({
+    const result = await resolveDtrException({
       excId: exc.exc_id,
       decision,
       resolutionNote: exceptionNotes[exc.exc_id] ?? "",
@@ -804,7 +813,28 @@ export function OperationsPanel() {
     });
   };
 
-  const handleDownloadPayrollCsv = () => {
+  const handleDownloadPayrollCsv = async () => {
+    if (isLiveMode) {
+      const selectedPeriod = payPeriods.find(
+        (p) => p.pol_period_id === resolvedPeriodId
+      );
+      const res = await downloadLivePayrollCsv({
+        periodStart: selectedPeriod?.pol_period_start,
+        periodEnd: selectedPeriod?.pol_period_end,
+      });
+      if (res.ok) {
+        await refreshWorkspaceState();
+        setNotice({ tone: "success", message: res.message });
+      } else {
+        setNotice({
+          tone: "error",
+          code: res.code,
+          message: res.message,
+        });
+      }
+      return;
+    }
+
     if (filteredExportRows.length === 0) {
       setNotice({
         tone: "error",

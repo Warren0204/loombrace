@@ -12,10 +12,35 @@
  * - Never prints `DATABASE_URL`, `BETTER_AUTH_SECRET`, or raw credentials from `.env.local`.
  */
 
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import process from "node:process";
 import { hashPassword, symmetricEncrypt } from "better-auth/crypto";
 import postgres from "postgres";
+
+function canonicalJsonStringify(value) {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJsonStringify(item)).join(",")}]`;
+  }
+  const obj = value;
+  const keys = Object.keys(obj).sort();
+  return `{${keys
+    .map((k) => `${JSON.stringify(k)}:${canonicalJsonStringify(obj[k])}`)
+    .join(",")}}`;
+}
+
+function sha256Hex(payload) {
+  return createHash("sha256").update(canonicalJsonStringify(payload)).digest("hex");
+}
+
+function addDaysIso(isoDate, days) {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
 
 const DEV_PASSPHRASE = "loombrace dev test pass";
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -1030,11 +1055,1214 @@ async function main() {
         empIdByKey.set(acc.key, empRow.emp_id);
       }
 
+      // 2b. Non-login operational roster staff (Jeric in Ops, Hannah in Finance)
+      const opsEmployeesExtra = [
+        {
+          key: "jeric",
+          empId: "77777777-7777-4777-8777-000000000008",
+          empCode: "CW-006",
+          name: "Jeric Bautista",
+          jobTitle: "Queue Operations Specialist",
+          email: "jeric.bautista@cebuwave.example",
+          ouPath: "/hq/operations/",
+          reportsToKey: "manager",
+          employmentType: "REGULAR",
+          actualStartDate: "2025-03-01",
+        },
+        {
+          key: "hannah",
+          empId: "77777777-7777-4777-8777-000000000009",
+          empCode: "CW-008",
+          name: "Hannah Ocampo",
+          jobTitle: "Junior Treasury Analyst",
+          email: "hannah.ocampo@cebuwave.example",
+          ouPath: "/hq/finance/",
+          reportsToKey: "owner",
+          employmentType: "PROBATIONARY",
+          actualStartDate: "2026-07-26",
+        },
+      ];
+
+      for (const extra of opsEmployeesExtra) {
+        const [extraEmp] = await tx`
+          INSERT INTO public.employees (
+            emp_id,
+            emp_org_id,
+            emp_mem_id,
+            emp_ou_id,
+            emp_reports_to_emp_id,
+            emp_code,
+            emp_legal_full_name,
+            emp_job_title,
+            emp_work_email,
+            emp_jurisdiction,
+            emp_work_timezone,
+            emp_employment_type,
+            emp_lifecycle_status,
+            emp_is_attendance_tracked,
+            emp_actual_start_date
+          )
+          VALUES (
+            ${extra.empId}::uuid,
+            ${orgId}::uuid,
+            NULL,
+            ${ouIdByPath.get(extra.ouPath)}::uuid,
+            ${empIdByKey.get(extra.reportsToKey)}::uuid,
+            ${extra.empCode},
+            ${extra.name},
+            ${extra.jobTitle},
+            ${extra.email},
+            'PH',
+            'Asia/Manila',
+            ${extra.employmentType},
+            'ACTIVE',
+            true,
+            ${extra.actualStartDate}::date
+          )
+          ON CONFLICT (emp_org_id, emp_code) DO UPDATE SET
+            emp_ou_id = EXCLUDED.emp_ou_id,
+            emp_reports_to_emp_id = EXCLUDED.emp_reports_to_emp_id,
+            emp_legal_full_name = EXCLUDED.emp_legal_full_name,
+            emp_job_title = EXCLUDED.emp_job_title,
+            emp_work_email = EXCLUDED.emp_work_email,
+            emp_employment_type = EXCLUDED.emp_employment_type,
+            emp_lifecycle_status = 'ACTIVE',
+            emp_is_attendance_tracked = true,
+            emp_actual_start_date = COALESCE(public.employees.emp_actual_start_date, EXCLUDED.emp_actual_start_date),
+            emp_updated_at = now()
+          RETURNING emp_id
+        `;
+        empIdByKey.set(extra.key, extraEmp.emp_id);
+      }
+
+      // Ensure Bea has an explicit actual start date matching her Day-150 probation track
+      await tx`
+        UPDATE public.employees
+        SET emp_actual_start_date = COALESCE(emp_actual_start_date, '2026-07-10'::date),
+            emp_updated_at = now()
+        WHERE emp_id = ${empIdByKey.get("employee")}::uuid
+      `;
+
+      // 3. Default shift_policies (100% idempotent with single-default partial unique index)
+      const defaultPolicySeedId = "88888888-8888-4888-8888-000000000001";
+      const webhookEventsJson = JSON.stringify({
+        BREAK_STARTED: true,
+        BACK_TO_WORK: true,
+        OVERBREAK_ALERT: true,
+      });
+
+      const existingDefaultPol = await tx`
+        SELECT pol_id FROM public.shift_policies
+        WHERE pol_org_id = ${orgId}::uuid AND pol_is_default = true
+        LIMIT 1
+      `;
+
+      let defaultPolId;
+      if (existingDefaultPol.length > 0) {
+        defaultPolId = existingDefaultPol[0].pol_id;
+        await tx`
+          UPDATE public.shift_policies
+          SET pol_name = 'Day Operations Shift (09:00–18:00)',
+              pol_iana_timezone = 'Asia/Manila',
+              pol_prompt_mode = 'GUIDED',
+              pol_meal_min_mins = 60,
+              pol_meal_max_offset_mins = 300,
+              pol_short_break_mins = 15,
+              pol_short_break_count = 2,
+              pol_webhook_provider = 'MS_TEAMS',
+              pol_webhook_url = 'https://chat-relay.cebuwave.example/webhooks/ops-floor',
+              pol_webhook_enabled = true,
+              pol_webhook_events_json = ${webhookEventsJson}::jsonb,
+              pol_updated_at = now()
+          WHERE pol_id = ${defaultPolId}::uuid
+        `;
+      } else {
+        const [insertedPol] = await tx`
+          INSERT INTO public.shift_policies (
+            pol_id,
+            pol_org_id,
+            pol_name,
+            pol_is_default,
+            pol_iana_timezone,
+            pol_prompt_mode,
+            pol_meal_min_mins,
+            pol_meal_max_offset_mins,
+            pol_short_break_mins,
+            pol_short_break_count,
+            pol_webhook_provider,
+            pol_webhook_url,
+            pol_webhook_enabled,
+            pol_webhook_events_json
+          )
+          VALUES (
+            ${defaultPolicySeedId}::uuid,
+            ${orgId}::uuid,
+            'Day Operations Shift (09:00–18:00)',
+            true,
+            'Asia/Manila',
+            'GUIDED',
+            60,
+            300,
+            15,
+            2,
+            'MS_TEAMS',
+            'https://chat-relay.cebuwave.example/webhooks/ops-floor',
+            true,
+            ${webhookEventsJson}::jsonb
+          )
+          RETURNING pol_id
+        `;
+        defaultPolId = insertedPol.pol_id;
+      }
+
+      // 4. Live shift_schedules for tracked staff (including Bea's 21:00–06:00 overnight NSD shift)
+      const nowUtc = new Date();
+      const todayIso = nowUtc.toISOString().slice(0, 10);
+      const yesterdayIso = addDaysIso(todayIso, -1);
+
+      const scheduleSeeds = [
+        {
+          id: "88888888-8888-4888-8888-000000000101",
+          empKey: "admin",
+          name: "Day Operations Shift",
+          startUtc: `${todayIso}T01:00:00.000Z`,
+          endUtc: `${todayIso}T10:00:00.000Z`,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000102",
+          empKey: "hrbp",
+          name: "Day Operations Shift",
+          startUtc: `${todayIso}T01:00:00.000Z`,
+          endUtc: `${todayIso}T10:00:00.000Z`,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000103",
+          empKey: "manager",
+          name: "Day Operations Shift",
+          startUtc: `${todayIso}T01:00:00.000Z`,
+          endUtc: `${todayIso}T10:00:00.000Z`,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000104",
+          empKey: "jeric",
+          name: "Day Operations Shift",
+          startUtc: `${todayIso}T01:00:00.000Z`,
+          endUtc: `${todayIso}T10:00:00.000Z`,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000105",
+          empKey: "employee",
+          name: "Night Support Shift (NSD)",
+          startUtc: `${todayIso}T13:00:00.000Z`,
+          endUtc: `${todayIso}T22:00:00.000Z`,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000106",
+          empKey: "hannah",
+          name: "Finance Treasury Day Shift",
+          startUtc: `${todayIso}T01:00:00.000Z`,
+          endUtc: `${todayIso}T10:00:00.000Z`,
+        },
+      ];
+
+      const scheduleIdByEmpKey = new Map();
+      for (const sch of scheduleSeeds) {
+        const empId = empIdByKey.get(sch.empKey);
+        const insertedSch = await tx`
+          INSERT INTO public.shift_schedules (
+            shf_id,
+            shf_org_id,
+            shf_emp_id,
+            shf_pol_id,
+            shf_shift_date,
+            shf_name,
+            shf_iana_timezone,
+            shf_start_at_utc,
+            shf_end_at_utc,
+            shf_meal_start_offset_mins,
+            shf_meal_duration_mins,
+            shf_meal_is_paid,
+            shf_short_break1_offset_mins,
+            shf_short_break1_duration_mins,
+            shf_short_break2_offset_mins,
+            shf_short_break2_duration_mins,
+            shf_updated_by_mem_id
+          )
+          VALUES (
+            ${sch.id}::uuid,
+            ${orgId}::uuid,
+            ${empId}::uuid,
+            ${defaultPolId}::uuid,
+            ${todayIso}::date,
+            ${sch.name},
+            'Asia/Manila',
+            ${sch.startUtc}::timestamptz,
+            ${sch.endUtc}::timestamptz,
+            240,
+            60,
+            false,
+            120,
+            15,
+            390,
+            15,
+            ${memIdByKey.get("manager")}::uuid
+          )
+          ON CONFLICT DO NOTHING
+          RETURNING shf_id
+        `;
+        if (insertedSch.length > 0) {
+          scheduleIdByEmpKey.set(sch.empKey, insertedSch[0].shf_id);
+        } else {
+          const existingSch = await tx`
+            SELECT shf_id FROM public.shift_schedules
+            WHERE shf_org_id = ${orgId}::uuid AND shf_emp_id = ${empId}::uuid
+            ORDER BY shf_shift_date DESC
+            LIMIT 1
+          `;
+          if (existingSch.length > 0) {
+            scheduleIdByEmpKey.set(sch.empKey, existingSch[0].shf_id);
+          }
+        }
+      }
+
+      // 5. Live attendance_logs & break_logs (ON CONFLICT DO NOTHING for full idempotency)
+      const shiftStartToday = new Date(nowUtc.getTime() - 2 * 60 * 60 * 1000).toISOString();
+      const breakStartMarco = new Date(nowUtc.getTime() - 6 * 60 * 1000).toISOString();
+      const expectedReturnMarco = new Date(nowUtc.getTime() + 9 * 60 * 1000).toISOString();
+      const breakStartJeric = new Date(nowUtc.getTime() - 22 * 60 * 1000).toISOString();
+      const expectedReturnJeric = new Date(nowUtc.getTime() - 7 * 60 * 1000).toISOString();
+
+      const attendanceSeeds = [
+        {
+          id: "88888888-8888-4888-8888-000000000201",
+          empKey: "admin",
+          ouPath: "/hq/",
+          shiftDate: todayIso,
+          status: "WORKING",
+          clockInAt: shiftStartToday,
+          clockOutAt: null,
+          expectedReturnAt: null,
+          nsdMins: 0,
+          overbreakMins: 0,
+          idemKey: "seed-att-camille-active",
+          excFlag: false,
+          excType: null,
+          excStatus: null,
+          excNotes: null,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000202",
+          empKey: "hrbp",
+          ouPath: "/hq/operations/",
+          shiftDate: todayIso,
+          status: "ON_SHORT_BREAK",
+          clockInAt: shiftStartToday,
+          clockOutAt: null,
+          expectedReturnAt: expectedReturnMarco,
+          nsdMins: 0,
+          overbreakMins: 0,
+          idemKey: "seed-att-marco-break",
+          excFlag: false,
+          excType: null,
+          excStatus: null,
+          excNotes: null,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000203",
+          empKey: "manager",
+          ouPath: "/hq/operations/",
+          shiftDate: todayIso,
+          status: "WORKING",
+          clockInAt: shiftStartToday,
+          clockOutAt: null,
+          expectedReturnAt: null,
+          nsdMins: 0,
+          overbreakMins: 0,
+          idemKey: "seed-att-rafael-active",
+          excFlag: true,
+          excType: "LATE_MEAL_START",
+          excStatus: "PENDING",
+          excNotes:
+            "Shift handoff escalation delayed meal start by 18 minutes past the 4th hour. Submitted for owner review (self-approval blocked).",
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000204",
+          empKey: "jeric",
+          ouPath: "/hq/operations/",
+          shiftDate: todayIso,
+          status: "OVERBREAK",
+          clockInAt: shiftStartToday,
+          clockOutAt: null,
+          expectedReturnAt: expectedReturnJeric,
+          nsdMins: 0,
+          overbreakMins: 7,
+          idemKey: "seed-att-jeric-overbreak",
+          excFlag: true,
+          excType: "OVERBREAK_VARIANCE",
+          excStatus: "PENDING",
+          excNotes:
+            "Returned 7 minutes past 15-minute paid rest window due to headset swap; coaching-only note (non-deductible per Labor Code IRR).",
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000205",
+          empKey: "employee",
+          ouPath: "/hq/operations/",
+          shiftDate: yesterdayIso,
+          status: "OFF_SHIFT",
+          clockInAt: `${yesterdayIso}T13:00:00.000Z`,
+          clockOutAt: `${yesterdayIso}T22:00:00.000Z`,
+          expectedReturnAt: null,
+          nsdMins: 420,
+          overbreakMins: 0,
+          idemKey: "seed-att-bea-overnight-prev",
+          excFlag: true,
+          excType: "MISSED_CLOCK_OUT",
+          excStatus: "PENDING",
+          excNotes:
+            "Completed 21:00–06:00 night shift (420m payable NSD); requesting manager verification for badge reader clock-out sync.",
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000206",
+          empKey: "hannah",
+          ouPath: "/hq/finance/",
+          shiftDate: todayIso,
+          status: "WORKING",
+          clockInAt: shiftStartToday,
+          clockOutAt: null,
+          expectedReturnAt: null,
+          nsdMins: 0,
+          overbreakMins: 0,
+          idemKey: "seed-att-hannah-finance",
+          excFlag: false,
+          excType: null,
+          excStatus: null,
+          excNotes: null,
+        },
+      ];
+
+      for (const att of attendanceSeeds) {
+        await tx`
+          INSERT INTO public.attendance_logs (
+            att_id,
+            att_org_id,
+            att_emp_id,
+            att_ou_id,
+            att_shf_id,
+            att_shift_date,
+            att_iana_timezone,
+            att_presence_status,
+            att_clock_in_at,
+            att_clock_out_at,
+            att_expected_return_at,
+            att_nsd_payable_mins,
+            att_overbreak_mins,
+            att_idempotency_key,
+            att_exception_flag,
+            att_exception_type,
+            att_exception_status,
+            att_exception_notes
+          )
+          VALUES (
+            ${att.id}::uuid,
+            ${orgId}::uuid,
+            ${empIdByKey.get(att.empKey)}::uuid,
+            ${ouIdByPath.get(att.ouPath)}::uuid,
+            ${scheduleIdByEmpKey.get(att.empKey) ?? null},
+            ${att.shiftDate}::date,
+            'Asia/Manila',
+            ${att.status},
+            ${att.clockInAt}::timestamptz,
+            ${att.clockOutAt},
+            ${att.expectedReturnAt},
+            ${att.nsdMins},
+            ${att.overbreakMins},
+            ${att.idemKey},
+            ${att.excFlag},
+            ${att.excType},
+            ${att.excStatus},
+            ${att.excNotes}
+          )
+          ON CONFLICT DO NOTHING
+        `;
+      }
+
+      // Active break rows for Marco (ON_SHORT_BREAK) & Jeric (OVERBREAK)
+      await tx`
+        INSERT INTO public.break_logs (
+          brk_id,
+          brk_org_id,
+          brk_att_id,
+          brk_emp_id,
+          brk_type,
+          brk_is_paid,
+          brk_is_duty_free,
+          brk_planned_duration_mins,
+          brk_started_at,
+          brk_ended_at,
+          brk_overbreak_mins
+        )
+        VALUES
+          (
+            '88888888-8888-4888-8888-000000000301'::uuid,
+            ${orgId}::uuid,
+            '88888888-8888-4888-8888-000000000202'::uuid,
+            ${empIdByKey.get("hrbp")}::uuid,
+            'SHORT_BREAK_PAID',
+            true,
+            true,
+            15,
+            ${breakStartMarco}::timestamptz,
+            NULL,
+            0
+          ),
+          (
+            '88888888-8888-4888-8888-000000000302'::uuid,
+            ${orgId}::uuid,
+            '88888888-8888-4888-8888-000000000204'::uuid,
+            ${empIdByKey.get("jeric")}::uuid,
+            'SHORT_BREAK_PAID',
+            true,
+            true,
+            15,
+            ${breakStartJeric}::timestamptz,
+            NULL,
+            7
+          )
+        ON CONFLICT (brk_id) DO NOTHING
+      `;
+
+      // 6. Probation templates (PH 180-day statutory tracks + Global + Custom)
+      const probationTemplateSeeds = [
+        {
+          id: "88888888-8888-4888-8888-000000000401",
+          code: "PH_1_5_6",
+          name: "PH Standard 1-5-6 Statutory Track",
+          jurisdiction: "PH",
+          maxDurationDays: 180,
+          isSystem: true,
+          description:
+            "Philippine Labor Code Art. 296 standard cadence with Day-30 coaching check-in, Day-90 calibration, and Day-150 formal regularization gate.",
+          milestones: [
+            { dayOffset: 30, kind: "CHECK_IN", title: "Day-30 Onboarding Check-In" },
+            { dayOffset: 90, kind: "CHECK_IN", title: "Day-90 Mid-Probation Calibration" },
+            { dayOffset: 150, kind: "FORMAL_EVALUATION", title: "Month-5 Formal Regularization Review" },
+          ],
+          rubric: [
+            {
+              criterionCode: "OPS-SLA",
+              domain: "Service Quality & SLA Adherence",
+              targetMetric: "Maintain >= 95% ticket quality score and accurate handoffs.",
+              weightPercent: 40,
+            },
+            {
+              criterionCode: "ATT-REL",
+              domain: "Attendance & Shift Punctuality",
+              targetMetric: "Zero unexcused absences and consistent break compliance.",
+              weightPercent: 30,
+            },
+            {
+              criterionCode: "PRIV-COMP",
+              domain: "RA 10173 Privacy & Policy Compliance",
+              targetMetric: "Zero unauthorized data disclosure or security policy violations.",
+              weightPercent: 30,
+            },
+          ],
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000402",
+          code: "PH_3_5",
+          name: "PH Accelerated 3-5 Track",
+          jurisdiction: "PH",
+          maxDurationDays: 180,
+          isSystem: true,
+          description:
+            "Streamlined Philippine probation cadence with Month-3 formal checkpoint and Month-5 pre-ceiling regularization decision.",
+          milestones: [
+            { dayOffset: 90, kind: "FORMAL_EVALUATION", title: "Month-3 Formal Checkpoint" },
+            { dayOffset: 150, kind: "FORMAL_EVALUATION", title: "Month-5 Final Regularization Review" },
+          ],
+          rubric: [
+            {
+              criterionCode: "FIN-ACC",
+              domain: "Reconciliation Accuracy & Controls",
+              targetMetric: "Zero unreconciled ledger variances across monthly close cycles.",
+              weightPercent: 60,
+            },
+            {
+              criterionCode: "COMP-AUD",
+              domain: "Statutory & Audit Readiness",
+              targetMetric: "100% timely documentation and maker-checker sign-off.",
+              weightPercent: 40,
+            },
+          ],
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000403",
+          code: "GLOBAL_30_60_90",
+          name: "Global Remote 30-60-90 Track",
+          jurisdiction: "GLOBAL",
+          maxDurationDays: 90,
+          isSystem: true,
+          description:
+            "90-day global remote onboarding cadence with structured 30/60 check-ins and Day-80 confirmation review.",
+          milestones: [
+            { dayOffset: 30, kind: "CHECK_IN", title: "30-Day Ramp Check-In" },
+            { dayOffset: 60, kind: "CHECK_IN", title: "60-Day Delivery Check-In" },
+            { dayOffset: 80, kind: "FORMAL_EVALUATION", title: "90-Day Confirmation Evaluation" },
+          ],
+          rubric: [
+            {
+              criterionCode: "DEL-OUT",
+              domain: "Async Execution & Delivery",
+              targetMetric: "Consistently deliver sprint commitments with clear handoffs.",
+              weightPercent: 50,
+            },
+            {
+              criterionCode: "COL-SEC",
+              domain: "Security & Team Collaboration",
+              targetMetric: "Adhere to security baselines and cross-timezone protocols.",
+              weightPercent: 50,
+            },
+          ],
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000404",
+          code: "CUSTOM",
+          name: "CebuWave Operations Support Rubric",
+          jurisdiction: "PH",
+          maxDurationDays: 180,
+          isSystem: false,
+          description:
+            "Editable custom track tailored for CebuWave multi-shift support cohorts.",
+          milestones: [
+            { dayOffset: 45, kind: "CHECK_IN", title: "Day-45 Nesting Review" },
+            { dayOffset: 150, kind: "FORMAL_EVALUATION", title: "Day-150 Regularization Gate" },
+          ],
+          rubric: [
+            {
+              criterionCode: "SUP-CSAT",
+              domain: "Customer Resolution & CSAT",
+              targetMetric: "Sustain >= 92% CSAT across live support channels.",
+              weightPercent: 50,
+            },
+            {
+              criterionCode: "SUP-QA",
+              domain: "Compliance & QA Rubric",
+              targetMetric: "Pass weekly QA audits with zero privacy escalations.",
+              weightPercent: 50,
+            },
+          ],
+        },
+      ];
+
+      const prbIdByCode = new Map();
+      for (const tpl of probationTemplateSeeds) {
+        const [tplRow] = await tx`
+          INSERT INTO public.probation_templates (
+            prb_id,
+            prb_org_id,
+            prb_code,
+            prb_name,
+            prb_jurisdiction,
+            prb_max_duration_days,
+            prb_is_system,
+            prb_description,
+            prb_milestones_json,
+            prb_rubric_criteria_json
+          )
+          VALUES (
+            ${tpl.id}::uuid,
+            ${orgId}::uuid,
+            ${tpl.code},
+            ${tpl.name},
+            ${tpl.jurisdiction},
+            ${tpl.maxDurationDays},
+            ${tpl.isSystem},
+            ${tpl.description},
+            ${JSON.stringify(tpl.milestones)}::jsonb,
+            ${JSON.stringify(tpl.rubric)}::jsonb
+          )
+          ON CONFLICT (prb_org_id, prb_code) DO UPDATE SET
+            prb_name = EXCLUDED.prb_name,
+            prb_jurisdiction = EXCLUDED.prb_jurisdiction,
+            prb_max_duration_days = EXCLUDED.prb_max_duration_days,
+            prb_is_system = EXCLUDED.prb_is_system,
+            prb_description = EXCLUDED.prb_description,
+            prb_milestones_json = EXCLUDED.prb_milestones_json,
+            prb_rubric_criteria_json = EXCLUDED.prb_rubric_criteria_json,
+            prb_updated_at = now()
+          RETURNING prb_id
+        `;
+        prbIdByCode.set(tpl.code, tplRow.prb_id);
+      }
+
+      // 7. Minimal 201 documents + RA 8792 signed envelopes backing Day-1 sealed standards & Mariwasa extension doc
+      const beaEmpId = empIdByKey.get("employee");
+      const hannahEmpId = empIdByKey.get("hannah");
+      const beaDay1DocId = "88888888-8888-4888-8888-000000000501";
+      const beaDay1EsgId = "88888888-8888-4888-8888-000000000511";
+      const beaExtDocId = "88888888-8888-4888-8888-000000000502";
+      const beaExtEsgId = "88888888-8888-4888-8888-000000000512";
+      const hannahDay1DocId = "88888888-8888-4888-8888-000000000503";
+      const hannahDay1EsgId = "88888888-8888-4888-8888-000000000513";
+
+      const beaDay1Criteria = {
+        templateCode: "PH_1_5_6",
+        statutoryBasis:
+          "Philippine Labor Code Art. 296 — Day-1 reasonable regularization standards communicated and cryptographically sealed at engagement.",
+        passingScorePercent: 80,
+        items: probationTemplateSeeds[0].rubric,
+      };
+      const beaDay1Hash = sha256Hex(beaDay1Criteria);
+
+      const hannahDay1Criteria = {
+        templateCode: "PH_3_5",
+        statutoryBasis:
+          "Philippine Labor Code Art. 296 — Day-1 treasury regularization standards communicated and cryptographically sealed at engagement.",
+        passingScorePercent: 80,
+        items: probationTemplateSeeds[1].rubric,
+      };
+      const hannahDay1Hash = sha256Hex(hannahDay1Criteria);
+
+      const beaExtHash = sha256Hex({
+        docId: beaExtDocId,
+        type: "PROBATION_EXTENSION",
+        employeeCode: "CW-007",
+        bilateralConsent: true,
+      });
+
+      await tx`
+        INSERT INTO public.employee_documents (
+          doc_id,
+          doc_org_id,
+          doc_emp_id,
+          doc_ou_id,
+          doc_title,
+          doc_category,
+          doc_is_health_spi,
+          doc_status,
+          doc_av_scan_status,
+          doc_retention_class,
+          doc_file_name,
+          doc_mime_type,
+          doc_file_bytes,
+          doc_sha256_hash,
+          doc_verified_by_mem_id,
+          doc_verified_at,
+          doc_submitted_at
+        )
+        VALUES
+          (
+            ${beaDay1DocId}::uuid,
+            ${orgId}::uuid,
+            ${beaEmpId}::uuid,
+            ${opsOu.ou_id}::uuid,
+            'Day-1 Probationary Standards & Notice (CW-007)',
+            'DAY1_STANDARDS',
+            false,
+            'VERIFIED',
+            'CLEAN',
+            'CIVIL_CONTRACT_4Y',
+            'cw-007-day1-standards-sealed.pdf',
+            'application/pdf',
+            142800,
+            ${beaDay1Hash},
+            ${memIdByKey.get("admin")}::uuid,
+            '2026-07-10T01:30:00.000Z'::timestamptz,
+            '2026-07-10T01:15:00.000Z'::timestamptz
+          ),
+          (
+            ${beaExtDocId}::uuid,
+            ${orgId}::uuid,
+            ${beaEmpId}::uuid,
+            ${opsOu.ou_id}::uuid,
+            'Bilateral Probation Extension Agreement (Mariwasa Ready · CW-007)',
+            'PROBATION_EXTENSION',
+            false,
+            'VERIFIED',
+            'CLEAN',
+            'CIVIL_CONTRACT_4Y',
+            'cw-007-bilateral-probation-extension.pdf',
+            'application/pdf',
+            118400,
+            ${beaExtHash},
+            ${memIdByKey.get("admin")}::uuid,
+            '2026-12-10T03:00:00.000Z'::timestamptz,
+            '2026-12-10T02:45:00.000Z'::timestamptz
+          ),
+          (
+            ${hannahDay1DocId}::uuid,
+            ${orgId}::uuid,
+            ${hannahEmpId}::uuid,
+            ${finOu.ou_id}::uuid,
+            'Day-1 Probationary Standards & Notice (CW-008)',
+            'DAY1_STANDARDS',
+            false,
+            'VERIFIED',
+            'CLEAN',
+            'CIVIL_CONTRACT_4Y',
+            'cw-008-day1-standards-sealed.pdf',
+            'application/pdf',
+            136200,
+            ${hannahDay1Hash},
+            ${memIdByKey.get("admin")}::uuid,
+            '2026-07-26T02:00:00.000Z'::timestamptz,
+            '2026-07-26T01:45:00.000Z'::timestamptz
+          )
+        ON CONFLICT (doc_id) DO NOTHING
+      `;
+
+      await tx`
+        INSERT INTO public.esign_envelopes (
+          esg_id,
+          esg_org_id,
+          esg_doc_id,
+          esg_emp_id,
+          esg_signer_usr_id,
+          esg_signer_email,
+          esg_status,
+          esg_requires_notarization,
+          esg_consent_checked,
+          esg_typed_signature,
+          esg_pdf_sha256_hash,
+          esg_signed_at
+        )
+        VALUES
+          (
+            ${beaDay1EsgId}::uuid,
+            ${orgId}::uuid,
+            ${beaDay1DocId}::uuid,
+            ${beaEmpId}::uuid,
+            ${userIdByKey.get("employee")}::uuid,
+            'bea.navarro@cebuwave.example',
+            'SIGNED',
+            false,
+            true,
+            'Bea Navarro',
+            ${beaDay1Hash},
+            '2026-07-10T01:15:00.000Z'::timestamptz
+          ),
+          (
+            ${beaExtEsgId}::uuid,
+            ${orgId}::uuid,
+            ${beaExtDocId}::uuid,
+            ${beaEmpId}::uuid,
+            ${userIdByKey.get("employee")}::uuid,
+            'bea.navarro@cebuwave.example',
+            'SIGNED',
+            false,
+            true,
+            'Bea Navarro',
+            ${beaExtHash},
+            '2026-12-10T02:45:00.000Z'::timestamptz
+          ),
+          (
+            ${hannahDay1EsgId}::uuid,
+            ${orgId}::uuid,
+            ${hannahDay1DocId}::uuid,
+            ${hannahEmpId}::uuid,
+            NULL,
+            'hannah.ocampo@cebuwave.example',
+            'SIGNED',
+            false,
+            true,
+            'Hannah Ocampo',
+            ${hannahDay1Hash},
+            '2026-07-26T01:45:00.000Z'::timestamptz
+          )
+        ON CONFLICT (esg_id) DO NOTHING
+      `;
+
+      // 8. Probation plans & evaluations (ON CONFLICT DO NOTHING honors trg_probation_criteria_lock)
+      const beaPlanId = "88888888-8888-4888-8888-000000000601";
+      const hannahPlanId = "88888888-8888-4888-8888-000000000602";
+
+      await tx`
+        INSERT INTO public.probation_plans (
+          ppl_id,
+          ppl_org_id,
+          ppl_emp_id,
+          ppl_ou_id,
+          ppl_prb_id,
+          ppl_actual_start_date,
+          ppl_ceiling_days,
+          ppl_ceiling_end_date,
+          ppl_locked_criteria_json,
+          ppl_locked_criteria_sha256,
+          ppl_signed_esg_id,
+          ppl_locked_at
+        )
+        VALUES
+          (
+            ${beaPlanId}::uuid,
+            ${orgId}::uuid,
+            ${beaEmpId}::uuid,
+            ${opsOu.ou_id}::uuid,
+            ${prbIdByCode.get("PH_1_5_6")}::uuid,
+            '2026-07-10'::date,
+            180,
+            '2027-01-06'::date,
+            ${JSON.stringify(beaDay1Criteria)}::jsonb,
+            ${beaDay1Hash},
+            ${beaDay1EsgId}::uuid,
+            '2026-07-10T01:15:00.000Z'::timestamptz
+          ),
+          (
+            ${hannahPlanId}::uuid,
+            ${orgId}::uuid,
+            ${hannahEmpId}::uuid,
+            ${finOu.ou_id}::uuid,
+            ${prbIdByCode.get("PH_3_5")}::uuid,
+            '2026-07-26'::date,
+            180,
+            '2027-01-22'::date,
+            ${JSON.stringify(hannahDay1Criteria)}::jsonb,
+            ${hannahDay1Hash},
+            ${hannahDay1EsgId}::uuid,
+            '2026-07-26T01:45:00.000Z'::timestamptz
+          )
+        ON CONFLICT (ppl_id) DO NOTHING
+      `;
+
+      await tx`
+        INSERT INTO public.employee_evaluations (
+          evl_id,
+          evl_org_id,
+          evl_ppl_id,
+          evl_emp_id,
+          evl_day_offset,
+          evl_due_date,
+          evl_milestone_type,
+          evl_title,
+          evl_reviewer_mem_id,
+          evl_manager_recommendation,
+          evl_score_percent,
+          evl_supervisor_notes,
+          evl_submitted_at
+        )
+        VALUES
+          (
+            '88888888-8888-4888-8888-000000000611'::uuid,
+            ${orgId}::uuid,
+            ${beaPlanId}::uuid,
+            ${beaEmpId}::uuid,
+            30,
+            '2026-08-09'::date,
+            'CHECK_IN',
+            'Day-30 Onboarding Check-In',
+            ${memIdByKey.get("manager")}::uuid,
+            'PASS',
+            88,
+            'Completed onboarding tools ramp and shadowed Northstar escalation queues cleanly.',
+            '2026-08-08T06:00:00.000Z'::timestamptz
+          ),
+          (
+            '88888888-8888-4888-8888-000000000612'::uuid,
+            ${orgId}::uuid,
+            ${beaPlanId}::uuid,
+            ${beaEmpId}::uuid,
+            90,
+            '2026-10-08'::date,
+            'CHECK_IN',
+            'Day-90 Mid-Probation Calibration',
+            ${memIdByKey.get("manager")}::uuid,
+            'PASS',
+            91,
+            'Sustained 96.4% SLA adherence with zero RA 10173 privacy exceptions.',
+            '2026-10-07T07:30:00.000Z'::timestamptz
+          ),
+          (
+            '88888888-8888-4888-8888-000000000613'::uuid,
+            ${orgId}::uuid,
+            ${beaPlanId}::uuid,
+            ${beaEmpId}::uuid,
+            150,
+            '2026-12-07'::date,
+            'FORMAL_EVALUATION',
+            'Month-5 Formal Regularization Review',
+            ${memIdByKey.get("manager")}::uuid,
+            NULL,
+            NULL,
+            NULL,
+            NULL
+          ),
+          (
+            '88888888-8888-4888-8888-000000000621'::uuid,
+            ${orgId}::uuid,
+            ${hannahPlanId}::uuid,
+            ${hannahEmpId}::uuid,
+            90,
+            '2026-10-24'::date,
+            'FORMAL_EVALUATION',
+            'Month-3 Formal Checkpoint',
+            ${memIdByKey.get("owner")}::uuid,
+            'PASS',
+            92,
+            'Zero ledger reconciliation discrepancies across Q3 treasury close.',
+            '2026-10-23T08:00:00.000Z'::timestamptz
+          ),
+          (
+            '88888888-8888-4888-8888-000000000622'::uuid,
+            ${orgId}::uuid,
+            ${hannahPlanId}::uuid,
+            ${hannahEmpId}::uuid,
+            150,
+            '2026-12-23'::date,
+            'FORMAL_EVALUATION',
+            'Month-5 Final Regularization Review',
+            ${memIdByKey.get("owner")}::uuid,
+            NULL,
+            NULL,
+            NULL,
+            NULL
+          )
+        ON CONFLICT (evl_id) DO NOTHING
+      `;
+
+      // 9. Security incidents (RA 10173 NPC Circular 16-03 + ASIR)
+      const inc1Id = "88888888-8888-4888-8888-000000000701";
+      const inc2Id = "88888888-8888-4888-8888-000000000702";
+      const inc1Discovered = new Date(nowUtc.getTime() - 18 * 60 * 60 * 1000).toISOString();
+      const inc1Due72h = new Date(nowUtc.getTime() + 54 * 60 * 60 * 1000).toISOString();
+      const inc1Due5d = new Date(nowUtc.getTime() + 102 * 60 * 60 * 1000).toISOString();
+
+      await tx`
+        INSERT INTO public.security_incidents (
+          inc_id,
+          inc_org_id,
+          inc_ref_code,
+          inc_title,
+          inc_description,
+          inc_status,
+          inc_impact_confidentiality,
+          inc_impact_integrity,
+          inc_impact_availability,
+          inc_involves_spi,
+          inc_affected_subjects_count,
+          inc_is_notifiable_breach,
+          inc_discovered_at,
+          inc_npc_72h_due_at,
+          inc_npc_5d_full_due_at,
+          inc_remediation_summary,
+          inc_reporting_year,
+          inc_created_by_mem_id
+        )
+        VALUES
+          (
+            ${inc1Id}::uuid,
+            ${orgId}::uuid,
+            'INC-2026-001',
+            'Misrouted Pre-Employment Medical Summary Attachment',
+            'An HR coordinator attached a password-protected PEME clearance summary to an internal Ops thread instead of the isolated 201 Vault. Thread purged within 11 minutes; DPO investigating access logs for 72-hour NPC notification.',
+            'INVESTIGATING',
+            true,
+            false,
+            false,
+            true,
+            4,
+            true,
+            ${inc1Discovered}::timestamptz,
+            ${inc1Due72h}::timestamptz,
+            ${inc1Due5d}::timestamptz,
+            'Attachment purged, participant access logs captured, and DPO preparing NPC DBNMS initial notification.',
+            2026,
+            ${memIdByKey.get("admin")}::uuid
+          ),
+          (
+            ${inc2Id}::uuid,
+            ${orgId}::uuid,
+            'INC-2026-002',
+            'Transient Floor Presence Polling Delay (14 Minutes)',
+            'Scheduled network router failover delayed outbound floor presence status updates for 14 minutes with zero unauthorized data access or data corruption.',
+            'CONTAINED',
+            false,
+            false,
+            true,
+            false,
+            0,
+            false,
+            '2026-11-14T04:15:00.000Z'::timestamptz,
+            '2026-11-17T04:15:00.000Z'::timestamptz,
+            '2026-11-19T04:15:00.000Z'::timestamptz,
+            'Redundant failover route restored; logged for Annual Security Incident Report (ASIR) completeness.',
+            2026,
+            ${memIdByKey.get("admin")}::uuid
+          )
+        ON CONFLICT (inc_org_id, inc_ref_code) DO NOTHING
+      `;
+
+      // 10. DB-backed outbox_jobs (7-key SPI-stripped presence webhook + DPO incident alert)
+      const presenceOutboxPayload = {
+        provider: "MS_TEAMS",
+        endpointHost: "chat-relay.cebuwave.example",
+        eventType: "OVERBREAK_ALERT",
+        dto: {
+          eventType: "OVERBREAK_ALERT",
+          orgId,
+          employeeCode: "CW-006",
+          displayName: "Jeric Bautista",
+          orgUnitName: "Operations Division",
+          status: "OVERBREAK",
+          timestampUtc: breakStartJeric,
+        },
+      };
+
+      const dpoOutboxPayload = {
+        inc_id: inc1Id,
+        inc_ref_code: "INC-2026-001",
+        endpoint_host: "dpo-alerts.cebuwave.example",
+        involves_spi: true,
+        is_notifiable_breach: true,
+        npc_72h_due_at: inc1Due72h,
+        sla_minutes: 15,
+      };
+
+      await tx`
+        INSERT INTO public.outbox_jobs (
+          obx_id,
+          obx_org_id,
+          obx_job_type,
+          obx_idempotency_key,
+          obx_status,
+          obx_payload_json,
+          obx_attempt_count,
+          obx_max_attempts,
+          obx_completed_at
+        )
+        VALUES
+          (
+            '88888888-8888-4888-8888-000000000801'::uuid,
+            ${orgId}::uuid,
+            'PRESENCE_WEBHOOK_DISPATCH',
+            'seed-obx-presence-overbreak-cw006',
+            'COMPLETED',
+            ${JSON.stringify(presenceOutboxPayload)}::jsonb,
+            1,
+            5,
+            now()
+          ),
+          (
+            '88888888-8888-4888-8888-000000000802'::uuid,
+            ${orgId}::uuid,
+            'SECURITY_INCIDENT_DPO_ALERT',
+            'seed-obx-dpo-alert-inc-2026-001',
+            'COMPLETED',
+            ${JSON.stringify(dpoOutboxPayload)}::jsonb,
+            1,
+            5,
+            now()
+          )
+        ON CONFLICT (obx_idempotency_key) DO NOTHING
+      `;
+
+      // 11. Initial immutable audit_logs rows (ON CONFLICT DO NOTHING honors trg_audit_logs_immutable)
+      const seedAudits = [
+        {
+          id: "88888888-8888-4888-8888-000000000901",
+          usrId: userIdByKey.get("owner"),
+          memId: memIdByKey.get("owner"),
+          actorType: "HUMAN",
+          action: "ORG_SETUP_INITIALIZED",
+          table: "organizations",
+          entityId: orgId,
+          ouId: hqOu.ou_id,
+          after: {
+            orgName: "CebuWave Operations Inc.",
+            emailPolicy: "CORPORATE_DOMAIN_ONLY",
+            verifiedDomain: "cebuwave.example",
+            summary:
+              "Initialized CebuWave Operations Inc. with verified corporate domain and 3 org_units.",
+          },
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000902",
+          usrId: userIdByKey.get("owner"),
+          memId: memIdByKey.get("owner"),
+          actorType: "HUMAN",
+          action: "SHIFT_POLICY_UPDATED",
+          table: "shift_policies",
+          entityId: defaultPolId,
+          ouId: hqOu.ou_id,
+          after: {
+            polName: "Day Operations Shift (09:00–18:00)",
+            mealMinMins: 60,
+            shortBreakMins: 15,
+            summary:
+              "Configured Labor Code Art. 85/86 compliant default shift policy and SPI-stripped presence webhook.",
+          },
+        },
+        {
+          id: "88888888-8888-4888-8888-000000000903",
+          usrId: userIdByKey.get("admin"),
+          memId: memIdByKey.get("admin"),
+          actorType: "HUMAN",
+          action: "SECURITY_INCIDENT_LOGGED",
+          table: "security_incidents",
+          entityId: inc1Id,
+          ouId: opsOu.ou_id,
+          after: {
+            incRefCode: "INC-2026-001",
+            involvesSpi: true,
+            isNotifiableBreach: true,
+            summary:
+              "Logged INC-2026-001 (notifiable SPI breach) and triggered <15m DPO/Owner outbox alert.",
+          },
+        },
+      ];
+
+      for (const aud of seedAudits) {
+        const hash = sha256Hex({
+          orgId,
+          action: aud.action,
+          entityTable: aud.table,
+          entityId: aud.entityId,
+          after: aud.after,
+        });
+        await tx`
+          INSERT INTO public.audit_logs (
+            aud_id,
+            aud_org_id,
+            aud_actor_usr_id,
+            aud_actor_mem_id,
+            aud_actor_type,
+            aud_is_superadmin,
+            aud_action,
+            aud_entity_table,
+            aud_entity_id,
+            aud_ou_id,
+            aud_outcome,
+            aud_ip_address,
+            aud_user_agent,
+            aud_after_json,
+            aud_payload_sha256
+          )
+          VALUES (
+            ${aud.id}::uuid,
+            ${orgId}::uuid,
+            ${aud.usrId}::uuid,
+            ${aud.memId}::uuid,
+            ${aud.actorType},
+            false,
+            ${aud.action},
+            ${aud.table},
+            ${aud.entityId},
+            ${aud.ouId}::uuid,
+            'ALLOWED',
+            '127.0.0.1',
+            'loombrace-dev-seeder',
+            ${JSON.stringify(aud.after)}::jsonb,
+            ${hash}
+          )
+          ON CONFLICT (aud_id) DO NOTHING
+        `;
+      }
+
       return {
         orgId,
         orgUnitCount: ouIdByPath.size,
         groupCount: groupIdByCode.size,
         tenantAccountCount: tenantAccounts.length,
+        employeeCount: empIdByKey.size,
       };
     });
 
@@ -1044,6 +2272,9 @@ async function main() {
     );
     process.stdout.write(
       `  Structure    : ${seedSummary.orgUnitCount} org_units (/hq/, /hq/operations/, /hq/finance/) · ${seedSummary.groupCount} built-in permission_groups (100/80/70/50/20)\n`
+    );
+    process.stdout.write(
+      `  Live Data    : ${seedSummary.employeeCount} employees · shift_policies · shift_schedules · attendance_logs · break_logs · probation_templates/plans/evaluations · security_incidents · outbox_jobs · audit_logs\n`
     );
     process.stdout.write(
       `  Dev Passphrase (all 7 accounts): "${DEV_PASSPHRASE}" (23 chars)\n\n`

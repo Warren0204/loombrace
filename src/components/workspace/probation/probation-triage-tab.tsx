@@ -330,8 +330,8 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
     }
   };
 
-  const handleTestMutateLockedCriteria = (pplId: string) => {
-    const result = attemptLockedCriteriaMutation(pplId);
+  const handleTestMutateLockedCriteria = async (pplId: string) => {
+    const result = await attemptLockedCriteriaMutation(pplId);
     setLocked409Alert({
       pplId,
       code: result.code ?? "409_DAY1_STANDARDS_IMMUTABLE",
@@ -344,11 +344,13 @@ export function ProbationTriageTab({ onNotify }: ProbationTriageTabProps) {
     });
   };
 
-  const handleSubmitOutcome = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitOutcome = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     if (!outcomeDialogPlan) return;
 
-    const result = commitProbationOutcome({
+    const result = await commitProbationOutcome({
       pplId: outcomeDialogPlan.ppl_id,
       finalOutcome: selectedOutcome,
       extendedEndDate:

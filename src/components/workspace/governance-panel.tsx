@@ -128,6 +128,7 @@ function FeedbackBanner({ notice }: { notice: FeedbackNotice | null }) {
 
 export function GovernancePanel() {
   const {
+    isLiveMode,
     emailPolicy,
     domainRecord,
     entitlements,
@@ -147,6 +148,7 @@ export function GovernancePanel() {
     promoteToCoOwner,
     demoteOrRemoveOwner,
     updateEmailPolicyAndDomain,
+    verifyDomainTxt,
     attemptOwnerOnlyOrganizationDeletion,
   } = useWorkspaceState();
 
@@ -405,14 +407,16 @@ export function GovernancePanel() {
     setTreeDraftName(mode === "rename" ? unit.ou_name : "");
   };
 
-  const handleSubmitTreeEditor = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitTreeEditor = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     if (!treeEditor) return;
 
     const result =
       treeEditor.mode === "add_child"
-        ? addOrgUnit(treeEditor.unitId, treeDraftName)
-        : renameOrgUnitById(treeEditor.unitId, treeDraftName);
+        ? await addOrgUnit(treeEditor.unitId, treeDraftName)
+        : await renameOrgUnitById(treeEditor.unitId, treeDraftName);
 
     setNotice({
       tone: result.ok ? "success" : "error",
@@ -428,8 +432,8 @@ export function GovernancePanel() {
     }
   };
 
-  const handleArchiveUnit = (unit: SetupOrgUnit) => {
-    const result = archiveOrgUnit(unit.ou_id);
+  const handleArchiveUnit = async (unit: SetupOrgUnit) => {
+    const result = await archiveOrgUnit(unit.ou_id);
     setNotice({
       tone: result.ok ? "success" : "error",
       code: result.code,
@@ -448,10 +452,12 @@ export function GovernancePanel() {
     );
   };
 
-  const handleCreateCustomGroup = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleCreateCustomGroup = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     const parsedRank = Number.parseInt(groupRank, 10);
-    const result = createCustomGroup({
+    const result = await createCustomGroup({
       name: groupName,
       code: groupCode,
       rank: Number.isNaN(parsedRank) ? 0 : parsedRank,
@@ -473,10 +479,10 @@ export function GovernancePanel() {
     }
   };
 
-  const handleAssignScope = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleAssignScope = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const result = assignDelegatedScope({
-      actingMemId: resolvedScopeActorMemId,
+    const result = await assignDelegatedScope({
+      actingMemId: isLiveMode ? actorMemId : resolvedScopeActorMemId,
       targetMemId: resolvedScopeTargetMemId,
       grpId: scopeGrpId,
       ouId: resolvedScopeOuId,
@@ -490,8 +496,8 @@ export function GovernancePanel() {
     });
   };
 
-  const handleRevokeScope = (mgsId: string) => {
-    const result = revokeDelegatedScope(mgsId);
+  const handleRevokeScope = async (mgsId: string) => {
+    const result = await revokeDelegatedScope(mgsId);
     setNotice({
       tone: result.ok ? "success" : "error",
       code: result.code,
@@ -500,10 +506,12 @@ export function GovernancePanel() {
   };
 
   // Handlers — Tab 3
-  const handlePromoteCoOwner = (event: React.FormEvent<HTMLFormElement>) => {
+  const handlePromoteCoOwner = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     if (!resolvedPromoteMemId) return;
-    const result = promoteToCoOwner(resolvedPromoteMemId);
+    const result = await promoteToCoOwner(resolvedPromoteMemId);
     setNotice({
       tone: result.ok ? "success" : "error",
       code: result.code,
@@ -511,8 +519,8 @@ export function GovernancePanel() {
     });
   };
 
-  const handleDemoteOwner = (memId: string) => {
-    const result = demoteOrRemoveOwner(memId, "PEOPLE_ADMIN");
+  const handleDemoteOwner = async (memId: string) => {
+    const result = await demoteOrRemoveOwner(memId, "PEOPLE_ADMIN");
     setNotice({
       tone: result.ok ? "success" : "error",
       code: result.code,
@@ -520,9 +528,9 @@ export function GovernancePanel() {
     });
   };
 
-  const handleVerifyDnsRecord = () => {
+  const handleVerifyDnsRecord = async () => {
     if (!activeMember.isOwner) {
-      const guard = updateEmailPolicyAndDomain({
+      const guard = await updateEmailPolicyAndDomain({
         pol_email_mode: draftEmailMode,
         pol_idle_timeout_minutes: draftIdleMins,
         dmn_hostname: draftHostname,
@@ -543,6 +551,20 @@ export function GovernancePanel() {
       });
       return;
     }
+
+    if (isLiveMode) {
+      const liveRes = await verifyDomainTxt(domainValidation.normalizedHostname);
+      updateEmailDraft({
+        dmn_status: liveRes.verified ? "VERIFIED" : "PENDING_VERIFICATION",
+      });
+      setNotice({
+        tone: liveRes.verified ? "success" : "neutral",
+        code: liveRes.code,
+        message: liveRes.message,
+      });
+      return;
+    }
+
     updateEmailDraft({ dmn_status: "VERIFIED" });
     setNotice({
       tone: "success",
@@ -559,9 +581,11 @@ export function GovernancePanel() {
     });
   };
 
-  const handleSaveEmailPolicy = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSaveEmailPolicy = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
-    const result = updateEmailPolicyAndDomain({
+    const result = await updateEmailPolicyAndDomain({
       pol_email_mode: draftEmailMode,
       pol_idle_timeout_minutes: draftIdleMins,
       dmn_hostname: draftHostname,
@@ -1245,37 +1269,50 @@ export function GovernancePanel() {
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <label
-                        htmlFor="scope-acting-authority"
-                        className="block text-xs font-semibold text-foreground"
-                      >
-                        Acting authority (policy evaluation perspective)
-                      </label>
-                      <Select
-                        items={actingAuthorityItems}
-                        value={resolvedScopeActorMemId}
-                        onValueChange={(value) => {
-                          if (value) setScopeActorMemId(value);
-                        }}
-                      >
-                        <SelectTrigger
-                          id="scope-acting-authority"
-                          className="min-h-11 w-full scroll-mt-24 rounded-lg border-input bg-card px-3 text-xs font-medium text-foreground data-[size=default]:h-11"
+                    {isLiveMode ? (
+                      <div className="rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs sm:col-span-2">
+                        <span className="font-semibold text-foreground">
+                          Signed-in acting authority:
+                        </span>{" "}
+                        <span className="font-mono text-primary">
+                          {activeMember.emp_legal_full_name} ·{" "}
+                          {activeMember.grp_code} (Rank{" "}
+                          {activeMember.grp_privilege_rank})
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <label
+                          htmlFor="scope-acting-authority"
+                          className="block text-xs font-semibold text-foreground"
                         >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {Object.entries(actingAuthorityItems).map(
-                            ([id, label]) => (
-                              <SelectItem key={id} value={id}>
-                                {label}
-                              </SelectItem>
-                            )
-                          )}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                          Acting authority (policy evaluation perspective)
+                        </label>
+                        <Select
+                          items={actingAuthorityItems}
+                          value={resolvedScopeActorMemId}
+                          onValueChange={(value) => {
+                            if (value) setScopeActorMemId(value);
+                          }}
+                        >
+                          <SelectTrigger
+                            id="scope-acting-authority"
+                            className="min-h-11 w-full scroll-mt-24 rounded-lg border-input bg-card px-3 text-xs font-medium text-foreground data-[size=default]:h-11"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {Object.entries(actingAuthorityItems).map(
+                              ([id, label]) => (
+                                <SelectItem key={id} value={id}>
+                                  {label}
+                                </SelectItem>
+                              )
+                            )}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
 
                     <div className="space-y-1.5">
                       <label

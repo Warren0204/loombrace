@@ -112,6 +112,7 @@ const DEFAULT_RECOMMENDATION: ProbationManagerRecommendation =
 
 export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
   const {
+    isLiveMode,
     orgUnits,
     employees,
     activeMember,
@@ -119,6 +120,7 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
     probationMilestones,
     submitProbationRecommendation,
     finalizeProbationOutcome,
+    attemptLockedCriteriaMutation,
   } = useWorkspaceState();
 
   const [selectedPlanId, setSelectedPlanId] = React.useState<string>("");
@@ -192,8 +194,18 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
       "")
     : "";
 
-  const handleTestDay1Edit409 = () => {
+  const handleTestDay1Edit409 = async () => {
     if (!activePlan) return;
+    if (isLiveMode) {
+      const liveGuard = await attemptLockedCriteriaMutation(activePlan.ppl_id);
+      setConflict409PlanId(activePlan.ppl_id);
+      onNotify({
+        tone: "error",
+        code: liveGuard.code,
+        message: liveGuard.message,
+      });
+      return;
+    }
     const guard = evaluateProbationDay1MutationGuard(activePlan.ppl_id);
     setConflict409PlanId(activePlan.ppl_id);
     onNotify({
@@ -203,13 +215,13 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
     });
   };
 
-  const handleSubmitRecommendation = (
+  const handleSubmitRecommendation = async (
     event: React.FormEvent<HTMLFormElement>
   ) => {
     event.preventDefault();
     if (!activePlan) return;
 
-    const result = submitProbationRecommendation({
+    const result = await submitProbationRecommendation({
       pplId: activePlan.ppl_id,
       recommendation: currentChoice,
       supervisorNotes: currentNotes,
@@ -222,9 +234,9 @@ export function TeamProbationTab({ onNotify }: TeamProbationTabProps) {
     });
   };
 
-  const handleAttemptFinalOutcome = (outcome: ProbationFinalOutcome) => {
+  const handleAttemptFinalOutcome = async (outcome: ProbationFinalOutcome) => {
     if (!activePlan) return;
-    const result = finalizeProbationOutcome({
+    const result = await finalizeProbationOutcome({
       pplId: activePlan.ppl_id,
       finalOutcome: outcome,
     });

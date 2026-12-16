@@ -288,11 +288,13 @@ export function TeamShiftSchedulerTab({
     organization.org_default_timezone,
   ]);
 
-  const handleSaveSchedule = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSaveSchedule = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     if (!draft) return;
 
-    const result = saveTeamShiftSchedule({
+    const result = await saveTeamShiftSchedule({
       empId: draft.empId,
       shiftDate: draft.shiftDate,
       shf_name: draft.shf_name,
@@ -330,13 +332,13 @@ export function TeamShiftSchedulerTab({
     });
   };
 
-  const handleTestOutOfTreeSchedule = () => {
+  const handleTestOutOfTreeSchedule = async () => {
     // Targets out-of-OU `emp-002` (for Scoped HRBP) or same-OU non-subordinate `emp-003` (for PEOPLE_MANAGER)
     const probeEmpId =
       activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
         ? "emp-002"
         : "emp-003";
-    const result = saveTeamShiftSchedule({
+    const result = await saveTeamShiftSchedule({
       empId: probeEmpId,
       shiftDate: "2026-12-12",
       shf_name: "Day Operations Shift",

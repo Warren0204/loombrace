@@ -1155,9 +1155,11 @@ export async function setupSecurityTestFixture(): Promise<SecurityTestFixture> {
 }
 
 /**
- * Cleanly deletes all test tenants and users strictly in leaf-to-root order
- * (respecting `ON DELETE RESTRICT` FKs and `trg_protect_last_org_owner` cascade
- * semantics), leaving seeded `CebuWave Operations Inc.` 100% untouched.
+ * Cleanly deletes all test tenants, test-scoped audit logs, and test users
+ * strictly in leaf-to-root order inside one atomic transaction (respecting
+ * `ON DELETE RESTRICT` FKs and `trg_protect_last_org_owner` cascade semantics),
+ * leaving `trg_audit_logs_immutable` enabled (`tgenabled = 'O'`) and seeded
+ * `CebuWave Operations Inc.` 100% untouched.
  */
 export async function teardownSecurityTestFixture(
   fixture: SecurityTestFixture
@@ -1167,6 +1169,24 @@ export async function teardownSecurityTestFixture(
   try {
     await rawSql.begin(async (tx) => {
       await tx`SELECT set_config('app.bypass_rls', 'on', true)`;
+
+      // Test-owner-only atomic audit_logs cleanup scoped strictly to test org IDs.
+      // Never weakens trg_audit_logs_immutable in migrations; immediately re-enables
+      // and verifies `tgenabled = 'O'` inside the same transaction.
+      if (fixture.createdOrgIds.length > 0) {
+        await tx`ALTER TABLE public.audit_logs DISABLE TRIGGER trg_audit_logs_immutable`;
+        await tx`DELETE FROM public.audit_logs WHERE aud_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+        await tx`ALTER TABLE public.audit_logs ENABLE TRIGGER trg_audit_logs_immutable`;
+
+        const [triggerInsideTx] = await tx`
+          SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_audit_logs_immutable' LIMIT 1
+        `;
+        if (!triggerInsideTx || triggerInsideTx.tgenabled !== "O") {
+          throw new Error(
+            `Expected trg_audit_logs_immutable tgenabled='O' after teardown, got '${String(triggerInsideTx?.tgenabled)}'.`
+          );
+        }
+      }
 
       for (const orgId of fixture.createdOrgIds) {
         await tx`DELETE FROM public.employee_evaluations WHERE evl_org_id = ${orgId}::uuid`;
@@ -1197,6 +1217,34 @@ export async function teardownSecurityTestFixture(
         await tx`DELETE FROM public.users WHERE usr_id = ANY(${fixture.createdUserIds}::uuid[])`;
       }
     });
+
+    // Post-commit verification: trigger enabled ('O'), 0 orphan test orgs, 0 orphan audit rows
+    const [triggerRow] = await rawSql`
+      SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_audit_logs_immutable' LIMIT 1
+    `;
+    if (!triggerRow || triggerRow.tgenabled !== "O") {
+      throw new Error(
+        `Post-teardown check failed: trg_audit_logs_immutable tgenabled='${String(triggerRow?.tgenabled)}' (expected 'O').`
+      );
+    }
+
+    if (fixture.createdOrgIds.length > 0) {
+      const [orphanOrgs] = await rawSql`
+        SELECT count(*)::int AS cnt
+        FROM public.organizations
+        WHERE org_id = ANY(${fixture.createdOrgIds}::uuid[])
+      `;
+      const [orphanAudits] = await rawSql`
+        SELECT count(*)::int AS cnt
+        FROM public.audit_logs
+        WHERE aud_org_id = ANY(${fixture.createdOrgIds}::uuid[])
+      `;
+      if ((orphanOrgs?.cnt ?? 0) !== 0 || (orphanAudits?.cnt ?? 0) !== 0) {
+        throw new Error(
+          `Post-teardown leak detected: orphanOrgs=${orphanOrgs?.cnt}, orphanAudits=${orphanAudits?.cnt}.`
+        );
+      }
+    }
   } finally {
     await closeDb();
   }

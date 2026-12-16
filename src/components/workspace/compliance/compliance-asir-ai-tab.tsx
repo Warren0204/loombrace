@@ -86,8 +86,8 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     activeMember.isOwner &&
     activeMember.capabilities.has("compliance.ai_governance.manage");
 
-  const handleGeneratePacket = () => {
-    const result = generateDbnmsAsirPacket(parsedYear);
+  const handleGeneratePacket = async () => {
+    const result = await generateDbnmsAsirPacket(parsedYear);
     if (!result.ok) {
       onNotify({
         tone: "error",
@@ -106,8 +106,8 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     });
   };
 
-  const handleToggleAi = (nextEnabled: boolean) => {
-    const result = toggleAiGovernanceFeature({
+  const handleToggleAi = async (nextEnabled: boolean) => {
+    const result = await toggleAiGovernanceFeature({
       nextEnabled,
       piaAttested,
     });

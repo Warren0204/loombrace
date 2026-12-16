@@ -82,11 +82,13 @@ export function MeProbationTab({
   onOpenVaultTab,
 }: MeProbationTabProps) {
   const {
+    isLiveMode,
     employees,
     activeMember,
     probationPlans,
     probationMilestones,
     acknowledgeOwnProbationEvaluation,
+    attemptLockedCriteriaMutation,
   } = useWorkspaceState();
 
   const [ackDialogOpen, setAckDialogOpen] = React.useState(false);
@@ -132,11 +134,11 @@ export function MeProbationTab({
     }
   };
 
-  const handleSubmitAck = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitAck = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!ownPlan) return;
 
-    const result = acknowledgeOwnProbationEvaluation({
+    const result = await acknowledgeOwnProbationEvaluation({
       pplId: ownPlan.ppl_id,
       consentChecked: ackConsentChecked,
       typedSignature: ackSignature,
@@ -162,8 +164,18 @@ export function MeProbationTab({
     });
   };
 
-  const handleTestDay1Immutable409 = () => {
+  const handleTestDay1Immutable409 = async () => {
     if (!ownPlan) return;
+    if (isLiveMode) {
+      const liveGuard = await attemptLockedCriteriaMutation(ownPlan.ppl_id);
+      setConflict409Shown(true);
+      onNotify({
+        tone: "error",
+        code: liveGuard.code,
+        message: liveGuard.message,
+      });
+      return;
+    }
     const guard = evaluateProbationDay1MutationGuard(ownPlan.ppl_id);
     setConflict409Shown(true);
     onNotify({
@@ -198,12 +210,18 @@ export function MeProbationTab({
               {activeMember.emp_legal_full_name} ({activeMember.emp_code}) holds{" "}
               <strong className="font-medium text-foreground">Regular</strong>{" "}
               employment status with no active probationary ceiling under
-              Philippine Labor Code Art. 296. Switch to{" "}
-              <strong className="font-medium text-foreground">
-                Bea Navarro (EMPLOYEE)
-              </strong>{" "}
-              in the topbar to inspect locked Day-1 probationary standards and
-              evaluation e-acknowledgment.
+              Philippine Labor Code Art. 296.
+              {!isLiveMode && (
+                <>
+                  {" "}
+                  Switch to{" "}
+                  <strong className="font-medium text-foreground">
+                    Bea Navarro (EMPLOYEE)
+                  </strong>{" "}
+                  in the topbar to inspect locked Day-1 probationary standards
+                  and evaluation e-acknowledgment.
+                </>
+              )}
             </p>
           </div>
         </CardContent>

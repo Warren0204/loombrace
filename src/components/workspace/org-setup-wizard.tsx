@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -162,18 +163,70 @@ async function copyTextSafely(text: string): Promise<boolean> {
  * zero localStorage, sessionStorage, cookies, or URL query parameters.
  */
 export function OrgSetupWizard() {
+  const router = useRouter();
+  const { authStatus, isLiveMode, organization } = useWorkspaceState();
+
+  React.useEffect(() => {
+    if (authStatus === "unauthenticated") {
+      router.replace("/login");
+    } else if (authStatus === "mfa_required") {
+      router.replace("/mfa-verify");
+    } else if (authStatus === "superadmin") {
+      router.replace("/superadmin");
+    } else if (authStatus === "preboarding") {
+      router.replace("/preboarding");
+    }
+  }, [authStatus, router]);
+
+  if (
+    authStatus !== "authenticated" &&
+    authStatus !== "onboarding_owner"
+  ) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        aria-busy={authStatus === "loading"}
+        className="mx-auto w-full max-w-2xl rounded-xl border border-border bg-card p-8 text-center"
+      >
+        <h1 className="font-heading text-lg font-semibold text-foreground">
+          {authStatus === "loading"
+            ? "Loading organization setup"
+            : "Redirecting to sign in"}
+        </h1>
+        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+          Verifying your authenticated session before loading organization setup
+          controls.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <OrgSetupWizardForm
+      key={isLiveMode ? `${authStatus}:${organization.org_id}` : authStatus}
+    />
+  );
+}
+
+function OrgSetupWizardForm() {
   const {
+    authStatus,
+    isLiveMode,
     organization,
     emailPolicy,
     domainRecord,
     shiftPolicy,
     orgUnits: workspaceOrgUnits,
     applySetupConfiguration,
+    verifyDomainTxt,
   } = useWorkspaceState();
 
   const [currentStep, setCurrentStep] = React.useState<WizardStep>(1);
   const [maxReachedStep, setMaxReachedStep] = React.useState<WizardStep>(1);
   const [setupCompleted, setSetupCompleted] = React.useState(false);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [liveTxtToken, setLiveTxtToken] = React.useState<string | null>(null);
 
   // Step 1 — Organization Profile & Structure Scale
   const [orgName, setOrgName] = React.useState<string>(
@@ -483,12 +536,25 @@ export function OrgSetupWizard() {
     copyTimerRef.current = window.setTimeout(() => setCopiedField(null), 2500);
   };
 
-  const handleRunDnsVerification = () => {
+  const handleRunDnsVerification = async () => {
     if (!domainValidation.valid || !domainValidation.dnsTxtHost) {
       setDnsFeedback(domainValidation.message);
       setLiveAnnouncement(domainValidation.message);
       return;
     }
+
+    if (isLiveMode || authStatus === "authenticated") {
+      const result = await verifyDomainTxt(domainValidation.normalizedHostname);
+      if (result.verificationToken) {
+        setLiveTxtToken(result.verificationToken);
+      }
+      setDnsStatus(result.verified ? "VERIFIED" : "PENDING_VERIFICATION");
+      setDnsFeedback(result.message);
+      setLiveAnnouncement(result.message);
+      setStepError(null);
+      return;
+    }
+
     setDnsStatus("VERIFIED");
     const msg = `DNS TXT record verified at ${domainValidation.dnsTxtHost}. Corporate Domain Mode is active for ${domainValidation.normalizedHostname}.`;
     setDnsFeedback(msg);
@@ -581,7 +647,8 @@ export function OrgSetupWizard() {
     }
   };
 
-  const handleNextStep = () => {
+  const handleNextStep = async () => {
+    if (isSubmitting) return;
     const error = validateCurrentStep(currentStep);
     if (error) {
       setStepError(error);
@@ -602,8 +669,9 @@ export function OrgSetupWizard() {
       return;
     }
 
-    // Step 4 complete — persist validated setup configuration into in-memory workspace state
-    applySetupConfiguration({
+    // Step 4 complete — persist validated setup configuration
+    setIsSubmitting(true);
+    const result = await applySetupConfiguration({
       org_name: orgName.trim(),
       org_default_timezone: orgTimezone,
       org_compliance_profile: complianceProfile,
@@ -625,10 +693,17 @@ export function OrgSetupWizard() {
       shf_sec7_exception_reason:
         isShortenedMealWindow && sec7Authorized ? sec7ExceptionReason : "NONE",
     });
+    setIsSubmitting(false);
+
+    if (!result.ok) {
+      setStepError(result.message);
+      setLiveAnnouncement(result.message);
+      return;
+    }
 
     setSetupCompleted(true);
     setLiveAnnouncement(
-      `Organization setup completed for ${orgName.trim()}. Configuration applied to your Owner Workspace.`
+      `Organization setup completed for ${orgName.trim()}. Configuration persisted to your Owner Workspace.`
     );
     window.requestAnimationFrame(() => {
       summaryHeadingRef.current?.focus();
@@ -689,7 +764,8 @@ export function OrgSetupWizard() {
               </CardTitle>
               <CardDescription className="text-sm leading-relaxed text-muted-foreground">
                 Your organization hierarchy, email security policy, and default
-                shift break guardrails are validated and held in session memory.
+                shift break guardrails are validated and saved to your
+                workspace.
               </CardDescription>
             </div>
           </CardHeader>
@@ -1941,11 +2017,12 @@ export function OrgSetupWizard() {
 
                         <div className="space-y-1">
                           <dt className="font-medium text-muted-foreground">
-                            TXT Record Value (synthetic preview placeholder)
+                            TXT Record Value
                           </dt>
                           <dd className="flex flex-wrap items-center gap-2">
                             <code className="min-w-0 flex-1 break-all rounded-lg border border-border bg-surface-subtle px-3 py-2 font-mono text-xs font-semibold text-brand-teal">
-                              {ORG_SETUP_DEFAULTS.dmn_verification_record_value}
+                              {liveTxtToken ??
+                                ORG_SETUP_DEFAULTS.dmn_verification_record_value}
                             </code>
                             <Button
                               type="button"
@@ -1953,7 +2030,8 @@ export function OrgSetupWizard() {
                               onClick={() =>
                                 handleCopyDnsField(
                                   "value",
-                                  ORG_SETUP_DEFAULTS.dmn_verification_record_value
+                                  liveTxtToken ??
+                                    ORG_SETUP_DEFAULTS.dmn_verification_record_value
                                 )
                               }
                               aria-label="Copy DNS TXT verification value"
