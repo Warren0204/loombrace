@@ -417,3 +417,144 @@ export function validateShiftBreakPolicy(
     overbreak,
   };
 }
+
+export interface UtcInterval {
+  readonly startUtcIso: string;
+  readonly endUtcIso: string;
+}
+
+export interface UtcNsdCalculationInput {
+  readonly clockInUtcIso: string;
+  readonly clockOutUtcIso: string;
+  readonly ianaTimezone: string;
+  readonly unpaidMealWindowsUtc?: readonly UtcInterval[];
+}
+
+export interface UtcNsdCalculationResult {
+  readonly ianaTimezone: string;
+  readonly elapsedShiftMins: number;
+  readonly grossNsdMins: number;
+  readonly unpaidMealNsdOverlapMins: number;
+  readonly netPayableNsdMins: number;
+  readonly qualifiesForNsdPremium: boolean;
+}
+
+export interface AuthoritativePunchTimestampResult {
+  readonly authoritativeUtcIso: string;
+  readonly authoritativeEpochMs: number;
+  readonly ignoredClientClockFields: readonly string[];
+}
+
+const CLIENT_SPOOFED_CLOCK_KEYS = new Set<string>([
+  "clientTimestamp",
+  "client_timestamp",
+  "clientTime",
+  "client_time",
+  "clockInAt",
+  "clockOutAt",
+  "att_clock_in_at",
+  "att_clock_out_at",
+  "timestamp",
+  "deviceTime",
+  "device_time",
+  "clientOffsetMins",
+  "client_offset_mins",
+  "punchedAt",
+  "punched_at",
+]);
+
+/**
+ * Computes exact Labor Code Art. 86 Night Shift Differential (`22:00–06:00`
+ * local wall-clock time) over real UTC instants using IANA timezone rules
+ * (`Intl.DateTimeFormat`), ensuring exact real-time elapsed minutes across
+ * overnight wraps (e.g., `21:00–06:00` PHT) and US DST spring-forward /
+ * fall-back crossovers while excluding unpaid duty-free meal intervals.
+ */
+export function computeUtcNsdMinutes(
+  input: UtcNsdCalculationInput
+): UtcNsdCalculationResult {
+  const startMs = Date.parse(input.clockInUtcIso);
+  const endMs = Date.parse(input.clockOutUtcIso);
+
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+    return {
+      ianaTimezone: input.ianaTimezone,
+      elapsedShiftMins: 0,
+      grossNsdMins: 0,
+      unpaidMealNsdOverlapMins: 0,
+      netPayableNsdMins: 0,
+      qualifiesForNsdPremium: false,
+    };
+  }
+
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: input.ianaTimezone,
+    hour: "2-digit",
+    hourCycle: "h23",
+  });
+
+  const parsedMeals: Array<readonly [number, number]> = [];
+  for (const window of input.unpaidMealWindowsUtc ?? []) {
+    const mStart = Date.parse(window.startUtcIso);
+    const mEnd = Date.parse(window.endUtcIso);
+    if (Number.isFinite(mStart) && Number.isFinite(mEnd) && mEnd > mStart) {
+      parsedMeals.push([mStart, mEnd]);
+    }
+  }
+
+  const MINUTE_MS = 60_000;
+  const totalWholeMins = Math.floor((endMs - startMs) / MINUTE_MS);
+  let grossNsdMins = 0;
+  let unpaidMealNsdOverlapMins = 0;
+
+  for (let i = 0; i < totalWholeMins; i += 1) {
+    const tickMs = startMs + i * MINUTE_MS;
+    const hourStr = formatter.format(new Date(tickMs));
+    const localHour = Number.parseInt(hourStr, 10);
+    const isNsdMinute = localHour >= 22 || localHour < 6;
+
+    if (!isNsdMinute) continue;
+    grossNsdMins += 1;
+
+    const insideUnpaidMeal = parsedMeals.some(
+      ([mStart, mEnd]) => tickMs >= mStart && tickMs < mEnd
+    );
+    if (insideUnpaidMeal) {
+      unpaidMealNsdOverlapMins += 1;
+    }
+  }
+
+  const netPayableNsdMins = Math.max(0, grossNsdMins - unpaidMealNsdOverlapMins);
+
+  return {
+    ianaTimezone: input.ianaTimezone,
+    elapsedShiftMins: totalWholeMins,
+    grossNsdMins,
+    unpaidMealNsdOverlapMins,
+    netPayableNsdMins,
+    qualifiesForNsdPremium: netPayableNsdMins > 0,
+  };
+}
+
+/**
+ * Resolves the authoritative server-side UTC timestamp for an attendance punch,
+ * unconditionally ignoring any client-supplied or spoofed clock/offset fields.
+ */
+export function resolveAuthoritativePunchTimestamp(
+  clientPayload: Record<string, unknown>,
+  serverNow: Date = new Date()
+): AuthoritativePunchTimestampResult {
+  const ignoredClientClockFields: string[] = [];
+  for (const key of Object.keys(clientPayload)) {
+    if (CLIENT_SPOOFED_CLOCK_KEYS.has(key)) {
+      ignoredClientClockFields.push(key);
+    }
+  }
+
+  const epochMs = serverNow.getTime();
+  return {
+    authoritativeUtcIso: new Date(epochMs).toISOString(),
+    authoritativeEpochMs: epochMs,
+    ignoredClientClockFields,
+  };
+}

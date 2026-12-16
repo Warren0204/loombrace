@@ -13,7 +13,10 @@
     "db:bootstrap": "node scripts/db-bootstrap.mjs --apply",
     "db:verify-rls": "node scripts/db-bootstrap.mjs --verify-only",
     "db:seed-dev": "node scripts/db-seed-dev.mjs",
-    "db:dev-totp": "node scripts/db-dev-totp.mjs"
+    "db:dev-totp": "node scripts/db-dev-totp.mjs",
+    "test:unit": "vitest run tests/unit",
+    "test:security": "vitest run tests/security",
+    "test:e2e": "playwright test"
   },
   "engines": {
     "node": "26.x"
