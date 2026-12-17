@@ -8,6 +8,7 @@ import {
   Lock,
   RefreshCw,
   SlidersHorizontal,
+  Trash2,
 } from "lucide-react";
 import {
   useSuperadminState,
@@ -82,18 +83,20 @@ function getOutboxBadgeClasses(status: OutboxJobStatus): string {
 export function SuperadminBillingOutboxTab({
   onNotice,
 }: SuperadminBillingOutboxTabProps) {
-  const { tenants, outboxJobs, requeueOutboxJob } = useSuperadminState();
+  const { tenants, outboxJobs, requeueOutboxJob, runExpiredArchivePurge } =
+    useSuperadminState();
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
   const [inspectedJob, setInspectedJob] =
     React.useState<PlatformOutboxJob | null>(null);
+  const [purging, setPurging] = React.useState(false);
 
   const filteredJobs = React.useMemo(() => {
     if (statusFilter === "ALL") return outboxJobs;
     return outboxJobs.filter((job) => job.obx_status === statusFilter);
   }, [outboxJobs, statusFilter]);
 
-  const handleRequeue = (obxId: string) => {
-    const result = requeueOutboxJob(obxId);
+  const handleRequeue = async (obxId: string) => {
+    const result = await requeueOutboxJob(obxId);
     if (!result.ok) {
       onNotice({
         tone: "error",
@@ -108,9 +111,24 @@ export function SuperadminBillingOutboxTab({
       tone: "success",
       httpStatus: result.httpStatus,
       code: result.code,
-      auditId: result.auditRecord.aud_id,
+      auditId: result.auditId,
       message: result.message,
     });
+  };
+
+  const handleArchivePurge = async () => {
+    setPurging(true);
+    try {
+      const result = await runExpiredArchivePurge();
+      onNotice({
+        tone: result.ok ? "success" : "error",
+        httpStatus: result.httpStatus,
+        code: result.code,
+        message: result.message,
+      });
+    } finally {
+      setPurging(false);
+    }
   };
 
   return (
@@ -118,26 +136,45 @@ export function SuperadminBillingOutboxTab({
       {/* Section 1: Cross-Tenant Billing Subscriptions & Webhook Idempotency */}
       <Card className="border border-border bg-card">
         <CardHeader className="border-b border-border pb-4">
-          <div className="flex items-center gap-2">
-            <CreditCard
-              className="size-4 text-primary"
-              aria-hidden="true"
-            />
-            <CardTitle className="text-base font-semibold text-foreground">
-              Cross-Tenant Billing Subscriptions &amp; Webhook Idempotency
-            </CardTitle>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <CreditCard
+                  className="size-4 text-primary"
+                  aria-hidden="true"
+                />
+                <CardTitle className="text-base font-semibold text-foreground">
+                  Cross-Tenant Billing Subscriptions &amp; Webhook Idempotency
+                </CardTitle>
+              </div>
+              <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                Tracks{" "}
+                <code className="font-mono text-foreground">HITPAY</code>,{" "}
+                <code className="font-mono text-foreground">PADDLE</code>, and{" "}
+                <code className="font-mono text-foreground">
+                  OFFLINE_INVOICE
+                </code>{" "}
+                subscriptions alongside{" "}
+                <code className="font-mono text-foreground">
+                  sub_last_provider_event_id
+                </code>{" "}
+                idempotency checkpoints.
+              </CardDescription>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              disabled={purging}
+              onClick={() => void handleArchivePurge()}
+              className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+            >
+              <Trash2 className="size-3.5 text-destructive" aria-hidden="true" />
+              <span>
+                {purging ? "Running Archive Purge…" : "Run 30-Day Archive Purge"}
+              </span>
+            </Button>
           </div>
-          <CardDescription className="text-xs leading-relaxed text-muted-foreground">
-            Tracks{" "}
-            <code className="font-mono text-foreground">HITPAY</code>,{" "}
-            <code className="font-mono text-foreground">PADDLE</code>, and{" "}
-            <code className="font-mono text-foreground">OFFLINE_INVOICE</code>{" "}
-            subscriptions alongside{" "}
-            <code className="font-mono text-foreground">
-              sub_last_provider_event_id
-            </code>{" "}
-            idempotency checkpoints.
-          </CardDescription>
         </CardHeader>
 
         <CardContent className="p-0">

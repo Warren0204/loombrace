@@ -833,12 +833,31 @@ class S3StorageProvider implements StorageProvider {
   }
 
   async deleteStoredObject(objectKey: string): Promise<void> {
-    await this.client().send(
-      new DeleteObjectCommand({
-        Bucket: this.cfg.bucket,
-        Key: objectKey,
-      })
-    );
+    try {
+      await this.client().send(
+        new DeleteObjectCommand({
+          Bucket: this.cfg.bucket,
+          Key: objectKey,
+        })
+      );
+    } catch (error) {
+      const rec = error as {
+        name?: unknown;
+        Code?: unknown;
+        $metadata?: { httpStatusCode?: unknown };
+      };
+      const code =
+        typeof rec?.name === "string"
+          ? rec.name
+          : typeof rec?.Code === "string"
+            ? rec.Code
+            : "";
+      const status = Number(rec?.$metadata?.httpStatusCode ?? 0);
+      if (code === "NoSuchKey" || code === "NotFound" || status === 404) {
+        return;
+      }
+      throw error;
+    }
   }
 
   async headStoredObject(objectKey: string): Promise<{

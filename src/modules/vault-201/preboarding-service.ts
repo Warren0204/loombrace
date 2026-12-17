@@ -33,6 +33,7 @@ import {
   validateCandidateProfileUpdate,
 } from "@/lib/workspace/preboarding";
 import { evaluateTier2EnfNotarizationGuard } from "@/lib/workspace/self-service";
+import { assertTenantEntitlementWritable } from "@/modules/billing/entitlements";
 import { writeAuditLog } from "@/modules/compliance/audit-outbox";
 import {
   ModuleError,
@@ -411,6 +412,11 @@ export async function updatePreBoardingProfile(
   }
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [[orgRow], [empRow], esgRows, docRows, tplRows] = await Promise.all([
       tx
         .select({ orgName: organizations.orgName })
@@ -561,6 +567,11 @@ export async function createPreBoardingUploadIntent(
   const storage = getStorageProvider();
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [docRow] = await tx
       .select()
       .from(employeeDocuments)
@@ -701,6 +712,11 @@ export async function completePreBoardingUpload(
   }
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [docRow] = await tx
       .select()
       .from(employeeDocuments)
@@ -876,6 +892,11 @@ export async function signPreBoardingEnvelope(
   const storage = getStorageProvider();
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [[orgRow], [empRow], [esgRow]] = await Promise.all([
       tx
         .select({ orgName: organizations.orgName })

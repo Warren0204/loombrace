@@ -60,11 +60,16 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
     executeDualProofRecovery,
   } = useSuperadminState();
 
-  // Pre-select Mactan Peak Support Corp. (`org-mactanbpo`) by default
+  // Pre-select Mactan Peak Support Corp. (works for both fixture IDs and live Postgres UUIDs)
   const [selectedOrgId, setSelectedOrgId] = React.useState<string>("org-mactanbpo");
 
   const selectedTenant =
-    tenants.find((t) => t.org_id === selectedOrgId) ?? tenants[0];
+    tenants.find((t) => t.org_id === selectedOrgId) ??
+    tenants.find((t) => t.org_slug === "mactanpeak") ??
+    tenants.find(
+      (t) => t.domain.dmn_status === "VERIFIED" && !t.org_is_sandbox
+    ) ??
+    tenants[0];
 
   // Step 1: Legal Proof inputs
   const [boardResolutionRef, setBoardResolutionRef] = React.useState<string>(
@@ -140,8 +145,8 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
     });
   };
 
-  const handleIssueToken = () => {
-    const result = issueTenantRecoveryToken(selectedTenant.org_id);
+  const handleIssueToken = async () => {
+    const result = await issueTenantRecoveryToken(selectedTenant.org_id);
     if (!result.ok) {
       onNotice({
         tone: "error",
@@ -152,13 +157,15 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
       return;
     }
 
-    setObservedTxtValue(result.token);
+    if (result.token) {
+      setObservedTxtValue(result.token);
+    }
     setCopiedToken(false);
     onNotice({
       tone: "success",
       httpStatus: result.httpStatus,
       code: result.code,
-      auditId: result.auditRecord.aud_id,
+      auditId: result.auditId,
       message: result.message,
     });
   };
@@ -176,8 +183,8 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
     });
   };
 
-  const handleVerifyLiveDns = () => {
-    const result = verifyTenantRecoveryDns({
+  const handleVerifyLiveDns = async () => {
+    const result = await verifyTenantRecoveryDns({
       orgId: selectedTenant.org_id,
       observedTxtValue,
     });
@@ -194,12 +201,13 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
       tone: "success",
       httpStatus: result.httpStatus,
       code: result.code,
+      auditId: result.auditId,
       message: result.message,
     });
   };
 
-  const handleProbeMissingLegalProof = () => {
-    const result = executeDualProofRecovery({
+  const handleProbeMissingLegalProof = async () => {
+    const result = await executeDualProofRecovery({
       orgId: selectedTenant.org_id,
       legalProof: {
         boardResolutionRef: "",
@@ -224,8 +232,8 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
     });
   };
 
-  const handleProbeMissingDnsProof = () => {
-    const result = executeDualProofRecovery({
+  const handleProbeMissingDnsProof = async () => {
+    const result = await executeDualProofRecovery({
       orgId: selectedTenant.org_id,
       legalProof: {
         boardResolutionRef,
@@ -250,7 +258,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
     });
   };
 
-  const handleProbeExpired15mToken = () => {
+  const handleProbeExpired15mToken = async () => {
     const baseExpiryMs = selectedTenant.domain.dmn_recovery_expires_at
       ? Date.parse(selectedTenant.domain.dmn_recovery_expires_at)
       : Date.parse(referenceNowIsoUtc) + 15 * 60 * 1000;
@@ -258,7 +266,7 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
       .toISOString()
       .replace(".000Z", "Z");
 
-    const result = executeDualProofRecovery({
+    const result = await executeDualProofRecovery({
       orgId: selectedTenant.org_id,
       legalProof: {
         boardResolutionRef,
@@ -285,9 +293,9 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
     });
   };
 
-  const handleExecuteTransfer = (event: React.FormEvent) => {
+  const handleExecuteTransfer = async (event: React.FormEvent) => {
     event.preventDefault();
-    const result = executeDualProofRecovery({
+    const result = await executeDualProofRecovery({
       orgId: selectedTenant.org_id,
       legalProof: {
         boardResolutionRef,
@@ -315,20 +323,22 @@ export function SuperadminRecoveryTab({ onNotice }: SuperadminRecoveryTabProps) 
       return;
     }
 
-    setLatestReceipt(result.receipt);
+    if (result.receipt) {
+      setLatestReceipt(result.receipt);
+    }
     setConfirmationChecked(false);
     setObservedTxtValue("");
     onNotice({
       tone: "success",
       httpStatus: result.httpStatus,
       code: result.code,
-      auditId: result.auditRecord.aud_id,
+      auditId: result.auditId,
       message: result.message,
     });
   };
 
-  const handleReplayProbe = () => {
-    const result = executeDualProofRecovery({
+  const handleReplayProbe = async () => {
+    const result = await executeDualProofRecovery({
       orgId: selectedTenant.org_id,
       legalProof: {
         boardResolutionRef,

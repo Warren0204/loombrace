@@ -31,7 +31,13 @@ import type {
 } from "@/lib/workspace/org-governance";
 
 export type EmploymentType = "REGULAR" | "PROBATIONARY";
-export type EntitlementStatus = "TRIAL_ACTIVE" | "ACTIVE" | "PAST_DUE";
+export type EntitlementStatus =
+  | "TRIAL_ACTIVE"
+  | "GUIDED_PILOT"
+  | "ACTIVE"
+  | "PAST_DUE"
+  | "READ_ONLY_ARCHIVE"
+  | "SUSPENDED";
 export type ShiftPromptMode = "GUIDED" | "STRICT";
 
 export type WorkspaceCapabilityKey =
@@ -344,6 +350,10 @@ export interface WorkspaceEntitlements {
   readonly ent_max_org_units: number;
   readonly ent_max_file_bytes: number;
   readonly ent_can_use_webhooks: boolean;
+  readonly ent_trial_extended?: boolean;
+  readonly ent_expires_at_utc?: string | null;
+  readonly ent_archive_purge_at_utc?: string | null;
+  readonly ent_server_now_utc?: string | null;
   readonly ent_capabilities: WorkspaceEntitlementCapabilities;
 }
 

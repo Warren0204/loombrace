@@ -1154,6 +1154,35 @@ export async function setupSecurityTestFixture(): Promise<SecurityTestFixture> {
   };
 }
 
+export async function createExtraTestUserSession(
+  fixture: SecurityTestFixture,
+  params: {
+    readonly email: string;
+    readonly name: string;
+    readonly isSuperadmin?: boolean;
+    readonly enrollTotp?: boolean;
+    readonly promoteAal2?: boolean;
+  }
+): Promise<ProvisionedUserSession> {
+  const passwordHash = await hashPassword(TEST_PASSPHRASE);
+  const created = await createUserAndSignedSession({
+    email: params.email,
+    name: params.name,
+    passwordHash,
+    isSuperadmin: params.isSuperadmin,
+    enrollTotp: params.enrollTotp,
+    promoteAal2: params.promoteAal2,
+    createdUserIds: fixture.createdUserIds,
+  });
+
+  return {
+    ...created,
+    email: params.email,
+    memId: null,
+    empId: null,
+  };
+}
+
 /**
  * Cleanly deletes all test tenants, test-scoped audit logs, and test users
  * strictly in leaf-to-root order inside one atomic transaction (respecting
@@ -1170,12 +1199,21 @@ export async function teardownSecurityTestFixture(
     await rawSql.begin(async (tx) => {
       await tx`SELECT set_config('app.bypass_rls', 'on', true)`;
 
-      // Test-owner-only atomic audit_logs cleanup scoped strictly to test org IDs.
+      // Test-owner-only atomic audit_logs cleanup scoped strictly to test org IDs
+      // and test actor user IDs (covering platform-level aud_org_id IS NULL rows).
       // Never weakens trg_audit_logs_immutable in migrations; immediately re-enables
       // and verifies `tgenabled = 'O'` inside the same transaction.
-      if (fixture.createdOrgIds.length > 0) {
+      if (
+        fixture.createdOrgIds.length > 0 ||
+        fixture.createdUserIds.length > 0
+      ) {
         await tx`ALTER TABLE public.audit_logs DISABLE TRIGGER trg_audit_logs_immutable`;
-        await tx`DELETE FROM public.audit_logs WHERE aud_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+        if (fixture.createdOrgIds.length > 0) {
+          await tx`DELETE FROM public.audit_logs WHERE aud_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+        }
+        if (fixture.createdUserIds.length > 0) {
+          await tx`DELETE FROM public.audit_logs WHERE aud_actor_usr_id = ANY(${fixture.createdUserIds}::uuid[])`;
+        }
         await tx`ALTER TABLE public.audit_logs ENABLE TRIGGER trg_audit_logs_immutable`;
 
         const [triggerInsideTx] = await tx`
@@ -1239,9 +1277,21 @@ export async function teardownSecurityTestFixture(
         FROM public.audit_logs
         WHERE aud_org_id = ANY(${fixture.createdOrgIds}::uuid[])
       `;
-      if ((orphanOrgs?.cnt ?? 0) !== 0 || (orphanAudits?.cnt ?? 0) !== 0) {
+      const [orphanActorAudits] =
+        fixture.createdUserIds.length > 0
+          ? await rawSql`
+              SELECT count(*)::int AS cnt
+              FROM public.audit_logs
+              WHERE aud_actor_usr_id = ANY(${fixture.createdUserIds}::uuid[])
+            `
+          : [{ cnt: 0 }];
+      if (
+        (orphanOrgs?.cnt ?? 0) !== 0 ||
+        (orphanAudits?.cnt ?? 0) !== 0 ||
+        (orphanActorAudits?.cnt ?? 0) !== 0
+      ) {
         throw new Error(
-          `Post-teardown leak detected: orphanOrgs=${orphanOrgs?.cnt}, orphanAudits=${orphanAudits?.cnt}.`
+          `Post-teardown leak detected: orphanOrgs=${orphanOrgs?.cnt}, orphanAudits=${orphanAudits?.cnt}, orphanActorAudits=${orphanActorAudits?.cnt}.`
         );
       }
     }

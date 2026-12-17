@@ -58,6 +58,10 @@ import type {
   submitDtrExceptionSchema,
 } from "@/modules/attendance/schemas";
 import {
+  assertTenantEntitlementWritable,
+  evaluateTrialActivationMilestone,
+} from "@/modules/billing/entitlements";
+import {
   dispatchConsoleOutboxJobs,
   enqueueOutboxJob,
   writeAuditLog,
@@ -346,6 +350,11 @@ export async function executeAttendancePolicyAction(
       );
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [existing] = await tx
           .select()
           .from(shiftPolicies)
@@ -444,6 +453,11 @@ export async function executeAttendancePolicyAction(
       }
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [existing] = await tx
           .select()
           .from(shiftPolicies)
@@ -527,6 +541,11 @@ export async function executeAttendancePolicyAction(
       }
 
       const queued = await withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [policy] = await tx
           .select()
           .from(shiftPolicies)
@@ -632,6 +651,11 @@ export async function executeAttendanceScheduleAction(
   const { orgId, memId } = assertTenantAttendanceContext(ctx);
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [empRows, unitRows, [defaultPolicy]] = await Promise.all([
       tx.select().from(employees).where(eq(employees.empOrgId, orgId)),
       tx
@@ -979,6 +1003,11 @@ export async function recordAttendancePunch(
   }
 
   const outcome = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     // 1. Authoritative server UTC clock directly from PostgreSQL now()
     const serverNow = await queryServerNowUtc(tx);
     const authoritative = resolveAuthoritativePunchTimestamp(
@@ -1385,6 +1414,14 @@ export async function recordAttendancePunch(
             attUpdatedAt: serverNow,
           })
           .where(eq(attendanceLogs.attId, attRow.attId));
+
+        await evaluateTrialActivationMilestone(
+          tx,
+          orgId,
+          ctx.user.id,
+          "SHIFT_PUNCH_COMPLETED",
+          requestMeta
+        );
       }
     }
 
@@ -1701,6 +1738,11 @@ export async function submitDtrException(
   }
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const empRows = await tx
       .select()
       .from(employees)
@@ -1851,6 +1893,11 @@ export async function resolveDtrException(
   }
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [attRow] = await tx
       .select()
       .from(attendanceLogs)

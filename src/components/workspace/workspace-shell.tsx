@@ -740,7 +740,78 @@ export function ProductionWorkspaceShell({
           tabIndex={-1}
           className="scroll-mt-24 min-w-0 flex-1 bg-card px-4 py-6 sm:px-6"
         >
-          <div className="mx-auto w-full max-w-7xl">
+          <div className="mx-auto w-full max-w-7xl space-y-5">
+            {isLiveMode && entitlements.ent_status === "READ_ONLY_ARCHIVE" && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-status-break-border bg-status-break-bg px-4 py-3 text-xs leading-relaxed text-status-break-fg"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-block rounded bg-card/85 px-2 py-0.5 font-mono text-[11px] font-semibold">
+                      READ_ONLY_ARCHIVE
+                    </span>
+                    <span className="font-semibold">
+                      Trial window ended — workspace writes are paused
+                    </span>
+                  </div>
+                  <p>
+                    Full read access and statutory exports (Payroll DTR CSV, DOLE
+                    inspection packets, ASIR declarations, and 201 document
+                    downloads) remain enabled
+                    {entitlements.ent_archive_purge_at_utc
+                      ? ` through ${entitlements.ent_archive_purge_at_utc.slice(0, 10)}.`
+                      : "."}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {isLiveMode &&
+              entitlements.ent_status === "TRIAL_ACTIVE" &&
+              entitlements.ent_expires_at_utc &&
+              entitlements.ent_server_now_utc && (() => {
+                const expMs = Date.parse(entitlements.ent_expires_at_utc);
+                const nowMs = Date.parse(entitlements.ent_server_now_utc);
+                if (!Number.isFinite(expMs) || !Number.isFinite(nowMs)) {
+                  return null;
+                }
+                const daysRemaining = Math.max(
+                  0,
+                  Math.ceil((expMs - nowMs) / (24 * 60 * 60 * 1000))
+                );
+                return (
+                  <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-subtle px-4 py-2.5 text-xs text-foreground"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold">
+                        Active Trial · {daysRemaining}{" "}
+                        {daysRemaining === 1 ? "day" : "days"} remaining
+                      </span>
+                      <span className="text-muted-foreground">
+                        (ends {entitlements.ent_expires_at_utc.slice(0, 10)})
+                      </span>
+                      {entitlements.ent_trial_extended ? (
+                        <Badge
+                          variant="secondary"
+                          className="rounded-full border border-status-working-border bg-status-working-bg px-2.5 py-0.5 text-[11px] font-semibold text-status-working-fg"
+                        >
+                          +7 Bonus Unlocked
+                        </Badge>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          · Add 2 staff or log 1 completed shift to unlock +7
+                          bonus days
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
             {routeDecision.allowed ? (
               children
             ) : (

@@ -32,6 +32,7 @@ import {
   type AuditLogTamperGuardResult,
   type SecurityIncidentMutationInput,
 } from "@/lib/workspace/probation-compliance";
+import { assertTenantEntitlementWritable } from "@/modules/billing/entitlements";
 import {
   dispatchConsoleOutboxJobs,
   enqueueOutboxJob,
@@ -362,6 +363,11 @@ export async function createSecurityIncident(
   }
 
   const created = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const existingYearRows = await tx
       .select({ incId: securityIncidents.incId })
       .from(securityIncidents)
@@ -506,6 +512,11 @@ export async function updateSecurityIncident(
   const cleanedDbnmsRef = input.inc_dbnms_ticket_ref?.trim() || null;
 
   const updatedIncident = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [existing] = await tx
       .select()
       .from(securityIncidents)
@@ -707,6 +718,11 @@ export async function toggleAiGovernance(
   }
 
   const result = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [existing] = await tx
       .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
       .from(organizations)

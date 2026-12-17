@@ -10,11 +10,13 @@ export const NO_STORE_HEADERS = {
 export type ModuleHttpStatus =
   | 400
   | 401
+  | 402
   | 403
   | 404
   | 405
   | 409
   | 410
+  | 412
   | 413
   | 415
   | 422

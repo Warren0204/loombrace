@@ -246,7 +246,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
     setPilotSheetOpen(true);
   };
 
-  const handleSubmitPilot = (event: React.FormEvent) => {
+  const handleSubmitPilot = async (event: React.FormEvent) => {
     event.preventDefault();
     setPilotFormError(null);
 
@@ -256,7 +256,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
     const maxEmails = Number.parseInt(pilotMaxEmails, 10);
     const durationDays = Number.parseInt(pilotDurationDays, 10);
 
-    const result = provisionGuidedPilot({
+    const result = await provisionGuidedPilot({
       orgName: pilotOrgName,
       orgSlug: pilotOrgSlug,
       jurisdiction: pilotJurisdiction,
@@ -286,7 +286,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
       tone: "success",
       httpStatus: result.httpStatus,
       code: result.code,
-      auditId: result.auditRecord.aud_id,
+      auditId: result.auditId,
       message: result.message,
     });
   };
@@ -369,12 +369,12 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
     invoiceCurrency,
   ]);
 
-  const handleSubmitOfflineInvoice = (event: React.FormEvent) => {
+  const handleSubmitOfflineInvoice = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!invoiceTarget) return;
     setInvoiceFormError(null);
 
-    const result = activateOfflineInvoice(invoiceTarget.org_id, {
+    const result = await activateOfflineInvoice(invoiceTarget.org_id, {
       invoiceRef,
       currency: invoiceCurrency,
       billingInterval: invoiceInterval,
@@ -402,7 +402,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
       tone: "success",
       httpStatus: result.httpStatus,
       code: result.code,
-      auditId: result.auditRecord.aud_id,
+      auditId: result.auditId,
       message: result.message,
     });
   };
@@ -414,7 +414,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
     setSuspendFormError(null);
   };
 
-  const handleSubmitSuspension = (event: React.FormEvent) => {
+  const handleSubmitSuspension = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!suspendTarget) return;
     setSuspendFormError(null);
@@ -424,7 +424,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
         ? "REACTIVATE"
         : "SUSPEND";
 
-    const result = toggleTenantSuspension({
+    const result = await toggleTenantSuspension({
       orgId: suspendTarget.org_id,
       nextAction,
       reason: suspendReason,
@@ -447,33 +447,24 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
       tone: "success",
       httpStatus: result.httpStatus,
       code: result.code,
-      auditId: result.auditRecord.aud_id,
+      auditId: result.auditId,
       message: result.message,
     });
   };
 
-  const handleRowPiiProbe = (tenant: PlatformTenantRecord) => {
-    const outcome = probeTenantPiiSnooping({
+  const handleRowPiiProbe = async (tenant: PlatformTenantRecord) => {
+    const outcome = await probeTenantPiiSnooping({
       targetOrgId: tenant.org_id,
       resourceType: "VAULT_201_BINARY",
     });
 
-    if ("auditRecord" in outcome) {
-      onNotice({
-        tone: "error",
-        httpStatus: outcome.httpStatus,
-        code: outcome.code,
-        auditId: outcome.auditRecord.aud_id,
-        message: outcome.message,
-      });
-    } else {
-      onNotice({
-        tone: "error",
-        httpStatus: outcome.httpStatus,
-        code: outcome.code,
-        message: outcome.message,
-      });
-    }
+    onNotice({
+      tone: "error",
+      httpStatus: outcome.httpStatus,
+      code: outcome.code,
+      auditId: outcome.auditId,
+      message: outcome.message,
+    });
   };
 
   return (

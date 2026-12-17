@@ -38,6 +38,10 @@ import {
 import { validateWebhookEndpoint } from "@/lib/workspace/operations-engine";
 import { interpolateDay1Template } from "@/lib/workspace/preboarding";
 import {
+  assertTenantEntitlementWritable,
+  evaluateTrialActivationMilestone,
+} from "@/modules/billing/entitlements";
+import {
   dispatchConsoleOutboxJobs,
   enqueueOutboxJob,
   writeAuditLog,
@@ -270,6 +274,11 @@ export async function invitePreBoardingHire(
   }
 
   const result = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [unitRows, empRows, tplRows, orgRowList] = await Promise.all([
       tx
         .select()
@@ -574,6 +583,14 @@ export async function invitePreBoardingHire(
       },
     });
 
+    await evaluateTrialActivationMilestone(
+      tx,
+      orgId,
+      ctx.user.id,
+      "STAFF_ONBOARDED_2_PLUS",
+      requestMeta
+    );
+
     return {
       ok: true as const,
       empId: createdEmp.empId,
@@ -654,6 +671,11 @@ export async function createItProvisioningTicket(
   }
 
   const result = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [empRows, unitRows, existingTickets] = await Promise.all([
       tx.select().from(employees).where(eq(employees.empOrgId, orgId)),
       tx
@@ -831,6 +853,11 @@ export async function promotePreBoardingHire(
   }
 
   const result = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     // 1. Lock target employee row FOR UPDATE to prevent concurrent double-promotion
     await tx.execute(sql`
       SELECT emp_id

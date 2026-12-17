@@ -61,6 +61,7 @@ import {
   evaluateTier2EnfNotarizationGuard,
 } from "@/lib/workspace/self-service";
 import type { AuthzEmployeeNode } from "@/lib/workspace/team-access";
+import { assertTenantEntitlementWritable } from "@/modules/billing/entitlements";
 import {
   dispatchConsoleOutboxJobs,
   enqueueOutboxJob,
@@ -592,6 +593,11 @@ export async function createVaultUploadIntent(
   const storage = getStorageProvider();
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     let targetDocId: string;
     let targetEmpId: string;
     let targetOuId: string;
@@ -883,6 +889,11 @@ export async function completeVaultUpload(
   }
 
   const docContext = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [doc] = await tx
       .select()
       .from(employeeDocuments)
@@ -1438,6 +1449,11 @@ export async function reviewVaultDocument(
   requireAal2(ctx);
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [doc] = await tx
       .select()
       .from(employeeDocuments)
@@ -1698,6 +1714,11 @@ export async function swapEmployeeChecklistTemplate(
   }
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [targetEmp] = await tx
       .select()
       .from(employees)
@@ -1851,6 +1872,11 @@ export async function toggleVaultLegalHold(
   requireAal2(ctx);
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [doc] = await tx
       .select()
       .from(employeeDocuments)
@@ -1980,6 +2006,11 @@ export async function disposeVaultDocument(
   const storage = getStorageProvider();
 
   const prepared = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [doc] = await tx
       .select()
       .from(employeeDocuments)
@@ -2211,6 +2242,11 @@ export async function signInternalVaultEnvelope(
   const storage = getStorageProvider();
 
   const prepared = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [esg] = await tx
       .select()
       .from(esignEnvelopes)
@@ -2634,6 +2670,11 @@ export async function archiveVaultEnfDocument(
   const storage = getStorageProvider();
 
   const prepared = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [doc] = await tx
       .select()
       .from(employeeDocuments)

@@ -49,8 +49,10 @@ const ACTION_FILTER_ITEMS: Record<string, string> = {
   TENANT_SUSPENDED: "TENANT_SUSPENDED",
   TENANT_REACTIVATED: "TENANT_REACTIVATED",
   RECOVERY_DNS_TOKEN_ISSUED: "RECOVERY_DNS_TOKEN_ISSUED",
+  RECOVERY_DNS_VERIFIED: "RECOVERY_DNS_VERIFIED",
   EMERGENCY_OWNERSHIP_TRANSFER: "EMERGENCY_OWNERSHIP_TRANSFER",
   OUTBOX_DEAD_LETTER_REQUEUED: "OUTBOX_DEAD_LETTER_REQUEUED",
+  EXPIRED_TRIAL_ARCHIVE_PURGED: "EXPIRED_TRIAL_ARCHIVE_PURGED",
   SUPERADMIN_PII_SNOOPING_BLOCKED: "SUPERADMIN_PII_SNOOPING_BLOCKED",
   AUDIT_TAMPER_BLOCKED: "AUDIT_TAMPER_BLOCKED",
 };
@@ -80,29 +82,20 @@ export function SuperadminAuditTab({ onNotice }: SuperadminAuditTabProps) {
     });
   }, [auditLogs, actionFilter, orgFilter]);
 
-  const handleTamperProbe = (operation: "UPDATE" | "DELETE") => {
+  const handleTamperProbe = async (operation: "UPDATE" | "DELETE") => {
     const targetAudId = auditLogs[0]?.aud_id ?? "aud-sa-005";
-    const outcome = probeAuditTamper({
+    const outcome = await probeAuditTamper({
       audId: targetAudId,
       operation,
     });
 
-    if ("guard" in outcome) {
-      onNotice({
-        tone: "error",
-        httpStatus: outcome.guard.httpStatus,
-        code: outcome.guard.code,
-        auditId: outcome.auditRecord.aud_id,
-        message: outcome.guard.message,
-      });
-    } else {
-      onNotice({
-        tone: "error",
-        httpStatus: outcome.httpStatus,
-        code: outcome.code,
-        message: outcome.message,
-      });
-    }
+    onNotice({
+      tone: "error",
+      httpStatus: outcome.httpStatus,
+      code: outcome.code,
+      auditId: outcome.auditId,
+      message: outcome.message,
+    });
   };
 
   return (

@@ -158,7 +158,9 @@ export interface VerifiedEntitlementsSummary {
   readonly canUseCustomGroups: boolean;
   readonly canUseCorporateDomainLock: boolean;
   readonly canUseBulkCsv: boolean;
+  readonly trialExtended: boolean;
   readonly expiresAt: Date | null;
+  readonly archivePurgeAt: Date | null;
 }
 
 export interface VerifiedOuScopeGrant {
@@ -291,6 +293,9 @@ export interface SessionContextDto {
     readonly canUseCustomGroups: boolean;
     readonly canUseCorporateDomainLock: boolean;
     readonly canUseBulkCsv: boolean;
+    readonly trialExtended: boolean;
+    readonly expiresAt: string | null;
+    readonly archivePurgeAt: string | null;
   } | null;
   readonly authorizedRoutes: readonly string[];
   readonly homeRoute: ResolvedHomeRoute;
@@ -715,7 +720,9 @@ export async function getVerifiedSessionContext(
         entCanUseCorporateDomainLock:
           organizationEntitlements.entCanUseCorporateDomainLock,
         entCanUseBulkCsv: organizationEntitlements.entCanUseBulkCsv,
+        entTrialExtended: organizationEntitlements.entTrialExtended,
         entExpiresAt: organizationEntitlements.entExpiresAt,
+        entArchivePurgeAt: organizationEntitlements.entArchivePurgeAt,
       })
       .from(organizationEntitlements)
       .where(eq(organizationEntitlements.entOrgId, resolvedOrgId))
@@ -1095,7 +1102,9 @@ export async function getVerifiedSessionContext(
           canUseCorporateDomainLock:
             entitlementRow.entCanUseCorporateDomainLock,
           canUseBulkCsv: entitlementRow.entCanUseBulkCsv,
+          trialExtended: entitlementRow.entTrialExtended,
           expiresAt: entitlementRow.entExpiresAt,
+          archivePurgeAt: entitlementRow.entArchivePurgeAt,
         }
       : null,
     membership: {
@@ -1150,6 +1159,42 @@ export function requireAal2(
       "403_AAL2_MFA_REQUIRED",
       `403 Forbidden (403_AAL2_MFA_REQUIRED): NIST SP 800-63B-4 AAL2 MFA verification is required for ${ctx.roleCode}. Complete two-factor verification at /mfa-verify.`
     );
+  }
+}
+
+/**
+ * Enforces Platform Superadmin identity AND NIST SP 800-63B-4 AAL2 MFA on
+ * every `/api/superadmin/*` Route Handler:
+ * - Rejects all 6 tenant roles and sandbox sessions with `403_PLATFORM_SUPERADMIN_REQUIRED`.
+ * - Delegates MFA verification to `requireAal2(ctx, { forceForAll: true })` and
+ *   surfaces `403_SUPERADMIN_AAL2_REQUIRED` when AAL2 is missing.
+ */
+export function requirePlatformSuperadminAal2(
+  ctx: VerifiedSessionContext
+): void {
+  if (
+    ctx.kind !== "PLATFORM_SUPERADMIN" ||
+    !ctx.user.isPlatformSuperadmin ||
+    ctx.activeOrg?.orgIsSandbox === true
+  ) {
+    throw new AuthzError(
+      403,
+      "403_PLATFORM_SUPERADMIN_REQUIRED",
+      `403 Forbidden (403_PLATFORM_SUPERADMIN_REQUIRED): Role ${ctx.roleCode} is not authorized to access the isolated Platform Superadmin Control Plane.`
+    );
+  }
+
+  try {
+    requireAal2(ctx, { forceForAll: true });
+  } catch (err) {
+    if (err instanceof AuthzError && err.code === "403_AAL2_MFA_REQUIRED") {
+      throw new AuthzError(
+        403,
+        "403_SUPERADMIN_AAL2_REQUIRED",
+        "403 Forbidden (403_SUPERADMIN_AAL2_REQUIRED): NIST SP 800-63B-4 AAL2 MFA verification is mandatory before operating the Platform Superadmin Control Plane."
+      );
+    }
+    throw err;
   }
 }
 
@@ -1611,6 +1656,13 @@ export function toSessionContextDto(
           canUseCustomGroups: ctx.entitlements.canUseCustomGroups,
           canUseCorporateDomainLock: ctx.entitlements.canUseCorporateDomainLock,
           canUseBulkCsv: ctx.entitlements.canUseBulkCsv,
+          trialExtended: ctx.entitlements.trialExtended,
+          expiresAt: ctx.entitlements.expiresAt
+            ? ctx.entitlements.expiresAt.toISOString()
+            : null,
+          archivePurgeAt: ctx.entitlements.archivePurgeAt
+            ? ctx.entitlements.archivePurgeAt.toISOString()
+            : null,
         }
       : null,
     authorizedRoutes: ctx.authorizedRoutes,

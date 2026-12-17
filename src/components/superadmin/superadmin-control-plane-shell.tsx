@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   Activity,
   AlertTriangle,
@@ -124,6 +125,10 @@ export function SuperadminControlPlaneShell({
   supportUrl,
 }: SuperadminControlPlaneShellProps) {
   const {
+    authMode,
+    isLiveMode,
+    liveHomeRoute,
+    emailProviderMode,
     operatorSession,
     activePresetId,
     accessDecision,
@@ -174,32 +179,23 @@ export function SuperadminControlPlaneShell({
     }
   };
 
-  const handleHeaderPiiProbe = () => {
+  const handleHeaderPiiProbe = async () => {
     const targetOrg = tenants[0] ?? {
       org_id: "org-cebuwave",
       org_name: "CebuWave Operations Inc.",
     };
-    const outcome = probeTenantPiiSnooping({
+    const outcome = await probeTenantPiiSnooping({
       targetOrgId: targetOrg.org_id,
       resourceType: "HEALTH_PEME",
     });
 
-    if ("auditRecord" in outcome) {
-      setNotice({
-        tone: "error",
-        httpStatus: outcome.httpStatus,
-        code: outcome.code,
-        auditId: outcome.auditRecord.aud_id,
-        message: outcome.message,
-      });
-    } else {
-      setNotice({
-        tone: "error",
-        httpStatus: outcome.httpStatus,
-        code: outcome.code,
-        message: outcome.message,
-      });
-    }
+    setNotice({
+      tone: "error",
+      httpStatus: outcome.httpStatus,
+      code: outcome.code,
+      auditId: outcome.auditId,
+      message: outcome.message,
+    });
   };
 
   const isSuperadminRole =
@@ -233,74 +229,95 @@ export function SuperadminControlPlaneShell({
 
           {/* Right: Operator Session Controls + Exact Top-Right HelpSheet (WCAG 3.2.6) */}
           <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-            {isSuperadminRole && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  toggleAal2Verified();
-                  setNotice({
-                    tone: operatorSession.aal2Verified ? "error" : "success",
-                    httpStatus: operatorSession.aal2Verified ? 403 : 200,
-                    code: operatorSession.aal2Verified
-                      ? "403_SUPERADMIN_AAL2_REQUIRED"
-                      : "200_SUPERADMIN_AUTHORIZED",
-                    message: operatorSession.aal2Verified
-                      ? "AAL2 MFA toggled to unverified — control-plane operations are now hard-blocked (403)."
-                      : "AAL2 MFA verified — Platform Superadmin control-plane access restored (200).",
-                  });
-                }}
-                className={cn(
-                  "hidden min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border px-3 text-xs font-semibold lg:inline-flex",
-                  operatorSession.aal2Verified
-                    ? "border-status-working-border bg-status-working-bg text-status-working-fg hover:bg-status-working-bg/80"
-                    : "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg hover:bg-status-overbreak-bg/80"
-                )}
-                aria-pressed={operatorSession.aal2Verified}
-              >
-                <KeyRound className="size-3.5" aria-hidden="true" />
-                <span>
-                  {operatorSession.aal2Verified
-                    ? "AAL2 Verified"
-                    : "AAL2 Unverified"}
-                </span>
-              </Button>
-            )}
-
-            <div className="hidden items-center sm:flex">
-              <label
-                htmlFor="superadmin-session-probe-desktop"
-                className="sr-only"
-              >
-                Operator session and access-guard probe selector
-              </label>
-              <Select
-                items={sessionPresetItems}
-                value={activePresetId}
-                onValueChange={(value) => {
-                  if (value) handleSessionPresetChange(value);
-                }}
-              >
-                <SelectTrigger
-                  id="superadmin-session-probe-desktop"
-                  aria-label="Operator session probe selector"
-                  className="min-h-11 w-64 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground md:w-72"
+            {authMode === "LIVE_SUPERADMIN" ? (
+              <div className="hidden items-center gap-2 sm:flex">
+                <Badge
+                  variant="secondary"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-status-working-border bg-status-working-bg px-2.5 py-1 font-mono text-[11px] font-semibold text-status-working-fg"
                 >
-                  <ShieldCheck
-                    className="size-3.5 shrink-0 text-primary"
-                    aria-hidden="true"
-                  />
-                  <SelectValue placeholder="Select operator session" />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  {SUPERADMIN_SESSION_PRESETS.map((preset) => (
-                    <SelectItem key={preset.presetId} value={preset.presetId}>
-                      {preset.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                  <KeyRound className="size-3.5" aria-hidden="true" />
+                  <span>AAL2 Verified</span>
+                </Badge>
+                <span className="max-w-56 truncate rounded-lg border border-border-strong bg-surface-subtle/60 px-3 py-1.5 font-mono text-xs font-semibold text-foreground">
+                  {operatorSession.actorEmail}
+                </span>
+              </div>
+            ) : authMode === "PREVIEW" ? (
+              <>
+                {isSuperadminRole && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      toggleAal2Verified();
+                      setNotice({
+                        tone: operatorSession.aal2Verified ? "error" : "success",
+                        httpStatus: operatorSession.aal2Verified ? 403 : 200,
+                        code: operatorSession.aal2Verified
+                          ? "403_SUPERADMIN_AAL2_REQUIRED"
+                          : "200_SUPERADMIN_AUTHORIZED",
+                        message: operatorSession.aal2Verified
+                          ? "AAL2 MFA toggled to unverified — control-plane operations are now hard-blocked (403)."
+                          : "AAL2 MFA verified — Platform Superadmin control-plane access restored (200).",
+                      });
+                    }}
+                    className={cn(
+                      "hidden min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border px-3 text-xs font-semibold lg:inline-flex",
+                      operatorSession.aal2Verified
+                        ? "border-status-working-border bg-status-working-bg text-status-working-fg hover:bg-status-working-bg/80"
+                        : "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg hover:bg-status-overbreak-bg/80"
+                    )}
+                    aria-pressed={operatorSession.aal2Verified}
+                  >
+                    <KeyRound className="size-3.5" aria-hidden="true" />
+                    <span>
+                      {operatorSession.aal2Verified
+                        ? "AAL2 Verified"
+                        : "AAL2 Unverified"}
+                    </span>
+                  </Button>
+                )}
+
+                <div className="hidden items-center sm:flex">
+                  <label
+                    htmlFor="superadmin-session-probe-desktop"
+                    className="sr-only"
+                  >
+                    Operator session and access-guard probe selector
+                  </label>
+                  <Select
+                    items={sessionPresetItems}
+                    value={activePresetId}
+                    onValueChange={(value) => {
+                      if (value) handleSessionPresetChange(value);
+                    }}
+                  >
+                    <SelectTrigger
+                      id="superadmin-session-probe-desktop"
+                      aria-label="Operator session probe selector"
+                      className="min-h-11 w-64 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground md:w-72"
+                    >
+                      <ShieldCheck
+                        className="size-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <SelectValue placeholder="Select operator session" />
+                    </SelectTrigger>
+                    <SelectContent align="end">
+                      {SUPERADMIN_SESSION_PRESETS.map((preset) => (
+                        <SelectItem key={preset.presetId} value={preset.presetId}>
+                          {preset.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            ) : (
+              <span className="hidden max-w-56 truncate rounded-lg border border-border-strong bg-surface-subtle/60 px-3 py-1.5 font-mono text-xs font-semibold text-foreground sm:inline-block">
+                {operatorSession.actorEmail}
+              </span>
+            )}
 
             <SignOutButton
               label="Sign Out"
@@ -319,45 +336,47 @@ export function SuperadminControlPlaneShell({
         tabIndex={-1}
         className="mx-auto w-full max-w-7xl flex-1 scroll-mt-24 space-y-6 px-4 py-6 sm:px-6 sm:py-8"
       >
-        {/* Mobile Operator Session Controls (< 640px) */}
-        <div className="space-y-2.5 rounded-xl border border-border bg-card p-3.5 sm:hidden">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="superadmin-session-probe-mobile"
-              className="text-xs font-semibold text-foreground"
+        {/* Mobile Operator Session Controls (< 640px — Preview Mode Only) */}
+        {authMode === "PREVIEW" && (
+          <div className="space-y-2.5 rounded-xl border border-border bg-card p-3.5 sm:hidden">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="superadmin-session-probe-mobile"
+                className="text-xs font-semibold text-foreground"
+              >
+                Operator Session Guard Probe
+              </label>
+              <Badge
+                variant="secondary"
+                className="rounded-md border border-primary/30 bg-primary-subtle px-2 py-0.5 text-[10px] font-semibold text-primary"
+              >
+                Platform Control Plane
+              </Badge>
+            </div>
+            <Select
+              items={sessionPresetItems}
+              value={activePresetId}
+              onValueChange={(value) => {
+                if (value) handleSessionPresetChange(value);
+              }}
             >
-              Operator Session Guard Probe
-            </label>
-            <Badge
-              variant="secondary"
-              className="rounded-md border border-primary/30 bg-primary-subtle px-2 py-0.5 text-[10px] font-semibold text-primary"
-            >
-              Platform Control Plane
-            </Badge>
+              <SelectTrigger
+                id="superadmin-session-probe-mobile"
+                aria-label="Mobile operator session probe selector"
+                className="min-h-11 w-full scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
+              >
+                <SelectValue placeholder="Select operator session" />
+              </SelectTrigger>
+              <SelectContent align="start">
+                {SUPERADMIN_SESSION_PRESETS.map((preset) => (
+                  <SelectItem key={preset.presetId} value={preset.presetId}>
+                    {preset.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-          <Select
-            items={sessionPresetItems}
-            value={activePresetId}
-            onValueChange={(value) => {
-              if (value) handleSessionPresetChange(value);
-            }}
-          >
-            <SelectTrigger
-              id="superadmin-session-probe-mobile"
-              aria-label="Mobile operator session probe selector"
-              className="min-h-11 w-full scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
-            >
-              <SelectValue placeholder="Select operator session" />
-            </SelectTrigger>
-            <SelectContent align="start">
-              {SUPERADMIN_SESSION_PRESETS.map((preset) => (
-                <SelectItem key={preset.presetId} value={preset.presetId}>
-                  {preset.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        )}
 
         {/* Access Guard Gate: 403 Forbidden for Non-Superadmin, Sandbox, or Unverified AAL2 */}
         {!accessDecision.allowed ? (
@@ -451,27 +470,50 @@ export function SuperadminControlPlaneShell({
               </CardContent>
 
               <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-                <p className="text-xs text-muted-foreground">
-                  Return to verified Superadmin operator mode to continue
-                  inspecting control-plane workflows.
-                </p>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    restoreVerifiedSuperadmin();
-                    setNotice({
-                      tone: "success",
-                      httpStatus: 200,
-                      code: "200_SUPERADMIN_AUTHORIZED",
-                      message:
-                        "Restored verified PLATFORM_SUPERADMIN session with AAL2 MFA active.",
-                    });
-                  }}
-                  className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg px-5 text-xs font-semibold"
-                >
-                  <ShieldCheck className="size-4" aria-hidden="true" />
-                  <span>Restore Verified Superadmin (AAL2)</span>
-                </Button>
+                {authMode === "PREVIEW" ? (
+                  <>
+                    <p className="text-xs text-muted-foreground">
+                      Return to verified Superadmin operator mode to continue
+                      inspecting control-plane workflows.
+                    </p>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        restoreVerifiedSuperadmin();
+                        setNotice({
+                          tone: "success",
+                          httpStatus: 200,
+                          code: "200_SUPERADMIN_AUTHORIZED",
+                          message:
+                            "Restored verified PLATFORM_SUPERADMIN session with AAL2 MFA active.",
+                        });
+                      }}
+                      className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg px-5 text-xs font-semibold"
+                    >
+                      <ShieldCheck className="size-4" aria-hidden="true" />
+                      <span>Restore Verified Superadmin (AAL2)</span>
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs text-muted-foreground">
+                      {authMode === "LIVE_AAL2_REQUIRED"
+                        ? "Complete NIST SP 800-63B-4 AAL2 MFA verification to unlock the live Platform Control Plane."
+                        : "Your signed-in account is scoped to a tenant workspace and cannot access Platform Control Plane routes."}
+                    </p>
+                    <Link
+                      href={liveHomeRoute ?? "/dashboard"}
+                      className="inline-flex min-h-11 min-w-11 scroll-mt-24 items-center justify-center gap-2 rounded-lg bg-primary px-5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                    >
+                      <ShieldCheck className="size-4" aria-hidden="true" />
+                      <span>
+                        {authMode === "LIVE_AAL2_REQUIRED"
+                          ? "Complete AAL2 Verification"
+                          : "Return to Authorized Workspace"}
+                      </span>
+                    </Link>
+                  </>
+                )}
               </CardFooter>
             </Card>
           </section>
@@ -499,6 +541,14 @@ export function SuperadminControlPlaneShell({
                       <Lock className="size-3" aria-hidden="true" />
                       <span>Zero Tenant 201 / PEME Access</span>
                     </Badge>
+                    {isLiveMode && emailProviderMode && (
+                      <Badge
+                        variant="outline"
+                        className="rounded-full border-border bg-surface-subtle px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground"
+                      >
+                        Email Provider: {emailProviderMode}
+                      </Badge>
+                    )}
                   </div>
 
                   <h1
@@ -519,30 +569,42 @@ export function SuperadminControlPlaneShell({
 
                 {/* Interactive Access-Guard Probe Controls */}
                 <div className="flex flex-wrap items-center gap-2">
+                  {authMode === "PREVIEW" && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          handleSessionPresetChange("tenant-org-owner")
+                        }
+                        className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+                      >
+                        <ShieldOff
+                          className="size-3.5 text-destructive"
+                          aria-hidden="true"
+                        />
+                        <span>Simulate Non-Superadmin 403</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          handleSessionPresetChange("superadmin-no-aal2")
+                        }
+                        className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+                      >
+                        <KeyRound
+                          className="size-3.5 text-status-break-fg"
+                          aria-hidden="true"
+                        />
+                        <span>Simulate Unverified AAL2 403</span>
+                      </Button>
+                    </>
+                  )}
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => handleSessionPresetChange("tenant-org-owner")}
-                    className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
-                  >
-                    <ShieldOff className="size-3.5 text-destructive" aria-hidden="true" />
-                    <span>Simulate Non-Superadmin 403</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() =>
-                      handleSessionPresetChange("superadmin-no-aal2")
-                    }
-                    className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
-                  >
-                    <KeyRound className="size-3.5 text-status-break-fg" aria-hidden="true" />
-                    <span>Simulate Unverified AAL2 403</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={handleHeaderPiiProbe}
+                    onClick={() => void handleHeaderPiiProbe()}
                     className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-status-overbreak-border bg-status-overbreak-bg/50 px-3.5 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
                   >
                     <ShieldAlert className="size-3.5" aria-hidden="true" />

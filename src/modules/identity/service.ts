@@ -56,6 +56,10 @@ import {
   type GovernanceEmployeeLike,
   type GovernanceMembershipLike,
 } from "@/lib/workspace/org-governance";
+import {
+  assertTenantEntitlementWritable,
+  evaluateTrialActivationMilestone,
+} from "@/modules/billing/entitlements";
 import { writeAuditLog } from "@/modules/compliance/audit-outbox";
 import type {
   applyOrgSetupSchema,
@@ -72,7 +76,7 @@ const VALID_CAPABILITY_KEYS = new Set<string>(
   WORKSPACE_CAPABILITY_CATALOG.map((item) => item.key)
 );
 
-const DEFAULT_SYSTEM_GROUPS: readonly {
+export const DEFAULT_SYSTEM_GROUPS: readonly {
   readonly code: string;
   readonly name: string;
   readonly description: string;
@@ -156,7 +160,7 @@ const DEFAULT_SYSTEM_GROUPS: readonly {
   },
 ];
 
-const DEFAULT_PROBATION_TEMPLATES = [
+export const DEFAULT_PROBATION_TEMPLATES = [
   {
     prbCode: "PH_1_5_6",
     prbName: "Philippines 1-5-6 Statutory Track",
@@ -652,6 +656,11 @@ export async function applyOrgSetup(
   let returnedToken: string | null = null;
 
   await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [existingOrg] = await tx
       .select()
       .from(organizations)
@@ -1012,6 +1021,11 @@ export async function createOrgUnit(
   requireAal2(ctx);
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const activeRows = await tx
       .select()
       .from(orgUnits)
@@ -1114,6 +1128,11 @@ export async function renameOrgUnit(
   requireAal2(ctx);
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const activeRows = await tx
       .select()
       .from(orgUnits)
@@ -1231,6 +1250,11 @@ export async function archiveOrgUnit(
   requireAal2(ctx);
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [activeUnits, empRows] = await Promise.all([
       tx
         .select()
@@ -1353,6 +1377,11 @@ export async function executeGovernanceAction(
       }
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [duplicate] = await tx
           .select({ grpId: permissionGroups.grpId })
           .from(permissionGroups)
@@ -1425,6 +1454,11 @@ export async function executeGovernanceAction(
       assertNotSelfApproval(ctx, input.targetMemId);
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [[targetMember], [targetGroup], [targetUnit]] = await Promise.all(
           [
             tx
@@ -1541,6 +1575,11 @@ export async function executeGovernanceAction(
       }
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [scopeRow] = await tx
           .select()
           .from(membershipGroupScopes)
@@ -1617,6 +1656,11 @@ export async function executeGovernanceAction(
       requireFreshReauth(ctx);
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [[targetMember], [ownerGroup]] = await Promise.all([
           tx
             .select()
@@ -1716,6 +1760,11 @@ export async function executeGovernanceAction(
       const fallbackCode = input.fallbackGrpCode ?? "PEOPLE_ADMIN";
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [allMemberships, allGroups] = await Promise.all([
           tx
             .select()
@@ -1817,6 +1866,11 @@ export async function executeGovernanceAction(
       const trimmedHost = input.dmn_hostname.trim().toLowerCase();
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [existingOrg] = await tx
           .select()
           .from(organizations)
@@ -1958,6 +2012,11 @@ export async function executeRosterAction(
       }
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [unitRows, empRows, domainRows] = await Promise.all([
           tx
             .select()
@@ -2094,6 +2153,14 @@ export async function executeRosterAction(
           },
         });
 
+        await evaluateTrialActivationMilestone(
+          tx,
+          orgId,
+          ctx.user.id,
+          "STAFF_ONBOARDED_2_PLUS",
+          requestMeta
+        );
+
         return {
           ok: true as const,
           id: inserted.empId,
@@ -2119,6 +2186,11 @@ export async function executeRosterAction(
       }
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [unitRows, empRows, domainRows] = await Promise.all([
           tx
             .select()
@@ -2267,6 +2339,14 @@ export async function executeRosterAction(
           },
         });
 
+        await evaluateTrialActivationMilestone(
+          tx,
+          orgId,
+          ctx.user.id,
+          "STAFF_ONBOARDED_2_PLUS",
+          requestMeta
+        );
+
         return {
           ok: true as const,
           committedCount: validation.validRows.length,
@@ -2286,6 +2366,11 @@ export async function executeRosterAction(
       }
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [empRows, unitRows] = await Promise.all([
           tx.select().from(employees).where(eq(employees.empOrgId, orgId)),
           tx.select().from(orgUnits).where(eq(orgUnits.ouOrgId, orgId)),
@@ -2361,6 +2446,11 @@ export async function executeRosterAction(
       }
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [target] = await tx
           .select()
           .from(employees)
@@ -2442,6 +2532,11 @@ export async function executeRosterAction(
       }
 
       return withTenantContext(orgId, async (tx) => {
+        await assertTenantEntitlementWritable(tx, orgId, {
+          actorUsrId: ctx.user.id,
+          requestMeta,
+        });
+
         const [allEmployees, allUnits, allMemberships, allGroups] =
           await Promise.all([
             tx.select().from(employees).where(eq(employees.empOrgId, orgId)),

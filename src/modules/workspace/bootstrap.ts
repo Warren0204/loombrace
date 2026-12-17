@@ -106,6 +106,7 @@ import {
   formatUtcDateToLocalHhMm,
   parseShiftPolicyDisplayName,
 } from "@/modules/attendance/service";
+import { maybeTransitionExpiredTrialOnRead } from "@/modules/billing/entitlements";
 import { mapSecurityIncidentToDto } from "@/modules/compliance/service";
 import { mapDbDocumentToSelfDto } from "@/modules/vault-201/vault-service";
 
@@ -322,6 +323,7 @@ export async function loadWorkspaceBootstrapState(
   }
 
   const orgId = ctx.activeOrg.orgId;
+  await maybeTransitionExpiredTrialOnRead(orgId, ctx.user.id);
   const canViewCompliance =
     ctx.capabilities.has("compliance.audit.view") && ctx.session.isAal2;
   const canViewIncidents =
@@ -769,13 +771,18 @@ export async function loadWorkspaceBootstrapState(
       pol_prompt_mode: defaultPolicy?.polPromptMode ?? "GUIDED",
     };
 
-    const mappedEntStatus =
-      entRow?.entStatus === "PAST_DUE_GRACE"
-        ? "PAST_DUE"
-        : entRow?.entStatus === "SUBSCRIBED_ACTIVE" ||
-            entRow?.entStatus === "GUIDED_PILOT"
-          ? "ACTIVE"
-          : "TRIAL_ACTIVE";
+    const mappedEntStatus: WorkspaceEntitlements["ent_status"] =
+      entRow?.entStatus === "READ_ONLY_ARCHIVE"
+        ? "READ_ONLY_ARCHIVE"
+        : entRow?.entStatus === "SUSPENDED"
+          ? "SUSPENDED"
+          : entRow?.entStatus === "PAST_DUE_GRACE"
+            ? "PAST_DUE"
+            : entRow?.entStatus === "GUIDED_PILOT"
+              ? "GUIDED_PILOT"
+              : entRow?.entStatus === "SUBSCRIBED_ACTIVE"
+                ? "ACTIVE"
+                : "TRIAL_ACTIVE";
 
     const mappedEntitlements: WorkspaceEntitlements = {
       ent_id: entRow?.entId ?? `ent-${orgId}`,
@@ -785,6 +792,14 @@ export async function loadWorkspaceBootstrapState(
       ent_max_org_units: entRow?.entMaxOrgUnits ?? 10,
       ent_max_file_bytes: entRow?.entMaxFileBytes ?? 5_242_880,
       ent_can_use_webhooks: entRow?.entCanUseWebhooks ?? false,
+      ent_trial_extended: entRow?.entTrialExtended ?? false,
+      ent_expires_at_utc: entRow?.entExpiresAt
+        ? entRow.entExpiresAt.toISOString()
+        : null,
+      ent_archive_purge_at_utc: entRow?.entArchivePurgeAt
+        ? entRow.entArchivePurgeAt.toISOString()
+        : null,
+      ent_server_now_utc: now.toISOString(),
       ent_capabilities: {
         custom_permission_groups: entRow?.entCanUseCustomGroups ?? false,
         delegated_hrbp_scopes: true,

@@ -31,6 +31,7 @@ import {
   validateProbationTemplate,
 } from "@/lib/workspace/probation-compliance";
 import { validateProbationAcknowledgment } from "@/lib/workspace/self-service";
+import { assertTenantEntitlementWritable } from "@/modules/billing/entitlements";
 import {
   dispatchConsoleOutboxJobs,
   enqueueOutboxJob,
@@ -177,6 +178,11 @@ export async function saveProbationTemplate(
   requireAal2(ctx);
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const existingRows = await tx
       .select()
       .from(probationTemplates)
@@ -321,6 +327,11 @@ export async function submitManagerRecommendation(
   }
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [plan] = await tx
       .select()
       .from(probationPlans)
@@ -493,6 +504,11 @@ export async function finalizeProbationOutcome(
   requireAal2(ctx);
 
   const committed = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [plan] = await tx
       .select()
       .from(probationPlans)
@@ -828,6 +844,11 @@ export async function acknowledgeProbationEvaluation(
   }
 
   return withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
     const [plan] = await tx
       .select()
       .from(probationPlans)

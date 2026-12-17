@@ -3120,9 +3120,652 @@ async function main() {
       };
     });
 
+    // 3. Idempotently upsert Mactan Peak Support Corp. (`mactanpeak`) + Platform Superadmin outbox/audit fixtures
+    const superadminUsrId = userIdByKey.get("superadmin");
+    const mactanOwnerUsrId = "99999999-9999-4999-8999-000000000301";
+    const mactanReportUsrId = "99999999-9999-4999-8999-000000000302";
+
+    const mactanUsers = [
+      {
+        usrId: mactanOwnerUsrId,
+        accountRowId: "99999999-9999-4999-8999-000000000303",
+        twoFactorRowId: "99999999-9999-4999-8999-000000000304",
+        email: "carlos.dy@mactanpeak.example",
+        name: "Carlos Dy",
+        aal2Enrolled: true,
+        totpRawAscii: "loombrace-dev-totp-mactan-own",
+        backupCodes: ["MCT01-AAA01", "MCT01-BBB02"],
+      },
+      {
+        usrId: mactanReportUsrId,
+        accountRowId: "99999999-9999-4999-8999-000000000305",
+        twoFactorRowId: null,
+        email: "marisol.tan@mactanpeak.example",
+        name: "Marisol Tan",
+        aal2Enrolled: false,
+        totpRawAscii: null,
+        backupCodes: null,
+      },
+    ];
+
+    const resolvedMactanUserIds = new Map();
+    for (const acc of mactanUsers) {
+      const [userRow] = await sql`
+        INSERT INTO public.users (
+          usr_id,
+          usr_name,
+          usr_email,
+          usr_email_verified,
+          usr_two_factor_enabled,
+          usr_is_platform_superadmin
+        )
+        VALUES (
+          ${acc.usrId}::uuid,
+          ${acc.name},
+          ${acc.email},
+          true,
+          ${acc.aal2Enrolled},
+          false
+        )
+        ON CONFLICT (usr_email) DO UPDATE SET
+          usr_name = EXCLUDED.usr_name,
+          usr_email_verified = true,
+          usr_two_factor_enabled = EXCLUDED.usr_two_factor_enabled,
+          usr_is_platform_superadmin = false,
+          usr_updated_at = now()
+        RETURNING usr_id
+      `;
+      resolvedMactanUserIds.set(acc.email, userRow.usr_id);
+
+      await sql`
+        INSERT INTO public.accounts (
+          acc_id,
+          acc_usr_id,
+          acc_account_id,
+          acc_provider_id,
+          acc_password
+        )
+        VALUES (
+          ${acc.accountRowId}::uuid,
+          ${userRow.usr_id}::uuid,
+          ${userRow.usr_id},
+          'credential',
+          ${hashedPassphrase}
+        )
+        ON CONFLICT (acc_provider_id, acc_account_id) DO UPDATE SET
+          acc_password = EXCLUDED.acc_password,
+          acc_updated_at = now()
+      `;
+
+      if (acc.aal2Enrolled && acc.totpRawAscii && acc.backupCodes) {
+        const encryptedSecret = await symmetricEncrypt({
+          key: authSecret,
+          data: acc.totpRawAscii,
+        });
+        const encryptedBackupCodes = await symmetricEncrypt({
+          key: authSecret,
+          data: JSON.stringify(acc.backupCodes),
+        });
+        await sql`
+          INSERT INTO public.two_factors (
+            tfa_id,
+            tfa_usr_id,
+            tfa_secret,
+            tfa_backup_codes,
+            tfa_verified,
+            tfa_failed_verification_count,
+            tfa_locked_until
+          )
+          VALUES (
+            ${acc.twoFactorRowId}::uuid,
+            ${userRow.usr_id}::uuid,
+            ${encryptedSecret},
+            ${encryptedBackupCodes},
+            true,
+            0,
+            NULL
+          )
+          ON CONFLICT (tfa_usr_id) DO UPDATE SET
+            tfa_secret = EXCLUDED.tfa_secret,
+            tfa_backup_codes = EXCLUDED.tfa_backup_codes,
+            tfa_verified = true,
+            tfa_failed_verification_count = 0,
+            tfa_locked_until = NULL,
+            tfa_updated_at = now()
+        `;
+      }
+    }
+
+    const mactanSummary = await sql.begin(async (tx) => {
+      await tx`SELECT set_config('app.bypass_rls', 'on', true)`;
+
+      const [mactanOrg] = await tx`
+        INSERT INTO public.organizations (
+          org_id,
+          org_slug,
+          org_name,
+          org_jurisdiction,
+          org_default_timezone,
+          org_email_policy,
+          org_is_sandbox,
+          org_ai_features_enabled,
+          org_setup_completed_at,
+          org_dpo_contact_email
+        )
+        VALUES (
+          '99999999-9999-4999-8999-000000000001'::uuid,
+          'mactanpeak',
+          'Mactan Peak Support Corp.',
+          'PH',
+          'Asia/Manila',
+          'CORPORATE_DOMAIN_ONLY',
+          false,
+          false,
+          now(),
+          'carlos.dy@mactanpeak.example'
+        )
+        ON CONFLICT (org_slug) DO UPDATE SET
+          org_name = EXCLUDED.org_name,
+          org_email_policy = EXCLUDED.org_email_policy,
+          org_dpo_contact_email = EXCLUDED.org_dpo_contact_email,
+          org_updated_at = now()
+        RETURNING org_id
+      `;
+
+      const mOrgId = mactanOrg.org_id;
+
+      await tx`
+        INSERT INTO public.organization_domains (
+          dmn_id,
+          dmn_org_id,
+          dmn_hostname,
+          dmn_is_verified,
+          dmn_verification_token,
+          dmn_verification_expires_at,
+          dmn_verified_at
+        )
+        VALUES (
+          '99999999-9999-4999-8999-000000000002'::uuid,
+          ${mOrgId}::uuid,
+          'mactanpeak.example',
+          true,
+          'loombrace-dev-dns-verify-mactanpeak',
+          now() + interval '365 days',
+          now()
+        )
+        ON CONFLICT (dmn_hostname) DO UPDATE SET
+          dmn_is_verified = true,
+          dmn_verified_at = COALESCE(public.organization_domains.dmn_verified_at, now()),
+          dmn_updated_at = now()
+      `;
+
+      await tx`
+        INSERT INTO public.organization_entitlements (
+          ent_id,
+          ent_org_id,
+          ent_status,
+          ent_max_active_employees,
+          ent_max_org_units,
+          ent_max_storage_bytes,
+          ent_max_file_bytes,
+          ent_max_outbound_emails,
+          ent_can_use_webhooks,
+          ent_can_use_custom_groups,
+          ent_can_use_corporate_domain_lock,
+          ent_can_use_bulk_csv,
+          ent_trial_extended,
+          ent_expires_at
+        )
+        VALUES (
+          '99999999-9999-4999-8999-000000000003'::uuid,
+          ${mOrgId}::uuid,
+          'GUIDED_PILOT',
+          50,
+          15,
+          26843545600,
+          10485760,
+          2500,
+          true,
+          true,
+          true,
+          true,
+          false,
+          now() + interval '30 days'
+        )
+        ON CONFLICT (ent_org_id) DO UPDATE SET
+          ent_status = EXCLUDED.ent_status,
+          ent_max_active_employees = EXCLUDED.ent_max_active_employees,
+          ent_max_storage_bytes = EXCLUDED.ent_max_storage_bytes,
+          ent_max_file_bytes = EXCLUDED.ent_max_file_bytes,
+          ent_max_outbound_emails = EXCLUDED.ent_max_outbound_emails,
+          ent_updated_at = now()
+      `;
+
+      await tx`
+        INSERT INTO public.subscriptions (
+          sub_id,
+          sub_org_id,
+          sub_provider,
+          sub_status,
+          sub_billing_interval,
+          sub_currency,
+          sub_seat_quantity,
+          sub_invoice_ref,
+          sub_last_provider_event_id,
+          sub_current_period_start,
+          sub_current_period_end
+        )
+        VALUES (
+          '99999999-9999-4999-8999-000000000004'::uuid,
+          ${mOrgId}::uuid,
+          'OFFLINE_INVOICE',
+          'PILOT',
+          'MONTHLY',
+          'PHP',
+          50,
+          'PILOT-MACTAN-2026',
+          'offline:pilot-mactan-2026',
+          now(),
+          now() + interval '30 days'
+        )
+        ON CONFLICT (sub_id) DO NOTHING
+      `;
+
+      const [mHqOu] = await tx`
+        INSERT INTO public.org_units (
+          ou_id,
+          ou_org_id,
+          ou_parent_ou_id,
+          ou_name,
+          ou_slug,
+          ou_materialized_path,
+          ou_depth,
+          ou_is_root,
+          ou_default_timezone
+        )
+        VALUES (
+          '99999999-9999-4999-8999-000000000011'::uuid,
+          ${mOrgId}::uuid,
+          NULL,
+          'Headquarters',
+          'hq',
+          '/hq/',
+          0,
+          true,
+          'Asia/Manila'
+        )
+        ON CONFLICT (ou_org_id, ou_materialized_path) DO UPDATE SET
+          ou_name = EXCLUDED.ou_name,
+          ou_archived_at = NULL,
+          ou_updated_at = now()
+        RETURNING ou_id
+      `;
+
+      const mGroupIdByCode = new Map();
+      for (let idx = 0; idx < PERMISSION_GROUP_SEEDS.length; idx += 1) {
+        const grp = PERMISSION_GROUP_SEEDS[idx];
+        const mGrpUuid = `99999999-9999-4999-8999-00000000010${idx + 1}`;
+        const [gRow] = await tx`
+          INSERT INTO public.permission_groups (
+            grp_id,
+            grp_org_id,
+            grp_code,
+            grp_name,
+            grp_description,
+            grp_privilege_rank,
+            grp_is_system,
+            grp_capabilities_json
+          )
+          VALUES (
+            ${mGrpUuid}::uuid,
+            ${mOrgId}::uuid,
+            ${grp.code},
+            ${grp.name},
+            ${grp.description},
+            ${grp.rank},
+            true,
+            ${JSON.stringify(grp.capabilities)}::jsonb
+          )
+          ON CONFLICT (grp_org_id, grp_code) DO UPDATE SET
+            grp_name = EXCLUDED.grp_name,
+            grp_capabilities_json = EXCLUDED.grp_capabilities_json,
+            grp_updated_at = now()
+          RETURNING grp_id
+        `;
+        mGroupIdByCode.set(grp.code, gRow.grp_id);
+      }
+
+      const [existingMPol] = await tx`
+        SELECT pol_id FROM public.shift_policies
+        WHERE pol_org_id = ${mOrgId}::uuid AND pol_is_default = true
+        LIMIT 1
+      `;
+      if (!existingMPol) {
+        await tx`
+          INSERT INTO public.shift_policies (
+            pol_id,
+            pol_org_id,
+            pol_name,
+            pol_is_default,
+            pol_iana_timezone,
+            pol_prompt_mode,
+            pol_meal_min_mins,
+            pol_meal_max_offset_mins,
+            pol_short_break_mins,
+            pol_short_break_count
+          )
+          VALUES (
+            '99999999-9999-4999-8999-000000000201'::uuid,
+            ${mOrgId}::uuid,
+            'Day Operations Shift (09:00–18:00)',
+            true,
+            'Asia/Manila',
+            'GUIDED',
+            60,
+            300,
+            15,
+            2
+          )
+          ON CONFLICT (pol_id) DO NOTHING
+        `;
+      }
+
+      const carlosUsrId = resolvedMactanUserIds.get("carlos.dy@mactanpeak.example");
+      const marisolUsrId = resolvedMactanUserIds.get("marisol.tan@mactanpeak.example");
+
+      const [carlosMem] = await tx`
+        INSERT INTO public.organization_memberships (
+          mem_id,
+          mem_org_id,
+          mem_usr_id,
+          mem_base_access_level,
+          mem_primary_grp_id,
+          mem_is_dpo,
+          mem_status,
+          mem_idle_timeout_mins
+        )
+        VALUES (
+          '99999999-9999-4999-8999-000000000311'::uuid,
+          ${mOrgId}::uuid,
+          ${carlosUsrId}::uuid,
+          'ORG_OWNER',
+          ${mGroupIdByCode.get("ORG_OWNER")}::uuid,
+          true,
+          'ACTIVE',
+          30
+        )
+        ON CONFLICT (mem_org_id, mem_usr_id) DO UPDATE SET
+          mem_base_access_level = 'ORG_OWNER',
+          mem_primary_grp_id = EXCLUDED.mem_primary_grp_id,
+          mem_status = 'ACTIVE',
+          mem_terminated_at = NULL,
+          mem_updated_at = now()
+        RETURNING mem_id
+      `;
+
+      const [marisolMem] = await tx`
+        INSERT INTO public.organization_memberships (
+          mem_id,
+          mem_org_id,
+          mem_usr_id,
+          mem_base_access_level,
+          mem_primary_grp_id,
+          mem_is_dpo,
+          mem_status,
+          mem_idle_timeout_mins
+        )
+        VALUES (
+          '99999999-9999-4999-8999-000000000312'::uuid,
+          ${mOrgId}::uuid,
+          ${marisolUsrId}::uuid,
+          'EMPLOYEE',
+          ${mGroupIdByCode.get("EMPLOYEE")}::uuid,
+          false,
+          'ACTIVE',
+          30
+        )
+        ON CONFLICT (mem_org_id, mem_usr_id) DO UPDATE SET
+          mem_base_access_level = 'EMPLOYEE',
+          mem_primary_grp_id = EXCLUDED.mem_primary_grp_id,
+          mem_status = 'ACTIVE',
+          mem_terminated_at = NULL,
+          mem_updated_at = now()
+        RETURNING mem_id
+      `;
+
+      await tx`
+        INSERT INTO public.membership_group_scopes (
+          mgs_id,
+          mgs_org_id,
+          mgs_mem_id,
+          mgs_grp_id,
+          mgs_scope_type,
+          mgs_ou_id,
+          mgs_include_children,
+          mgs_granted_by_mem_id
+        )
+        VALUES (
+          '99999999-9999-4999-8999-000000000321'::uuid,
+          ${mOrgId}::uuid,
+          ${carlosMem.mem_id}::uuid,
+          ${mGroupIdByCode.get("ORG_OWNER")}::uuid,
+          'ALL',
+          NULL,
+          true,
+          ${carlosMem.mem_id}::uuid
+        )
+        ON CONFLICT (mgs_id) DO NOTHING
+      `;
+
+      const [carlosEmp] = await tx`
+        INSERT INTO public.employees (
+          emp_id,
+          emp_org_id,
+          emp_mem_id,
+          emp_ou_id,
+          emp_reports_to_emp_id,
+          emp_code,
+          emp_legal_full_name,
+          emp_job_title,
+          emp_work_email,
+          emp_jurisdiction,
+          emp_work_timezone,
+          emp_employment_type,
+          emp_lifecycle_status,
+          emp_is_attendance_tracked,
+          emp_actual_start_date
+        )
+        VALUES (
+          '99999999-9999-4999-8999-000000000331'::uuid,
+          ${mOrgId}::uuid,
+          ${carlosMem.mem_id}::uuid,
+          ${mHqOu.ou_id}::uuid,
+          NULL,
+          'MCT-001',
+          'Carlos Dy',
+          'Managing Director',
+          'carlos.dy@mactanpeak.example',
+          'PH',
+          'Asia/Manila',
+          'REGULAR',
+          'ACTIVE',
+          false,
+          '2026-06-01'
+        )
+        ON CONFLICT (emp_org_id, emp_code) DO UPDATE SET
+          emp_lifecycle_status = 'ACTIVE',
+          emp_separated_at = NULL,
+          emp_updated_at = now()
+        RETURNING emp_id
+      `;
+
+      await tx`
+        INSERT INTO public.employees (
+          emp_id,
+          emp_org_id,
+          emp_mem_id,
+          emp_ou_id,
+          emp_reports_to_emp_id,
+          emp_code,
+          emp_legal_full_name,
+          emp_job_title,
+          emp_work_email,
+          emp_jurisdiction,
+          emp_work_timezone,
+          emp_employment_type,
+          emp_lifecycle_status,
+          emp_is_attendance_tracked,
+          emp_actual_start_date
+        )
+        VALUES (
+          '99999999-9999-4999-8999-000000000332'::uuid,
+          ${mOrgId}::uuid,
+          ${marisolMem.mem_id}::uuid,
+          ${mHqOu.ou_id}::uuid,
+          ${carlosEmp.emp_id}::uuid,
+          'MCT-002',
+          'Marisol Tan',
+          'Operations Lead',
+          'marisol.tan@mactanpeak.example',
+          'PH',
+          'Asia/Manila',
+          'REGULAR',
+          'ACTIVE',
+          true,
+          '2026-07-01'
+        )
+        ON CONFLICT (emp_org_id, emp_code) DO UPDATE SET
+          emp_reports_to_emp_id = ${carlosEmp.emp_id}::uuid,
+          emp_lifecycle_status = 'ACTIVE',
+          emp_separated_at = NULL,
+          emp_updated_at = now()
+      `;
+
+      // Non-PII DEAD_LETTER platform outbox job for /superadmin requeue testing
+      await tx`
+        INSERT INTO public.outbox_jobs (
+          obx_id,
+          obx_org_id,
+          obx_job_type,
+          obx_idempotency_key,
+          obx_status,
+          obx_payload_json,
+          obx_attempt_count,
+          obx_max_attempts,
+          obx_last_error_code,
+          obx_last_error_summary
+        )
+        VALUES (
+          '99999999-9999-4999-8999-000000000401'::uuid,
+          ${mOrgId}::uuid,
+          'PILOT_EXPIRY_REMINDER_EMAIL',
+          'obx-seed-mactan-001',
+          'DEAD_LETTER',
+          ${JSON.stringify({
+            to: "carlos.dy@mactanpeak.example",
+            subject: "Guided Pilot Renewal Reminder — Mactan Peak Support Corp.",
+            text: "Your 30-day Guided Pilot window has an upcoming renewal checkpoint.",
+            orgSlug: "mactanpeak",
+            orgName: "Mactan Peak Support Corp.",
+            provider: "OFFLINE_INVOICE",
+            summary: "Non-PII pilot expiry reminder email queued for Mactan Peak Support Corp.",
+          })}::jsonb,
+          5,
+          5,
+          'SMTP_TRANSIENT_TIMEOUT',
+          'Initial delivery exceeded retry ceiling prior to operator requeue.'
+        )
+        ON CONFLICT (obx_idempotency_key) DO NOTHING
+      `;
+
+      // Deterministic initial aud_is_superadmin = true audit logs (append-only safe)
+      const saAuditSeedRows = [
+        {
+          audId: "99999999-9999-4999-8999-000000000501",
+          orgId: mOrgId,
+          action: "TENANT_GUIDED_PILOT_PROVISIONED",
+          entityTable: "organizations",
+          entityId: mOrgId,
+          outcome: "ALLOWED",
+          afterJson: {
+            http_status: 200,
+            org_slug: "mactanpeak",
+            ent_status: "GUIDED_PILOT",
+            ent_max_active_employees: 50,
+            aud_r2_binary_accessed: false,
+            reason: "Initial 30-day Guided Pilot seed for Mactan Peak Support Corp.",
+            summary: "Provisioned 30-day Guided Pilot for Mactan Peak Support Corp. (mactanpeak, 50 seats).",
+          },
+        },
+        {
+          audId: "99999999-9999-4999-8999-000000000502",
+          orgId: seedSummary.orgId,
+          action: "TENANT_OFFLINE_INVOICE_ACTIVATED",
+          entityTable: "organization_entitlements",
+          entityId: seedSummary.orgId,
+          outcome: "ALLOWED",
+          afterJson: {
+            http_status: 200,
+            org_slug: "cebuwave",
+            ent_status: "SUBSCRIBED_ACTIVE",
+            ent_max_active_employees: 100,
+            aud_r2_binary_accessed: false,
+            reason: "Verified enterprise subscription seed for CebuWave Operations Inc.",
+            summary: "Verified SUBSCRIBED_ACTIVE entitlements for CebuWave Operations Inc. (100 seats).",
+          },
+        },
+      ];
+
+      for (const row of saAuditSeedRows) {
+        const digest = sha256Hex({
+          audId: row.audId,
+          orgId: row.orgId,
+          action: row.action,
+          entityId: row.entityId,
+        });
+        await tx`
+          INSERT INTO public.audit_logs (
+            aud_id,
+            aud_org_id,
+            aud_actor_usr_id,
+            aud_actor_type,
+            aud_is_superadmin,
+            aud_action,
+            aud_entity_table,
+            aud_entity_id,
+            aud_outcome,
+            aud_after_json,
+            aud_payload_sha256
+          )
+          VALUES (
+            ${row.audId}::uuid,
+            ${row.orgId}::uuid,
+            ${superadminUsrId}::uuid,
+            'HUMAN',
+            true,
+            ${row.action},
+            ${row.entityTable},
+            ${row.entityId},
+            ${row.outcome},
+            ${JSON.stringify(row.afterJson)}::jsonb,
+            ${digest}
+          )
+          ON CONFLICT (aud_id) DO NOTHING
+        `;
+      }
+
+      return {
+        orgId: mOrgId,
+        soleOwnerEmail: "carlos.dy@mactanpeak.example",
+      };
+    });
+
     process.stdout.write("\nDev role seed PASSED (idempotent):\n");
     process.stdout.write(
       `  Organization : CebuWave Operations Inc. (slug: cebuwave, org_id: ${seedSummary.orgId})\n`
+    );
+    process.stdout.write(
+      `  Pilot Tenant : Mactan Peak Support Corp. (slug: mactanpeak, org_id: ${mactanSummary.orgId}, sole ORG_OWNER: ${mactanSummary.soleOwnerEmail}, verified mactanpeak.example)\n`
     );
     process.stdout.write(
       `  Structure    : ${seedSummary.orgUnitCount} org_units (/hq/, /hq/operations/, /hq/finance/) · ${seedSummary.groupCount} built-in permission_groups (100/80/70/50/20)\n`
