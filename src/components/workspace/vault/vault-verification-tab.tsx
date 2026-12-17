@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   Clock,
   FileCheck2,
+  FileImage,
+  FileText,
   FileUp,
   HeartPulse,
   Layers,
@@ -57,6 +59,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { HrVaultNoticePayload } from "@/components/workspace/hr-vault-panel";
+import {
+  getVaultFileTypeBadge,
+  toVaultPresignedPreviewInput,
+  useVaultDocumentPreview,
+  VaultDocumentPreview,
+} from "@/components/workspace/vault/vault-document-preview";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
 import {
   VAULT_DOCUMENT_TYPE_LABELS,
@@ -167,6 +175,7 @@ const AV_BADGE_META: Record<
 
 export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
   const {
+    isLiveMode,
     activeMember,
     orgUnits,
     employees,
@@ -176,6 +185,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     presignGetEvents,
     recordPresignedGetAccess,
     verifyVaultDocument,
+    verifyDocumentIntegrity,
     applyEmployeeChecklistSwap,
   } = useWorkspaceState();
 
@@ -195,18 +205,22 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     readonly message: string;
   } | null>(null);
 
-  // Document inspector Sheet state
+  // Document inspector Sheet & secure preview state
   const [inspectedDocId, setInspectedDocId] = React.useState<string | null>(
     null
   );
   const [presignedPreview, setPresignedPreview] =
     React.useState<PresignedGetDescriptor | null>(null);
+  const [fullscreenPreviewOpen, setFullscreenPreviewOpen] =
+    React.useState(false);
   const [sheetAlert, setSheetAlert] = React.useState<{
     readonly tone: "success" | "error";
     readonly code?: string;
     readonly message: string;
   } | null>(null);
   const [resubmitReason, setResubmitReason] = React.useState("");
+  const resubmitTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const preview = useVaultDocumentPreview();
 
   // Non-Destructive Checklist Template Swap Dialog state
   const [swapDialogOpen, setSwapDialogOpen] = React.useState(false);
@@ -343,33 +357,39 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
   }, [activeSwapTemplate, resolvedSwapEmpId, selfServiceDocuments]);
 
   // Handlers
-  const handleOpenInspector = (doc: WorkspaceSelfDocument) => {
-    setInspectedDocId(doc.doc_id);
-    setPresignedPreview(null);
-    setSheetAlert(null);
-    setResubmitReason(doc.doc_rejection_reason ?? "");
-  };
+  const isAutoPreviewEligible = (doc: WorkspaceSelfDocument): boolean =>
+    isLiveMode &&
+    doc.doc_status !== "PENDING" &&
+    doc.doc_status !== "DISPOSED" &&
+    Boolean(doc.doc_storage_object_key) &&
+    Boolean(doc.doc_file_name) &&
+    doc.doc_av_scan_status === "CLEAN";
 
-  const handleCloseInspector = (open: boolean) => {
-    if (!open) {
-      setInspectedDocId(null);
-      setPresignedPreview(null);
-      setSheetAlert(null);
-      setResubmitReason("");
-    }
-  };
-
-  const handleIssuePresignedGet = (
+  const handleIssuePresignedGet = async (
     doc: WorkspaceSelfDocument,
-    simulateBurstCount = 1
+    simulateBurstCount = 1,
+    options?: {
+      readonly loadBinaryPreview?: boolean;
+      readonly silentSuccessBanner?: boolean;
+    }
   ) => {
-    const result = recordPresignedGetAccess({
+    const loadBinary = options?.loadBinaryPreview ?? true;
+    const ticket = loadBinary ? preview.beginLoading(doc.doc_id) : undefined;
+
+    const result = await recordPresignedGetAccess({
       docId: doc.doc_id,
       simulateBurstCount,
     });
 
     if (!result.ok) {
       setPresignedPreview(null);
+      if (ticket) {
+        preview.failPreview(ticket, doc.doc_id, {
+          status: "error",
+          code: result.code ?? null,
+          message: result.message,
+        });
+      }
       setSheetAlert({
         tone: "error",
         code: result.code,
@@ -384,16 +404,65 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     }
 
     setPresignedPreview(result.descriptor ?? null);
-    setSheetAlert({
-      tone: result.anomaly?.isAnomaly ? "error" : "success",
-      code: result.anomaly?.alertCode ?? undefined,
-      message: result.message,
-    });
-    onNotify({
-      tone: result.anomaly?.isAnomaly ? "error" : "success",
-      code: result.anomaly?.alertCode ?? undefined,
-      message: result.message,
-    });
+
+    if (loadBinary && result.descriptor) {
+      void preview.loadFromPresigned(
+        doc.doc_id,
+        toVaultPresignedPreviewInput(result.descriptor, doc),
+        ticket
+      );
+    }
+
+    if (result.anomaly?.isAnomaly || !options?.silentSuccessBanner) {
+      setSheetAlert({
+        tone: result.anomaly?.isAnomaly ? "error" : "success",
+        code: result.anomaly?.alertCode ?? undefined,
+        message: result.message,
+      });
+      onNotify({
+        tone: result.anomaly?.isAnomaly ? "error" : "success",
+        code: result.anomaly?.alertCode ?? undefined,
+        message: result.message,
+      });
+    }
+  };
+
+  const handleOpenInspector = (doc: WorkspaceSelfDocument) => {
+    preview.resetPreview();
+    setFullscreenPreviewOpen(false);
+    setInspectedDocId(doc.doc_id);
+    setPresignedPreview(null);
+    setSheetAlert(null);
+    setResubmitReason(doc.doc_rejection_reason ?? "");
+
+    if (isAutoPreviewEligible(doc)) {
+      void handleIssuePresignedGet(doc, 1, {
+        loadBinaryPreview: true,
+        silentSuccessBanner: true,
+      });
+    }
+  };
+
+  const handleCloseInspector = (open: boolean) => {
+    if (!open) {
+      preview.resetPreview();
+      setFullscreenPreviewOpen(false);
+      setInspectedDocId(null);
+      setPresignedPreview(null);
+      setSheetAlert(null);
+      setResubmitReason("");
+    }
+  };
+
+  const handleFlagResubmissionFromOverlay = () => {
+    setFullscreenPreviewOpen(false);
+    window.setTimeout(() => {
+      resubmitTextareaRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+      resubmitTextareaRef.current?.focus();
+    }, 120);
   };
 
   const handleTestOutOfOuFetch403 = () => {
@@ -431,7 +500,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     });
   };
 
-  const handleTestAal2Gate403 = () => {
+  const handleTestAal2Gate403 = async () => {
     const cleanDoc =
       scopedQueueDocs.find(
         (doc) =>
@@ -441,7 +510,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
 
     if (!cleanDoc) return;
 
-    const result = recordPresignedGetAccess({
+    const result = await recordPresignedGetAccess({
       docId: cleanDoc.doc_id,
       overrideAal2Verified: false,
     });
@@ -459,7 +528,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     }
   };
 
-  const handleSimulatePresignBurst = () => {
+  const handleSimulatePresignBurst = async () => {
     const cleanDoc =
       scopedQueueDocs.find(
         (doc) =>
@@ -472,7 +541,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
       1,
       PRESIGN_ANOMALY_THRESHOLD + 1 - presignAnomalySummary.rolling10MinCount
     );
-    const result = recordPresignedGetAccess({
+    const result = await recordPresignedGetAccess({
       docId: cleanDoc.doc_id,
       simulateBurstCount: remainingToTrigger,
     });
@@ -484,15 +553,20 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     });
   };
 
-  const handleVerifyDecision = (
+  const handleVerifyDecision = async (
     doc: WorkspaceSelfDocument,
-    decision: "VERIFIED" | "NEEDS_RESUBMISSION" | "WAIVED"
+    decision: "VERIFIED" | "NEEDS_RESUBMISSION" | "WAIVED",
+    options?: { readonly closeFullscreenOnSuccess?: boolean }
   ) => {
-    const result = verifyVaultDocument({
+    const result = await verifyVaultDocument({
       docId: doc.doc_id,
       decision,
       rejectionReason: resubmitReason,
     });
+
+    if (result.ok && options?.closeFullscreenOnSuccess) {
+      setFullscreenPreviewOpen(false);
+    }
 
     setSheetAlert({
       tone: result.ok ? "success" : "error",
@@ -506,9 +580,23 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     });
   };
 
-  const handleConfirmChecklistSwap = () => {
+  const handleVerifyIntegrity = async (doc: WorkspaceSelfDocument) => {
+    const result = await verifyDocumentIntegrity(doc.doc_id);
+    setSheetAlert({
+      tone: result.ok && result.verified !== false ? "success" : "error",
+      code: result.tamperDetected ? "TAMPER_DETECTED" : result.code,
+      message: result.message,
+    });
+    onNotify({
+      tone: result.ok && result.verified !== false ? "success" : "error",
+      code: result.tamperDetected ? "TAMPER_DETECTED" : result.code,
+      message: result.message,
+    });
+  };
+
+  const handleConfirmChecklistSwap = async () => {
     if (!resolvedSwapEmpId || !activeSwapTemplate) return;
-    const result = applyEmployeeChecklistSwap({
+    const result = await applyEmployeeChecklistSwap({
       empId: resolvedSwapEmpId,
       targetTemplateId: activeSwapTemplate.chk_id,
     });
@@ -831,6 +919,14 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                   const avStatus = doc.doc_av_scan_status ?? "NOT_APPLICABLE";
                   const avMeta = AV_BADGE_META[avStatus];
                   const isOwnDoc = doc.doc_emp_id === activeMember.emp_id;
+                  const fileTypeBadge = getVaultFileTypeBadge(
+                    doc.doc_mime_type,
+                    doc.doc_file_name
+                  );
+                  const formattedFileSize =
+                    doc.doc_file_bytes !== null && doc.doc_file_bytes > 0
+                      ? formatBytesReadable(doc.doc_file_bytes)
+                      : null;
 
                   return (
                     <TableRow
@@ -879,13 +975,41 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                             {doc.doc_id} · {doc.doc_tpl_code} (
                             {doc.doc_tpl_version})
                           </p>
-                          {doc.doc_file_name && (
-                            <p className="font-mono text-[11px] text-foreground">
-                              {doc.doc_file_name}{" "}
-                              {doc.doc_file_bytes
-                                ? `(${formatBytesReadable(doc.doc_file_bytes)})`
-                                : ""}
-                            </p>
+                          {(doc.doc_file_name || fileTypeBadge) && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {fileTypeBadge && (
+                                <Badge
+                                  variant="outline"
+                                  className="gap-1 rounded-md border-border bg-surface-subtle px-1.5 py-0 font-mono text-[10px] font-semibold text-foreground"
+                                >
+                                  {fileTypeBadge === "PDF" ? (
+                                    <FileText
+                                      className="size-3 text-primary"
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <FileImage
+                                      className="size-3 text-brand-teal"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span>{fileTypeBadge}</span>
+                                  {formattedFileSize && (
+                                    <span>· {formattedFileSize}</span>
+                                  )}
+                                </Badge>
+                              )}
+                              {doc.doc_file_name && (
+                                <span className="max-w-[220px] truncate font-mono text-[11px] text-foreground">
+                                  {doc.doc_file_name}
+                                </span>
+                              )}
+                              {!fileTypeBadge && formattedFileSize && (
+                                <span className="font-mono text-[11px] text-muted-foreground">
+                                  ({formattedFileSize})
+                                </span>
+                              )}
+                            </div>
                           )}
                         </div>
                       </TableCell>
@@ -982,74 +1106,26 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
       <Sheet open={inspectedDoc !== null} onOpenChange={handleCloseInspector}>
         <SheetContent
           side="right"
-          className="w-full max-w-xl overflow-y-auto bg-card p-0 text-card-foreground sm:max-w-xl"
+          className="w-full overflow-y-auto scroll-smooth bg-card p-0 text-card-foreground sm:max-w-2xl data-[side=right]:w-full data-[side=right]:sm:max-w-2xl"
         >
-          {inspectedDoc && (
-            <>
-              <SheetHeader className="border-b border-border px-6 py-5 pr-12">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge
-                    variant="outline"
-                    className="font-mono text-[11px] font-semibold"
-                  >
-                    {inspectedDoc.doc_id}
-                  </Badge>
-                  {inspectedDoc.doc_is_health_spi && (
+          {inspectedDoc && (() => {
+            const inspectedOwnerName =
+              employeeById.get(inspectedDoc.doc_emp_id)?.emp_legal_full_name ??
+              preHireById.get(inspectedDoc.doc_emp_id)?.emp_legal_full_name ??
+              inspectedDoc.doc_emp_id;
+            const isInspectedOwnDoc =
+              inspectedDoc.doc_emp_id === activeMember.emp_id;
+
+            return (
+              <>
+                <SheetHeader className="border-b border-border px-6 py-5 pr-12">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <Badge
-                      variant="secondary"
-                      className="gap-1 rounded-full border border-status-overbreak-border bg-status-overbreak-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-status-overbreak-fg"
+                      variant="outline"
+                      className="font-mono text-[11px] font-semibold"
                     >
-                      <HeartPulse className="size-3" aria-hidden="true" />
-                      <span>doc_is_health_spi = true (RA 10173 Sec. 26(b))</span>
+                      {inspectedDoc.doc_id}
                     </Badge>
-                  )}
-                </div>
-                <SheetTitle className="mt-1 text-lg font-semibold text-foreground">
-                  {inspectedDoc.doc_title}
-                </SheetTitle>
-                <SheetDescription className="text-xs leading-relaxed text-muted-foreground">
-                  Owner:{" "}
-                  <strong className="text-foreground">
-                    {employeeById.get(inspectedDoc.doc_emp_id)
-                      ?.emp_legal_full_name ??
-                      preHireById.get(inspectedDoc.doc_emp_id)
-                        ?.emp_legal_full_name ??
-                      inspectedDoc.doc_emp_id}
-                  </strong>{" "}
-                  ·{" "}
-                  {unitById.get(inspectedDoc.doc_ou_id)?.ou_name ??
-                    inspectedDoc.doc_ou_id}{" "}
-                  · Retention: {inspectedDoc.doc_retention_class} (until{" "}
-                  {inspectedDoc.doc_retention_until})
-                </SheetDescription>
-              </SheetHeader>
-
-              <div className="space-y-5 px-6 py-5">
-                {sheetAlert && (
-                  <div
-                    role="alert"
-                    className={cn(
-                      "rounded-xl border p-3.5 text-xs leading-relaxed font-medium",
-                      sheetAlert.tone === "error"
-                        ? "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg"
-                        : "border-status-working-border bg-status-working-bg text-status-working-fg"
-                    )}
-                  >
-                    {sheetAlert.code && (
-                      <p className="mb-1 font-mono text-[11px] font-semibold">
-                        {sheetAlert.code}
-                      </p>
-                    )}
-                    <p>{sheetAlert.message}</p>
-                  </div>
-                )}
-
-                {/* Binary & 60s Pre-Signed GET Section */}
-                <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold text-foreground">
-                      Private R2 Binary &amp; 60s Pre-Signed GET Preview
-                    </h3>
                     <Badge
                       variant="secondary"
                       className={cn(
@@ -1065,173 +1141,340 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                         ].label
                       }
                     </Badge>
+                    {inspectedDoc.doc_is_health_spi && (
+                      <Badge
+                        variant="secondary"
+                        className="gap-1 rounded-full border border-status-overbreak-border bg-status-overbreak-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-status-overbreak-fg"
+                      >
+                        <HeartPulse className="size-3" aria-hidden="true" />
+                        <span>
+                          doc_is_health_spi = true (RA 10173 Sec. 26(b))
+                        </span>
+                      </Badge>
+                    )}
                   </div>
+                  <SheetTitle className="mt-1 text-lg font-semibold text-foreground">
+                    {inspectedDoc.doc_title}
+                  </SheetTitle>
+                  <SheetDescription className="text-xs leading-relaxed text-muted-foreground">
+                    Owner:{" "}
+                    <strong className="text-foreground">
+                      {inspectedOwnerName}
+                    </strong>{" "}
+                    ·{" "}
+                    {unitById.get(inspectedDoc.doc_ou_id)?.ou_name ??
+                      inspectedDoc.doc_ou_id}{" "}
+                    · Retention: {inspectedDoc.doc_retention_class} (until{" "}
+                    {inspectedDoc.doc_retention_until})
+                  </SheetDescription>
+                </SheetHeader>
 
-                  <dl className="space-y-1.5 text-xs">
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Filename</dt>
-                      <dd className="font-mono text-foreground">
-                        {inspectedDoc.doc_file_name ?? "No binary uploaded"}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">SHA-256 Digest</dt>
-                      <dd className="font-mono text-foreground">
-                        {inspectedDoc.doc_sha256_preview}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Storage Key</dt>
-                      <dd className="max-w-xs truncate font-mono text-[11px] text-brand-teal">
-                        {inspectedDoc.doc_storage_object_key ?? "null"}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => handleIssuePresignedGet(inspectedDoc, 1)}
-                    className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card text-xs font-semibold text-foreground"
-                  >
-                    <ShieldCheck
-                      className="size-4 text-brand-teal"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      Verify AAL2 &amp; Issue 60s Pre-Signed GET Preview
-                    </span>
-                  </Button>
-
-                  {presignedPreview && (
-                    <div className="space-y-2 rounded-lg border border-status-working-border bg-card p-3 font-mono text-[11px]">
-                      <p className="font-semibold text-status-working-fg">
-                        200 OK · TTL {presignedPreview.ttlSeconds}s (Expires{" "}
-                        {presignedPreview.expiresAtUtc})
-                      </p>
-                      <p className="break-all text-foreground">
-                        GET {presignedPreview.presignedUrl}
-                      </p>
-                      <div className="space-y-0.5 border-t border-border pt-2 text-[10px] text-muted-foreground">
-                        <p>
-                          Cache-Control:{" "}
-                          {presignedPreview.responseHeaders["Cache-Control"]}
+                <div className="space-y-5 px-6 py-5">
+                  {sheetAlert && (
+                    <div
+                      role="alert"
+                      className={cn(
+                        "rounded-xl border p-3.5 text-xs leading-relaxed font-medium",
+                        sheetAlert.tone === "error"
+                          ? "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg"
+                          : "border-status-working-border bg-status-working-bg text-status-working-fg"
+                      )}
+                    >
+                      {sheetAlert.code && (
+                        <p className="mb-1 font-mono text-[11px] font-semibold">
+                          {sheetAlert.code}
                         </p>
-                        <p>
-                          Content-Disposition:{" "}
-                          {
-                            presignedPreview.responseHeaders[
-                              "Content-Disposition"
-                            ]
+                      )}
+                      <p>{sheetAlert.message}</p>
+                    </div>
+                  )}
+
+                  {/* Visual Inline & Full-Screen Document Preview Stage */}
+                  <VaultDocumentPreview
+                    document={inspectedDoc}
+                    ownerName={inspectedOwnerName}
+                    isLiveMode={isLiveMode}
+                    previewState={preview.state}
+                    onReloadPreview={() =>
+                      void handleIssuePresignedGet(inspectedDoc, 1, {
+                        loadBinaryPreview: true,
+                        silentSuccessBanner: true,
+                      })
+                    }
+                    onDownloadBlob={() =>
+                      preview.downloadCachedBlob(inspectedDoc.doc_file_name)
+                    }
+                    fullscreenOpen={fullscreenPreviewOpen}
+                    onFullscreenOpenChange={setFullscreenPreviewOpen}
+                    fullscreenAlert={sheetAlert}
+                    fullscreenFooterActions={
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isInspectedOwnDoc && (
+                          <Badge
+                            variant="secondary"
+                            className="gap-1 rounded-md border border-status-break-border bg-status-break-bg px-2.5 py-1 font-mono text-[11px] font-semibold text-status-break-fg"
+                          >
+                            <ShieldAlert
+                              className="size-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>403 Self-Approval Lock</span>
+                          </Badge>
+                        )}
+                        <Button
+                          type="button"
+                          onClick={() =>
+                            void handleVerifyDecision(
+                              inspectedDoc,
+                              "VERIFIED",
+                              { closeFullscreenOnSuccess: true }
+                            )
                           }
-                        </p>
-                        <p>
-                          X-Content-Type-Options:{" "}
-                          {
-                            presignedPreview.responseHeaders[
-                              "X-Content-Type-Options"
-                            ]
-                          }
+                          className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg px-4 text-xs font-semibold"
+                        >
+                          <FileCheck2 className="size-4" aria-hidden="true" />
+                          <span>Mark Verified</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={handleFlagResubmissionFromOverlay}
+                          className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card px-4 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
+                        >
+                          <XCircle className="size-4" aria-hidden="true" />
+                          <span>Flag for Resubmission</span>
+                        </Button>
+                      </div>
+                    }
+                  />
+
+                  <Separator className="bg-border/60" />
+
+                  {/* HR Verification Decision Section */}
+                  <div className="space-y-4">
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-semibold text-foreground">
+                        HR Verification Actions
+                      </h3>
+                      <p className="text-xs text-muted-foreground">
+                        Decisions sync live to the employee&apos;s /me 201
+                        dossier and append an immutable audit event.
+                      </p>
+                    </div>
+
+                    {isInspectedOwnDoc && (
+                      <div
+                        role="note"
+                        className="flex items-start gap-2 rounded-xl border border-status-break-border bg-status-break-bg/70 p-3 text-xs text-status-break-fg"
+                      >
+                        <ShieldAlert
+                          className="mt-0.5 size-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <p className="leading-relaxed">
+                          <strong>Anti-Self-Approval Active:</strong> This 201
+                          record belongs to your own employee account (
+                          <code className="font-mono">
+                            {activeMember.emp_id}
+                          </code>
+                          ). Attempting any verification action returns{" "}
+                          <code className="font-mono font-semibold">
+                            403_SELF_VERIFICATION_BLOCKED
+                          </code>
+                          .
                         </p>
                       </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <Button
+                        type="button"
+                        onClick={() =>
+                          void handleVerifyDecision(inspectedDoc, "VERIFIED")
+                        }
+                        className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg text-xs font-semibold"
+                      >
+                        <FileCheck2 className="size-4" aria-hidden="true" />
+                        <span>Mark Verified</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          void handleVerifyDecision(inspectedDoc, "WAIVED")
+                        }
+                        className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg border-status-break-border bg-card text-xs font-semibold text-status-break-fg hover:bg-status-break-bg"
+                      >
+                        <Clock className="size-4" aria-hidden="true" />
+                        <span>Grant 15-Day Waiver</span>
+                      </Button>
                     </div>
-                  )}
-                </div>
 
-                <Separator className="bg-border/60" />
+                    {inspectedDoc.doc_file_name && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void handleVerifyIntegrity(inspectedDoc)}
+                        className="min-h-11 w-full scroll-mt-24 gap-2 rounded-lg border-border bg-card text-xs font-semibold text-foreground"
+                      >
+                        <ShieldCheck
+                          className="size-4 text-brand-teal"
+                          aria-hidden="true"
+                        />
+                        <span>Verify Stored SHA-256 Integrity</span>
+                      </Button>
+                    )}
 
-                {/* HR Verification Decision Section */}
-                <div className="space-y-4">
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-semibold text-foreground">
-                      HR Verification Actions
-                    </h3>
-                    <p className="text-xs text-muted-foreground">
-                      Decisions sync live to the employee&apos;s /me 201 dossier
-                      and append an immutable in-memory audit event.
-                    </p>
+                    <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/40 p-4">
+                      <label
+                        htmlFor="vault-resubmission-reason"
+                        className="block text-xs font-semibold text-foreground"
+                      >
+                        Resubmission reason (required for Needs Resubmission)
+                      </label>
+                      <textarea
+                        ref={resubmitTextareaRef}
+                        id="vault-resubmission-reason"
+                        rows={3}
+                        value={resubmitReason}
+                        onChange={(event) =>
+                          setResubmitReason(event.target.value)
+                        }
+                        placeholder="Specify exact correction needed (e.g., full-page BIR stamp cropped or AV quarantine re-scan required)..."
+                        className={cn(INPUT_CLASS, "min-h-20")}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          void handleVerifyDecision(
+                            inspectedDoc,
+                            "NEEDS_RESUBMISSION"
+                          )
+                        }
+                        className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
+                      >
+                        <XCircle className="size-4" aria-hidden="true" />
+                        <span>Request Resubmission</span>
+                      </Button>
+                    </div>
                   </div>
 
-                  {inspectedDoc.doc_emp_id === activeMember.emp_id && (
-                    <div
-                      role="note"
-                      className="flex items-start gap-2 rounded-xl border border-status-break-border bg-status-break-bg/70 p-3 text-xs text-status-break-fg"
+                  <Separator className="bg-border/60" />
+
+                  {/* Binary Metadata & 60s Pre-Signed Audit Details */}
+                  <div className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold text-foreground">
+                        Private Storage Metadata &amp; 60s Pre-Signed GET Audit
+                      </h3>
+                      <Badge
+                        variant="secondary"
+                        className={cn(
+                          "rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold",
+                          AV_BADGE_META[
+                            inspectedDoc.doc_av_scan_status ?? "NOT_APPLICABLE"
+                          ].className
+                        )}
+                      >
+                        {
+                          AV_BADGE_META[
+                            inspectedDoc.doc_av_scan_status ?? "NOT_APPLICABLE"
+                          ].label
+                        }
+                      </Badge>
+                    </div>
+
+                    <dl className="space-y-1.5 text-xs">
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-muted-foreground">Filename</dt>
+                        <dd className="font-mono text-foreground">
+                          {inspectedDoc.doc_file_name ?? "No binary uploaded"}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-muted-foreground">
+                          MIME &amp; Size
+                        </dt>
+                        <dd className="font-mono text-foreground">
+                          {inspectedDoc.doc_mime_type ?? "—"}
+                          {inspectedDoc.doc_file_bytes
+                            ? ` · ${formatBytesReadable(inspectedDoc.doc_file_bytes)}`
+                            : ""}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-muted-foreground">
+                          SHA-256 Digest
+                        </dt>
+                        <dd className="max-w-xs truncate font-mono text-foreground">
+                          {inspectedDoc.doc_sha256_preview}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-muted-foreground">Storage Key</dt>
+                        <dd className="max-w-xs truncate font-mono text-[11px] text-brand-teal">
+                          {inspectedDoc.doc_storage_object_key ?? "null"}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        void handleIssuePresignedGet(inspectedDoc, 1, {
+                          loadBinaryPreview: true,
+                          silentSuccessBanner: false,
+                        })
+                      }
+                      className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card text-xs font-semibold text-foreground"
                     >
-                      <ShieldAlert
-                        className="mt-0.5 size-4 shrink-0"
+                      <ShieldCheck
+                        className="size-4 text-brand-teal"
                         aria-hidden="true"
                       />
-                      <p className="leading-relaxed">
-                        <strong>Anti-Self-Approval Active:</strong> This 201
-                        record belongs to your own employee account (
-                        <code className="font-mono">{activeMember.emp_id}</code>
-                        ). Attempting any verification action returns{" "}
-                        <code className="font-mono font-semibold">
-                          403_SELF_VERIFICATION_BLOCKED
-                        </code>
-                        .
-                      </p>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <Button
-                      type="button"
-                      onClick={() =>
-                        handleVerifyDecision(inspectedDoc, "VERIFIED")
-                      }
-                      className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg text-xs font-semibold"
-                    >
-                      <FileCheck2 className="size-4" aria-hidden="true" />
-                      <span>Mark Verified</span>
+                      <span>
+                        Verify AAL2 &amp; Re-Issue 60s Pre-Signed GET Preview
+                      </span>
                     </Button>
 
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() =>
-                        handleVerifyDecision(inspectedDoc, "WAIVED")
-                      }
-                      className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg border-status-break-border bg-card text-xs font-semibold text-status-break-fg hover:bg-status-break-bg"
-                    >
-                      <Clock className="size-4" aria-hidden="true" />
-                      <span>Grant 15-Day Waiver</span>
-                    </Button>
-                  </div>
-
-                  <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/40 p-4">
-                    <label
-                      htmlFor="vault-resubmission-reason"
-                      className="block text-xs font-semibold text-foreground"
-                    >
-                      Resubmission reason (required for Needs Resubmission)
-                    </label>
-                    <textarea
-                      id="vault-resubmission-reason"
-                      rows={3}
-                      value={resubmitReason}
-                      onChange={(event) =>
-                        setResubmitReason(event.target.value)
-                      }
-                      placeholder="Specify exact correction needed (e.g., full-page BIR stamp cropped or AV quarantine re-scan required)..."
-                      className={cn(INPUT_CLASS, "min-h-20")}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() =>
-                        handleVerifyDecision(inspectedDoc, "NEEDS_RESUBMISSION")
-                      }
-                      className="min-h-11 min-w-11 w-full scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
-                    >
-                      <XCircle className="size-4" aria-hidden="true" />
-                      <span>Request Resubmission</span>
-                    </Button>
+                    {presignedPreview && (
+                      <div className="space-y-2 rounded-lg border border-status-working-border bg-card p-3 font-mono text-[11px]">
+                        <p className="font-semibold text-status-working-fg">
+                          200 OK · TTL {presignedPreview.ttlSeconds}s (Expires{" "}
+                          {presignedPreview.expiresAtUtc})
+                        </p>
+                        <div className="space-y-0.5 border-t border-border pt-2 text-[10px] text-muted-foreground">
+                          <p>
+                            Cache-Control:{" "}
+                            {presignedPreview.responseHeaders["Cache-Control"]}
+                          </p>
+                          <p>
+                            Content-Disposition:{" "}
+                            {
+                              presignedPreview.responseHeaders[
+                                "Content-Disposition"
+                              ]
+                            }
+                          </p>
+                          <p>
+                            X-Content-Type-Options:{" "}
+                            {
+                              presignedPreview.responseHeaders[
+                                "X-Content-Type-Options"
+                              ]
+                            }
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
-              </div>
-            </>
-          )}
+              </>
+            );
+          })()}
         </SheetContent>
       </Sheet>
 

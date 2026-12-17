@@ -272,6 +272,7 @@ export function OperationsPanel() {
     activeMember,
     presenceRecords,
     realtimeMode,
+    realtimeChannels,
     webhookConfig,
     outboxJobs,
     dtrExceptions,
@@ -1028,6 +1029,9 @@ export function OperationsPanel() {
                       {realtimeMode === "ABLY_WSS"
                         ? "Realtime: Ably WSS"
                         : "30s DB Polling Fallback"}
+                      {realtimeChannels.length > 0
+                        ? ` · ${realtimeChannels.length} OU ${realtimeChannels.length === 1 ? "channel" : "channels"}`
+                        : ""}
                     </span>
                   </Badge>
 

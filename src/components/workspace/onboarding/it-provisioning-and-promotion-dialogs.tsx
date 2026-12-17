@@ -75,11 +75,11 @@ export function ItProvisioningRequestDialog({
   );
   const [dialogError, setDialogError] = React.useState<string | null>(null);
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!hire) return;
 
-    const result = requestItProvisioningForHire({
+    const result = await requestItProvisioningForHire({
       preEmpId: hire.pre_emp_id,
       proposedEmail,
       optionalWebhookUrl,
@@ -450,11 +450,11 @@ export function PromoteHireDialog({
   const isCorporateDomainOnly =
     emailPolicy.pol_email_mode === "CORPORATE_DOMAIN_ONLY";
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!hire) return;
 
-    const result = promotePreBoardingHireToActive({
+    const result = await promotePreBoardingHireToActive({
       preEmpId: hire.pre_emp_id,
       corporateEmail,
     });

@@ -110,9 +110,9 @@ export function InvitePreBoardingSheet({
     onOpenChange(nextOpen);
   };
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const result = invitePreBoardingHire({
+    const result = await invitePreBoardingHire({
       emp_legal_full_name: fullName,
       emp_job_title: jobTitle,
       emp_personal_email: personalEmail,

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { users } from "@/db/schema/01-auth";
 import {
   organizationDomains,
@@ -7,12 +7,17 @@ import {
 } from "@/db/schema/02-tenant-billing";
 import {
   employees,
+  itProvisioningTickets,
   membershipGroupScopes,
   organizationMemberships,
   orgUnits,
   permissionGroups,
 } from "@/db/schema/03-identity-org";
-import { employeeDocuments, esignEnvelopes } from "@/db/schema/04-vault-esign";
+import {
+  documentTemplates,
+  employeeDocuments,
+  esignEnvelopes,
+} from "@/db/schema/04-vault-esign";
 import {
   attendanceLogs,
   breakLogs,
@@ -41,7 +46,17 @@ import type {
   OrgScalePresetCode,
   SetupTimezoneId,
 } from "@/lib/fixtures/org-setup";
-import type { WorkspaceHrAuditEvent } from "@/lib/fixtures/workspace-hr-ops";
+import {
+  SYNTHETIC_IT_WEBHOOK_HOST,
+  type SpiStrippedItProvisioningDto,
+  type VaultPresignGetEvent,
+  type WorkspaceDisposalCertificate,
+  type WorkspaceDolePacketSummary,
+  type WorkspaceHrAuditEvent,
+  type WorkspaceItProvisioningTicket,
+  type WorkspaceOnboardingOutboxJob,
+  type WorkspacePreBoardingHire,
+} from "@/lib/fixtures/workspace-hr-ops";
 import {
   SYNTHETIC_WEBHOOK_HOST,
   type DtrExceptionStatus,
@@ -83,6 +98,8 @@ import type {
   WorkspaceTeamShiftSchedule,
 } from "@/lib/fixtures/workspace-team";
 import type { SetupOrgUnit } from "@/lib/org-setup/org-unit-tree";
+import { resolveRuntimeRealtimeMode } from "@/lib/providers/realtime";
+import { getStorageMode, sanitizeRfc6266Filename } from "@/lib/providers/storage";
 import { DTR_EXCEPTION_TYPE_LABELS } from "@/lib/workspace/self-service";
 import {
   formatUtcDateToLocalDateIso,
@@ -90,6 +107,7 @@ import {
   parseShiftPolicyDisplayName,
 } from "@/modules/attendance/service";
 import { mapSecurityIncidentToDto } from "@/modules/compliance/service";
+import { mapDbDocumentToSelfDto } from "@/modules/vault-201/vault-service";
 
 export interface WorkspaceBootstrapDto {
   readonly mode: "LIVE_TENANT" | "ONBOARDING_OWNER";
@@ -107,6 +125,7 @@ export interface WorkspaceBootstrapDto {
   readonly employees: readonly WorkspaceEmployee[];
   readonly presenceRecords: readonly WorkspaceAttendancePresence[];
   readonly realtimeMode: RealtimeConnectionMode;
+  readonly storageMode: "s3" | "memory";
   readonly webhookConfig: WorkspaceWebhookConfig | null;
   readonly outboxJobs: readonly WorkspaceOutboxJob[];
   readonly dtrExceptions: readonly WorkspaceDtrException[];
@@ -117,6 +136,12 @@ export interface WorkspaceBootstrapDto {
   readonly probationPlans: readonly WorkspaceProbationPlan[];
   readonly probationMilestones: readonly WorkspaceProbationMilestone[];
   readonly selfServiceDocuments: readonly WorkspaceSelfDocument[];
+  readonly preBoardingHires: readonly WorkspacePreBoardingHire[];
+  readonly itProvisioningTickets: readonly WorkspaceItProvisioningTicket[];
+  readonly onboardingOutboxJobs: readonly WorkspaceOnboardingOutboxJob[];
+  readonly presignGetEvents: readonly VaultPresignGetEvent[];
+  readonly disposalCertificates: readonly WorkspaceDisposalCertificate[];
+  readonly dolePackets: readonly WorkspaceDolePacketSummary[];
   readonly securityIncidents: readonly WorkspaceSecurityIncident[];
   readonly complianceOutboxAlerts: readonly WorkspaceComplianceOutboxAlert[];
   readonly auditLogs: readonly WorkspaceHrAuditEvent[];
@@ -272,7 +297,8 @@ export async function loadWorkspaceBootstrapState(
       memberGroupScopes: [],
       employees: [],
       presenceRecords: [],
-      realtimeMode: "DB_POLLING_30S",
+      realtimeMode: resolveRuntimeRealtimeMode().uiMode,
+      storageMode: getStorageMode(),
       webhookConfig: null,
       outboxJobs: [],
       dtrExceptions: [],
@@ -283,6 +309,12 @@ export async function loadWorkspaceBootstrapState(
       probationPlans: [],
       probationMilestones: [],
       selfServiceDocuments: [],
+      preBoardingHires: [],
+      itProvisioningTickets: [],
+      onboardingOutboxJobs: [],
+      presignGetEvents: [],
+      disposalCertificates: [],
+      dolePackets: [],
       securityIncidents: [],
       complianceOutboxAlerts: [],
       auditLogs: [],
@@ -299,6 +331,13 @@ export async function loadWorkspaceBootstrapState(
   const canViewOperations =
     ctx.capabilities.has("operations.floor.view") ||
     ctx.capabilities.has("operations.policy.manage");
+  const canManageOnboarding = ctx.capabilities.has("onboarding.desk.manage");
+  const canViewOnboarding =
+    canManageOnboarding ||
+    ctx.capabilities.has("onboarding.readiness.view_reports");
+  const canVerifyVault =
+    ctx.capabilities.has("vault.documents.verify") && ctx.session.isAal2;
+  const tenMinutesAgo = new Date(now.getTime() - 10 * 60 * 1000);
 
   return withTenantContext(orgId, async (tx) => {
     const [
@@ -319,6 +358,10 @@ export async function loadWorkspaceBootstrapState(
       evalRows,
       docRows,
       esgRows,
+      docTplRows,
+      itTicketRows,
+      presignAuditRows,
+      doleAuditRows,
       incidentRows,
       outboxRows,
       auditRows,
@@ -406,6 +449,55 @@ export async function loadWorkspaceBootstrapState(
         .select()
         .from(esignEnvelopes)
         .where(eq(esignEnvelopes.esgOrgId, orgId)),
+      tx
+        .select()
+        .from(documentTemplates)
+        .where(eq(documentTemplates.tplOrgId, orgId)),
+      canManageOnboarding
+        ? tx
+            .select()
+            .from(itProvisioningTickets)
+            .where(eq(itProvisioningTickets.itpOrgId, orgId))
+            .orderBy(desc(itProvisioningTickets.itpRequestedAt))
+        : Promise.resolve([]),
+      canVerifyVault
+        ? tx
+            .select({
+              audId: auditLogs.audId,
+              audActorMemId: auditLogs.audActorMemId,
+              audEntityId: auditLogs.audEntityId,
+              audCreatedAt: auditLogs.audCreatedAt,
+            })
+            .from(auditLogs)
+            .where(
+              and(
+                eq(auditLogs.audOrgId, orgId),
+                eq(auditLogs.audActorMemId, ctx.membership!.memId),
+                eq(auditLogs.audAction, "DOC_PRESIGN_GET"),
+                gte(auditLogs.audCreatedAt, tenMinutesAgo)
+              )
+            )
+            .orderBy(desc(auditLogs.audCreatedAt))
+            .limit(100)
+        : Promise.resolve([]),
+      canVerifyVault
+        ? tx
+            .select({
+              audId: auditLogs.audId,
+              audOuId: auditLogs.audOuId,
+              audAfterJson: auditLogs.audAfterJson,
+              audCreatedAt: auditLogs.audCreatedAt,
+            })
+            .from(auditLogs)
+            .where(
+              and(
+                eq(auditLogs.audOrgId, orgId),
+                eq(auditLogs.audAction, "DOLE_INSPECTION_PACKET_GENERATED")
+              )
+            )
+            .orderBy(desc(auditLogs.audCreatedAt))
+            .limit(20)
+        : Promise.resolve([]),
       canViewIncidents
         ? tx
             .select()
@@ -413,7 +505,7 @@ export async function loadWorkspaceBootstrapState(
             .where(eq(securityIncidents.incOrgId, orgId))
             .orderBy(desc(securityIncidents.incDiscoveredAt))
         : Promise.resolve([]),
-      canViewOperations || canViewCompliance
+      canViewOperations || canViewCompliance || canManageOnboarding
         ? tx
             .select()
             .from(outboxJobs)
@@ -488,7 +580,10 @@ export async function loadWorkspaceBootstrapState(
     const canSeeEmployeeRecord = (
       emp: typeof employees.$inferSelect
     ): { readonly visible: boolean; readonly redactEmail: boolean } => {
-      if (emp.empLifecycleStatus === "PRE_BOARDING") {
+      if (
+        emp.empLifecycleStatus === "PRE_BOARDING" ||
+        emp.empLifecycleStatus === "READY_FOR_DAY1"
+      ) {
         return { visible: false, redactEmail: true };
       }
       if (ctx.isGlobalScope) {
@@ -904,6 +999,7 @@ export async function loadWorkspaceBootstrapState(
 
     const presenceOutboxJobs: WorkspaceOutboxJob[] = [];
     const complianceOutboxAlerts: WorkspaceComplianceOutboxAlert[] = [];
+    const onboardingOutboxJobs: WorkspaceOnboardingOutboxJob[] = [];
 
     for (const job of outboxRows) {
       const payload = job.obxPayloadJson ?? {};
@@ -931,6 +1027,28 @@ export async function loadWorkspaceBootstrapState(
           obx_event_type: eventType,
           obx_status: job.obxStatus === "COMPLETED" ? "DELIVERED" : "QUEUED",
           obx_payload_json: JSON.stringify(dto, null, 2),
+          obx_created_at: job.obxCreatedAt.toISOString(),
+        });
+      } else if (job.obxJobType === "IT_PROVISIONING_DISPATCH") {
+        const spiDto =
+          payload.spiStrippedPayload &&
+          typeof payload.spiStrippedPayload === "object"
+            ? payload.spiStrippedPayload
+            : payload;
+        const webhookHost =
+          typeof payload.webhookHost === "string" && payload.webhookHost.trim()
+            ? payload.webhookHost.trim()
+            : null;
+        onboardingOutboxJobs.push({
+          obx_id: job.obxId,
+          obx_org_id: job.obxOrgId ?? orgId,
+          obx_ticket_id:
+            typeof payload.itpId === "string" ? payload.itpId : job.obxId,
+          obx_channel: webhookHost ? "EMAIL_AND_WEBHOOK" : "EMAIL_ONLY",
+          obx_endpoint_host: webhookHost ?? SYNTHETIC_IT_WEBHOOK_HOST,
+          obx_event_type: "IT_PROVISIONING_REQUESTED",
+          obx_status: "DELIVERED",
+          obx_payload_json: JSON.stringify(spiDto, null, 2),
           obx_created_at: job.obxCreatedAt.toISOString(),
         });
       } else if (job.obxJobType === "SECURITY_INCIDENT_DPO_ALERT") {
@@ -1096,13 +1214,28 @@ export async function loadWorkspaceBootstrapState(
       }
     }
 
-    // Documents projection (strictly scoped & PEME-protected for managers; supports Mariwasa extension picker)
+    // Name map for verified-by / disposed-by / audit actor display
+    const nameByMemId = new Map<string, string>();
+    for (const emp of empRows) {
+      if (emp.empMemId) {
+        nameByMemId.set(emp.empMemId, emp.empLegalFullName);
+      }
+    }
+
+    // Documents projection (strictly OU-scoped & PEME Health SPI Wall for PEOPLE_MANAGER)
     const esgByDocId = new Map(esgRows.map((e) => [e.esgDocId, e]));
+    const docTplById = new Map(docTplRows.map((t) => [t.tplId, t]));
     const canReadPeme =
-      ctx.capabilities.has("vault.health_peme.read") && ctx.session.isAal2;
+      ctx.baseAccessLevel !== "PEOPLE_MANAGER" &&
+      ctx.capabilities.has("vault.health_peme.read") &&
+      ctx.session.isAal2;
     const mappedDocs: WorkspaceSelfDocument[] = docRows
       .filter((doc) => {
-        if (doc.docIsHealthSpi && !canReadPeme && doc.docEmpId !== ctx.employee?.empId) {
+        if (
+          doc.docIsHealthSpi &&
+          !canReadPeme &&
+          doc.docEmpId !== ctx.employee?.empId
+        ) {
           return false;
         }
         if (ctx.isGlobalScope) return true;
@@ -1111,93 +1244,248 @@ export async function loadWorkspaceBootstrapState(
       })
       .map((doc) => {
         const esg = esgByDocId.get(doc.docId);
+        const tpl = doc.docTplId ? docTplById.get(doc.docTplId) : undefined;
         const emp = empById.get(doc.docEmpId);
-        const isSigned = esg?.esgStatus === "SIGNED";
-        const mappedAvStatus: WorkspaceSelfDocument["doc_av_scan_status"] =
-          doc.docAvScanStatus === "CLEAN"
-            ? "CLEAN"
-            : doc.docAvScanStatus === "PENDING"
-              ? "PENDING"
-              : "INFECTED";
-
+        const dto = mapDbDocumentToSelfDto({
+          doc,
+          esg,
+          tpl,
+          verifiedByName: doc.docVerifiedByMemId
+            ? (nameByMemId.get(doc.docVerifiedByMemId) ?? "Verified HR Reviewer")
+            : null,
+          signerFallbackName: emp?.empLegalFullName ?? "Signer",
+        });
+        const sanitizedDisplayFileName = doc.docFileName
+          ? sanitizeRfc6266Filename(doc.docFileName)
+          : null;
         return {
-          doc_id: doc.docId,
-          doc_org_id: doc.docOrgId,
-          doc_emp_id: doc.docEmpId,
-          doc_ou_id: doc.docOuId,
-          doc_tpl_code: doc.docCategory,
-          doc_tpl_version: "v1",
-          doc_title: doc.docTitle,
-          doc_type:
-            doc.docCategory === "PROBATION_EXTENSION"
-              ? "PROBATION_EXTENSION"
-              : doc.docCategory === "HEALTH_PEME"
-                ? "HEALTH_PEME"
-                : doc.docCategory === "NOTARIZED_ENF_DOC"
-                  ? "NOTARIZED_ENF"
-                  : doc.docCategory.startsWith("GOV_")
-                    ? "GOV_ID"
-                    : "CONTRACT",
-          doc_is_health_spi: doc.docIsHealthSpi,
-          doc_status: doc.docStatus,
-          doc_av_scan_status: mappedAvStatus,
-          doc_retention_class: doc.docRetentionClass,
-          doc_retention_until: doc.docRetentionUntil ?? "2030-01-01",
-          doc_waiver_days_remaining: null,
-          doc_waiver_window_days: null,
-          doc_waiver_due_at: doc.docWaiverDueAt ?? null,
-          doc_legal_hold: doc.docLegalHold,
-          doc_legal_hold_reason: doc.docLegalHoldReason,
-          doc_file_name: doc.docFileName,
-          doc_mime_type: doc.docMimeType,
-          doc_file_bytes: doc.docFileBytes,
-          doc_submitted_at_utc: doc.docSubmittedAt
-            ? doc.docSubmittedAt.toISOString()
-            : null,
-          doc_verified_by_name: null,
-          doc_verified_at_utc: doc.docVerifiedAt
-            ? doc.docVerifiedAt.toISOString()
-            : null,
-          doc_sha256_preview: doc.docSha256Hash ?? "sha256:verified",
-          doc_rejection_reason: doc.docRejectionReason,
-          tpl_requires_esign: Boolean(esg),
-          tpl_requires_notarization: Boolean(esg?.esgRequiresNotarization),
-          esg_tier: esg
-            ? esg.esgRequiresNotarization
-              ? "TIER_2_SC_ENF"
-              : "TIER_1_RA8792"
-            : null,
-          esg_id: esg?.esgId ?? null,
-          esg_body_clauses: [],
-          esg_enf_accredited_providers: ["Twala", "QLegal", "NotarizeIT"],
-          esg_certificate: isSigned
-            ? {
-                esg_id: esg!.esgId,
-                esg_signer_usr_id: esg!.esgSignerUsrId ?? emp?.empId ?? doc.docEmpId,
-                esg_signer_email: esg!.esgSignerEmail,
-                esg_typed_signature:
-                  esg!.esgTypedSignature ?? emp?.empLegalFullName ?? "Signer",
-                esg_signed_at: (
-                  esg!.esgSignedAt ?? esg!.esgUpdatedAt
-                ).toISOString(),
-                esg_signer_ip_address: esg!.esgSignerIpAddress ?? "0.0.0.0",
-                esg_signer_user_agent:
-                  esg!.esgSignerUserAgent ?? "Verified Signer",
-                esg_tpl_code: doc.docCategory,
-                esg_tpl_version: "v1",
-                esg_pdf_sha256_hash: esg!.esgPdfSha256Hash ?? "sha256:signed",
-                esg_consent_recorded: true,
-                esg_statutory_basis: "RA 8792 Electronic Commerce Act",
-              }
-            : null,
+          ...dto,
+          doc_file_name: sanitizedDisplayFileName,
+          doc_mime_type: doc.docMimeType ?? null,
+          doc_file_bytes: doc.docFileBytes ?? null,
+          doc_storage_object_key: doc.docStorageObjectKey ?? null,
         };
       });
 
-    // Audit logs (OU-scoped)
-    const nameByMemId = new Map<string, string>();
-    for (const emp of empRows) {
-      if (emp.empMemId) {
-        nameByMemId.set(emp.empMemId, emp.empLegalFullName);
+    // Path A Pre-Boarding Hires & IT Provisioning Tickets (strictly OU-scoped)
+    const esgByEmpId = new Map<string, (typeof esignEnvelopes.$inferSelect)[]>();
+    for (const esg of esgRows) {
+      const list = esgByEmpId.get(esg.esgEmpId) ?? [];
+      list.push(esg);
+      esgByEmpId.set(esg.esgEmpId, list);
+    }
+    const docsByEmpId = new Map<
+      string,
+      (typeof employeeDocuments.$inferSelect)[]
+    >();
+    for (const doc of docRows) {
+      const list = docsByEmpId.get(doc.docEmpId) ?? [];
+      list.push(doc);
+      docsByEmpId.set(doc.docEmpId, list);
+    }
+    const latestTicketByEmpId = new Map<
+      string,
+      typeof itProvisioningTickets.$inferSelect
+    >();
+    for (const ticket of itTicketRows) {
+      if (!latestTicketByEmpId.has(ticket.itpEmpId)) {
+        latestTicketByEmpId.set(ticket.itpEmpId, ticket);
+      }
+    }
+
+    const mappedPreBoardingHires: WorkspacePreBoardingHire[] = [];
+    const visiblePreBoardingEmpIds = new Set<string>();
+    if (canViewOnboarding) {
+      for (const emp of empRows) {
+        const isPreBoardingCandidate =
+          emp.empLifecycleStatus === "PRE_BOARDING" ||
+          emp.empLifecycleStatus === "READY_FOR_DAY1" ||
+          latestTicketByEmpId.has(emp.empId);
+        if (!isPreBoardingCandidate) continue;
+
+        const unitVisible = ctx.isGlobalScope
+          ? true
+          : ctx.isOuScopedHr
+            ? isUnitVisible(emp.empOuId)
+            : (emp.empReportsToEmpId !== null &&
+                reportingSet.has(emp.empReportsToEmpId)) ||
+              emp.empOuId === ctx.employee?.empOuId;
+        if (!unitVisible) continue;
+
+        visiblePreBoardingEmpIds.add(emp.empId);
+        const empDocs = docsByEmpId.get(emp.empId) ?? [];
+        const empEsgs = esgByEmpId.get(emp.empId) ?? [];
+        const esgDocSet = new Set(empEsgs.map((e) => e.esgDocId));
+        const checklistDocs = empDocs.filter(
+          (d) =>
+            !esgDocSet.has(d.docId) &&
+            (canReadPeme || !d.docIsHealthSpi)
+        );
+        const completedChecklist = checklistDocs.filter(
+          (d) =>
+            d.docStatus === "VERIFIED" ||
+            d.docStatus === "SUBMITTED" ||
+            d.docStatus === "WAIVED"
+        ).length;
+        const tier1Esgs = empEsgs.filter((e) => !e.esgRequiresNotarization);
+        const allTier1Signed =
+          tier1Esgs.length > 0 &&
+          tier1Esgs.every((e) => e.esgStatus === "SIGNED");
+        const linkedTicket = latestTicketByEmpId.get(emp.empId);
+
+        mappedPreBoardingHires.push({
+          pre_emp_id: emp.empId,
+          pre_org_id: emp.empOrgId,
+          emp_legal_full_name: emp.empLegalFullName,
+          emp_job_title: emp.empJobTitle,
+          emp_personal_email: canManageOnboarding
+            ? (emp.empPersonalEmail ?? "")
+            : "",
+          emp_corporate_email: emp.empWorkEmail,
+          emp_recovery_exit_email: canManageOnboarding
+            ? emp.empRecoveryExitEmail
+            : null,
+          emp_ou_id: emp.empOuId,
+          emp_reports_to_emp_id: emp.empReportsToEmpId ?? "",
+          emp_checklist_tpl_id: "chk-ph-standard",
+          emp_target_start_date:
+            emp.empTargetStartDate ?? emp.empActualStartDate ?? todayIso,
+          emp_lifecycle_status:
+            emp.empLifecycleStatus === "ACTIVE" ? "ACTIVE" : "PRE_BOARDING",
+          pre_day1_packet_status: allTier1Signed
+            ? "SIGNED_RA8792"
+            : "PENDING_SIGNATURE",
+          pre_checklist_completed: completedChecklist,
+          pre_checklist_total: checklistDocs.length,
+          pre_it_ticket_id: linkedTicket?.itpId ?? null,
+          pre_promoted_emp_id:
+            emp.empLifecycleStatus === "ACTIVE" ? emp.empId : null,
+          pre_promoted_at_utc:
+            emp.empLifecycleStatus === "ACTIVE"
+              ? emp.empUpdatedAt.toISOString()
+              : null,
+          pre_sessions_revoked_count: 0,
+          pre_created_at_utc: emp.empCreatedAt.toISOString(),
+        });
+      }
+    }
+
+    const mappedItTickets: WorkspaceItProvisioningTicket[] = canManageOnboarding
+      ? itTicketRows
+          .filter((t) => visiblePreBoardingEmpIds.has(t.itpEmpId))
+          .map((t) => {
+            const rawDto = (t.itpPayloadDtoJson ?? {}) as Record<
+              string,
+              unknown
+            >;
+            const emp = empById.get(t.itpEmpId);
+            const ou = emp ? unitById.get(emp.empOuId) : undefined;
+            const mgr = emp?.empReportsToEmpId
+              ? empById.get(emp.empReportsToEmpId)
+              : undefined;
+            const payloadDto: SpiStrippedItProvisioningDto = {
+              legalName:
+                typeof rawDto.legalName === "string"
+                  ? rawDto.legalName
+                  : (emp?.empLegalFullName ?? ""),
+              jobTitle:
+                typeof rawDto.jobTitle === "string"
+                  ? rawDto.jobTitle
+                  : (emp?.empJobTitle ?? ""),
+              orgUnitName:
+                typeof rawDto.orgUnitName === "string"
+                  ? rawDto.orgUnitName
+                  : (ou?.ouName ?? ""),
+              managerName:
+                typeof rawDto.managerName === "string"
+                  ? rawDto.managerName
+                  : (mgr?.empLegalFullName ?? ""),
+              startDate:
+                typeof rawDto.startDate === "string"
+                  ? rawDto.startDate
+                  : (emp?.empTargetStartDate ?? todayIso),
+              proposedEmail:
+                typeof rawDto.proposedEmail === "string"
+                  ? rawDto.proposedEmail
+                  : t.itpProposedEmail,
+            };
+            return {
+              itp_id: t.itpId,
+              itp_org_id: t.itpOrgId,
+              itp_pre_emp_id: t.itpEmpId,
+              itp_ticket_ref: t.itpTicketRef,
+              itp_status:
+                t.itpStatus === "FULFILLED" ? "FULFILLED" : "REQUESTED",
+              itp_proposed_email: t.itpProposedEmail,
+              itp_requested_by_mem_id:
+                t.itpRequestedByMemId ?? ctx.membership!.memId,
+              itp_requested_at_utc: t.itpRequestedAt.toISOString(),
+              itp_fulfilled_at_utc: t.itpFulfilledAt
+                ? t.itpFulfilledAt.toISOString()
+                : null,
+              itp_webhook_host: t.itpWebhookHost,
+              itp_payload_dto: payloadDto,
+            };
+          })
+      : [];
+
+    const mappedPresignGetEvents: VaultPresignGetEvent[] = presignAuditRows.map(
+      (row) => ({
+        evt_id: row.audId,
+        actor_mem_id: row.audActorMemId ?? ctx.membership!.memId,
+        doc_id: row.audEntityId,
+        timestamp_ms: row.audCreatedAt.getTime(),
+        created_at_utc: row.audCreatedAt.toISOString(),
+      })
+    );
+
+    const mappedDisposalCertificates: WorkspaceDisposalCertificate[] =
+      canVerifyVault
+        ? docRows
+            .filter(
+              (doc) =>
+                doc.docStatus === "DISPOSED" &&
+                (ctx.isGlobalScope || isUnitVisible(doc.docOuId))
+            )
+            .map((doc) => {
+              const emp = empById.get(doc.docEmpId);
+              const tpl = doc.docTplId ? docTplById.get(doc.docTplId) : undefined;
+              return {
+                cert_id: `cert-${doc.docId.slice(0, 8)}`,
+                doc_id: doc.docId,
+                doc_emp_id: doc.docEmpId,
+                emp_legal_full_name: emp?.empLegalFullName ?? "Former Employee",
+                emp_code: emp?.empCode ?? "SEP",
+                doc_ou_id: doc.docOuId,
+                doc_title: doc.docTitle,
+                doc_tpl_code: tpl?.tplCode ?? doc.docCategory,
+                doc_retention_class: doc.docRetentionClass,
+                doc_retention_until: doc.docRetentionUntil ?? todayIso,
+                disposed_by_mem_id:
+                  doc.docDisposedByMemId ?? ctx.membership!.memId,
+                disposed_by_name:
+                  (doc.docDisposedByMemId &&
+                    nameByMemId.get(doc.docDisposedByMemId)) ||
+                  "Authorized HR Admin",
+                disposed_at_utc: (
+                  doc.docDisposedAt ?? doc.docUpdatedAt
+                ).toISOString(),
+                storage_key_zeroed: true as const,
+                statutory_basis: "RA 10173 Sec. 27(b) & NPC Circular 2023-04",
+                cert_sha256_digest:
+                  doc.docDisposalCertSha256 ?? doc.docSha256Hash ?? "",
+              };
+            })
+        : [];
+
+    const mappedDolePackets: WorkspaceDolePacketSummary[] = [];
+    for (const row of doleAuditRows) {
+      if (!ctx.isGlobalScope && (!row.audOuId || !isUnitVisible(row.audOuId))) {
+        continue;
+      }
+      const after = row.audAfterJson;
+      if (after && after.packet && typeof after.packet === "object") {
+        mappedDolePackets.push(after.packet as WorkspaceDolePacketSummary);
       }
     }
 
@@ -1244,7 +1532,8 @@ export async function loadWorkspaceBootstrapState(
       memberGroupScopes: mappedScopes,
       employees: visibleEmployees,
       presenceRecords,
-      realtimeMode: "DB_POLLING_30S",
+      realtimeMode: resolveRuntimeRealtimeMode().uiMode,
+      storageMode: getStorageMode(),
       webhookConfig: canViewOperations ? webhookConfig : null,
       outboxJobs: canViewOperations ? presenceOutboxJobs : [],
       dtrExceptions,
@@ -1255,6 +1544,12 @@ export async function loadWorkspaceBootstrapState(
       probationPlans: mappedProbationPlans,
       probationMilestones: mappedProbationMilestones,
       selfServiceDocuments: mappedDocs,
+      preBoardingHires: mappedPreBoardingHires,
+      itProvisioningTickets: mappedItTickets,
+      onboardingOutboxJobs: canManageOnboarding ? onboardingOutboxJobs : [],
+      presignGetEvents: mappedPresignGetEvents,
+      disposalCertificates: mappedDisposalCertificates,
+      dolePackets: mappedDolePackets,
       securityIncidents: incidentRows.map(mapSecurityIncidentToDto),
       complianceOutboxAlerts: canViewCompliance ? complianceOutboxAlerts : [],
       auditLogs: mappedAuditLogs,

@@ -123,18 +123,20 @@ function PreBoardingUploadDialogBody({
   const [mimeType, setMimeType] = React.useState("application/pdf");
   const [magicHeader, setMagicHeader] = React.useState("%PDF-1.7");
   const [sizeBytes, setSizeBytes] = React.useState(1_640_000);
+  const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [dialogError, setDialogError] = React.useState<{
     readonly code?: string;
     readonly message: string;
   } | null>(null);
 
-  const runUpload = (payload: {
+  const runUpload = async (payload: {
     readonly fileName: string;
     readonly mimeType: string;
     readonly magicHeaderSignature: string;
     readonly sizeBytes: number;
+    readonly file?: File | null;
   }) => {
-    const result = submitPreBoardingDocument(hireId, slot.slot_id, payload);
+    const result = await submitPreBoardingDocument(hireId, slot.slot_id, payload);
     if (!result.ok) {
       setDialogError({ code: result.code, message: result.message });
       onNotify({
@@ -155,11 +157,12 @@ function PreBoardingUploadDialogBody({
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    runUpload({
+    void runUpload({
       fileName,
       mimeType,
       magicHeaderSignature: magicHeader,
       sizeBytes,
+      file: selectedFile,
     });
   };
 
@@ -215,6 +218,38 @@ function PreBoardingUploadDialogBody({
       )}
 
       <div className="space-y-3">
+        <div className="space-y-1.5">
+          <label
+            htmlFor="pre-upload-file-picker"
+            className="block text-xs font-semibold text-foreground"
+          >
+            Choose Document File (PDF, PNG, or JPEG)
+          </label>
+          <input
+            id="pre-upload-file-picker"
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+            onChange={(event) => {
+              const file = event.target.files?.[0] ?? null;
+              setSelectedFile(file);
+              if (file) {
+                setFileName(file.name);
+                const nextMime = file.type || "application/pdf";
+                setMimeType(nextMime);
+                setSizeBytes(file.size);
+                if (nextMime === "image/png") {
+                  setMagicHeader("89 50 4E 47");
+                } else if (nextMime === "image/jpeg") {
+                  setMagicHeader("FF D8 FF");
+                } else {
+                  setMagicHeader("%PDF-1.7");
+                }
+              }
+            }}
+            className="block w-full min-h-11 rounded-lg border border-input bg-card px-3 py-2 text-xs text-foreground file:mr-3 file:rounded-md file:border-0 file:bg-primary/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary"
+          />
+        </div>
+
         <div className="space-y-1.5">
           <label
             htmlFor="pre-upload-filename"

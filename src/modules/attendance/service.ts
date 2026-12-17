@@ -24,9 +24,14 @@ import {
 } from "@/lib/attendance/break-validator";
 import { computeShiftDurationMins } from "@/lib/fixtures/org-setup";
 import type {
+  RealtimeConnectionMode,
   WebhookProvider,
   WebhookSubscribedEvent,
 } from "@/lib/fixtures/workspace-operations";
+import {
+  publishPresenceEvent,
+  resolveRuntimeRealtimeMode,
+} from "@/lib/providers/realtime";
 import {
   buildSpiStrippedPresenceDto,
   evaluateWorkspaceShiftGuardrails,
@@ -1460,12 +1465,38 @@ export async function recordAttendancePunch(
       nsdPayableMins,
       deduplicated: false,
       queuedOutboxId,
+      realtimeEvent: {
+        empId: targetEmp.empId,
+        empCode: targetEmp.empCode,
+        displayName: targetEmp.empLegalFullName,
+        ouId: targetEmp.empOuId,
+        presenceStatus: nextStatus,
+        expectedReturnLocal: expectedReturnAt
+          ? formatUtcDateToLocalHhMm(expectedReturnAt, timezone)
+          : null,
+        overbreakMins:
+          nextStatus === "OVERBREAK"
+            ? Math.max(attRow?.attOverbreakMins ?? 0, 5)
+            : (attRow?.attOverbreakMins ?? 0),
+        updatedAtUtc: authoritative.authoritativeUtcIso,
+      },
       message: `Recorded ${input.action} (${nextStatus}) using authoritative PostgreSQL UTC time (${authoritative.authoritativeUtcIso}).`,
     };
   });
 
   if (outcome.queuedOutboxId) {
     await dispatchConsoleOutboxJobs(orgId, { jobIds: [outcome.queuedOutboxId] });
+  }
+
+  if (!outcome.deduplicated && "realtimeEvent" in outcome && outcome.realtimeEvent) {
+    void publishPresenceEvent({
+      orgId,
+      ouId: outcome.realtimeEvent.ouId,
+      event: {
+        eventType: "PRESENCE_UPDATED",
+        ...outcome.realtimeEvent,
+      },
+    });
   }
 
   return {
@@ -1487,7 +1518,7 @@ export async function recordAttendancePunch(
 export async function listOperationalPresence(
   ctx: VerifiedSessionContext
 ): Promise<{
-  readonly realtimeMode: "DB_POLLING_30S";
+  readonly realtimeMode: RealtimeConnectionMode;
   readonly pollIntervalSeconds: 30;
   readonly serverTimeUtc: string;
   readonly records: readonly OperationalPresenceRowDto[];
@@ -1643,7 +1674,7 @@ export async function listOperationalPresence(
     });
 
     return {
-      realtimeMode: "DB_POLLING_30S" as const,
+      realtimeMode: resolveRuntimeRealtimeMode().uiMode,
       pollIntervalSeconds: 30 as const,
       serverTimeUtc: serverNow.toISOString(),
       records,

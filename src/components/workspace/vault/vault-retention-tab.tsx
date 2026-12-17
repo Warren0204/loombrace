@@ -187,9 +187,9 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
     setHoldDialogError(null);
   };
 
-  const handleSubmitLegalHold = (enableHold: boolean) => {
+  const handleSubmitLegalHold = async (enableHold: boolean) => {
     if (!holdDialogDoc) return;
-    const result = toggleDocumentLegalHold({
+    const result = await toggleDocumentLegalHold({
       docId: holdDialogDoc.doc_id,
       enableHold,
       reason: holdReasonDraft,
@@ -219,9 +219,9 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
     setDisposeDialogError(null);
   };
 
-  const handleConfirmDisposal = () => {
+  const handleConfirmDisposal = async () => {
     if (!disposeDialogDoc) return;
-    const result = disposeExpiredDocument({
+    const result = await disposeExpiredDocument({
       docId: disposeDialogDoc.doc_id,
       confirmationChecked: disposeConfirmed,
     });

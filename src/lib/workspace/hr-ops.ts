@@ -92,9 +92,14 @@ export interface PresignedGetDescriptor {
   readonly presignedUrl: string;
   readonly ttlSeconds: 60;
   readonly expiresAtUtc: string;
+  readonly mimeType?: string | null;
+  readonly fileName?: string | null;
+  readonly fileBytes?: number | null;
+  readonly storageMode?: "s3" | "memory";
   readonly responseHeaders: {
     readonly "Cache-Control": "no-store, private";
     readonly "Content-Disposition": string;
+    readonly "Content-Type"?: string;
     readonly "X-Content-Type-Options": "nosniff";
   };
 }
@@ -489,7 +494,15 @@ export function evaluatePresignedGetAccess(params: {
 }): PresignedGetDecision {
   const { actor, doc, orgUnits, nowIsoUtc, overrideAal2Verified } = params;
 
-  if (!actor.capabilities.has("vault.documents.verify")) {
+  const isSelf = doc.doc_emp_id === actor.emp_id;
+  const isHrReviewer = actor.capabilities.has("vault.documents.verify");
+  const canSelfView = isSelf && actor.capabilities.has("self.vault.view_own");
+  const isManagerOnly =
+    actor.grp_code === "PEOPLE_MANAGER" ||
+    (actor.capabilities.has("onboarding.readiness.view_reports") &&
+      !actor.capabilities.has("vault.health_peme.read"));
+
+  if (!isHrReviewer && !canSelfView) {
     return {
       allowed: false,
       httpStatus: 403,
@@ -499,18 +512,23 @@ export function evaluatePresignedGetAccess(params: {
     };
   }
 
-  if (doc.doc_is_health_spi && !actor.capabilities.has("vault.health_peme.read")) {
-    return {
-      allowed: false,
-      httpStatus: 403,
-      code: "403_CAPABILITY_REQUIRED",
-      payload: null,
-      message:
-        "403 Forbidden: Accessing isolated HEALTH_PEME records requires vault.health_peme.read capability.",
-    };
+  if (doc.doc_is_health_spi) {
+    if (
+      isManagerOnly ||
+      (!actor.capabilities.has("vault.health_peme.read") && !canSelfView)
+    ) {
+      return {
+        allowed: false,
+        httpStatus: 403,
+        code: "403_CAPABILITY_REQUIRED",
+        payload: null,
+        message:
+          "403 Forbidden: Accessing isolated HEALTH_PEME records requires vault.health_peme.read capability.",
+      };
+    }
   }
 
-  if (!isOuWithinActorScope(actor, doc.doc_ou_id, orgUnits)) {
+  if (!isSelf && !isOuWithinActorScope(actor, doc.doc_ou_id, orgUnits)) {
     return {
       allowed: false,
       httpStatus: 403,
@@ -525,7 +543,7 @@ export function evaluatePresignedGetAccess(params: {
       ? overrideAal2Verified
       : actor.mem_aal2_verified;
 
-  if (!effectiveAal2) {
+  if (overrideAal2Verified === false || (!isSelf && !effectiveAal2)) {
     return {
       allowed: false,
       httpStatus: 403,
@@ -569,6 +587,7 @@ export function evaluatePresignedGetAccess(params: {
   }
 
   const safeAttachmentName = doc.doc_file_name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const resolvedMimeType = doc.doc_mime_type ?? "application/pdf";
   const baseMs = Date.parse(nowIsoUtc);
   const expiresAtUtc = Number.isFinite(baseMs)
     ? new Date(baseMs + PRESIGN_URL_TTL_SECONDS * 1000).toISOString()
@@ -581,9 +600,14 @@ export function evaluatePresignedGetAccess(params: {
       presignedUrl: `https://r2-vault.${WORKSPACE_SYNTHETIC_DOMAIN}/presigned/${doc.doc_id}?expiresIn=60&ref=synthetic-preview`,
       ttlSeconds: PRESIGN_URL_TTL_SECONDS,
       expiresAtUtc,
+      mimeType: resolvedMimeType,
+      fileName: safeAttachmentName,
+      fileBytes: doc.doc_file_bytes ?? null,
+      storageMode: "memory",
       responseHeaders: {
         "Cache-Control": "no-store, private",
         "Content-Disposition": `attachment; filename="${safeAttachmentName}"`,
+        "Content-Type": resolvedMimeType,
         "X-Content-Type-Options": "nosniff",
       },
     },

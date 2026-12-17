@@ -201,10 +201,10 @@ export function PreBoardingPortalShell({
     profile: activeCandidate.profile,
   });
 
-  const handleProbeRevokedSession401 = () => {
+  const handleProbeRevokedSession401 = async () => {
     const firstSlot = activeCandidate.checklistSlots[0];
     if (!firstSlot) return;
-    const result = submitPreBoardingDocument(
+    const result = await submitPreBoardingDocument(
       activeHire.pre_emp_id,
       firstSlot.slot_id,
       {

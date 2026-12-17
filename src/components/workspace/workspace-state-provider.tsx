@@ -169,10 +169,15 @@ import {
 } from "@/lib/workspace/preboarding";
 import type { SessionContextDto } from "@/lib/authz";
 import {
+  buildSampleBinaryForMime,
   callWorkspaceApi,
   fetchOperationalPresence,
+  fetchPreBoardingState,
   fetchWorkspaceBootstrap,
+  requestRealtimeToken,
+  uploadBytesToPresignedUrl,
 } from "@/lib/workspace/live-api-client";
+import type { PreBoardingPortalLiveStateDto } from "@/modules/vault-201/preboarding-service";
 import type { WorkspaceBootstrapDto } from "@/modules/workspace/bootstrap";
 import {
   canArchiveOrgUnit,
@@ -375,6 +380,14 @@ export interface UploadSelfDocumentInput {
   readonly fileName: string;
   readonly mimeType: string;
   readonly fileBytes: number;
+  readonly file?: File | null;
+}
+
+export interface VerifyDocumentIntegrityResult extends WorkspaceActionResult {
+  readonly verified?: boolean;
+  readonly expectedSha256?: string;
+  readonly computedSha256?: string | null;
+  readonly tamperDetected?: boolean;
 }
 
 export interface ExecuteSelfTier1EsignInput {
@@ -476,6 +489,7 @@ export interface SubmitPreBoardingDocumentInput {
   readonly mimeType: string;
   readonly magicHeaderSignature: string;
   readonly sizeBytes: number;
+  readonly file?: File | null;
 }
 
 export interface SignPreBoardingEnvelopeInput {
@@ -490,6 +504,9 @@ export interface SignPreBoardingEnvelopeResult extends WorkspaceActionResult {
 export interface WorkspaceStateContextValue {
   readonly authStatus: WorkspaceAuthStatus;
   readonly isLiveMode: boolean;
+  readonly isPreBoardingLive: boolean;
+  readonly storageMode: "s3" | "memory";
+  readonly realtimeChannels: readonly string[];
   readonly liveSession: SessionContextDto | null;
   readonly refreshWorkspaceState: () => Promise<void>;
   readonly verifyDomainTxt: (hostname: string) => Promise<VerifyDomainTxtResult>;
@@ -539,17 +556,17 @@ export interface WorkspaceStateContextValue {
   readonly updatePreBoardingProfile: (
     hireId: string,
     profileInput: PreBoardingCandidateProfile
-  ) => PreBoardingProfileUpdateResult;
+  ) => Promise<PreBoardingProfileUpdateResult>;
   readonly submitPreBoardingDocument: (
     hireId: string,
     slotId: string,
     uploadMeta: SubmitPreBoardingDocumentInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly signPreBoardingEnvelope: (
     hireId: string,
     envelopeId: string,
     payload: SignPreBoardingEnvelopeInput
-  ) => SignPreBoardingEnvelopeResult;
+  ) => Promise<SignPreBoardingEnvelopeResult>;
   readonly switchActiveMember: (memId: string) => WorkspaceActionResult;
   readonly applySetupConfiguration: (
     payload: SetupConfigurationPayload
@@ -631,7 +648,7 @@ export interface WorkspaceStateContextValue {
     operation: "UPDATE" | "DELETE",
     audId: string
   ) => Promise<AuditLogTamperGuardResult>;
-  readonly simulatePresignGetBurst: () => SimulatePresignBurstResult;
+  readonly simulatePresignGetBurst: () => Promise<SimulatePresignBurstResult>;
   readonly createSecurityIncident: (
     input: SecurityIncidentMutationInput
   ) => Promise<CreateSecurityIncidentResult>;
@@ -653,41 +670,44 @@ export interface WorkspaceStateContextValue {
   ) => Promise<WorkspaceActionResult>;
   readonly uploadSelfDocumentMetadata: (
     input: UploadSelfDocumentInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly executeSelfTier1Esign: (
     input: ExecuteSelfTier1EsignInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly acknowledgeOwnProbationEvaluation: (
     input: AcknowledgeOwnProbationInput
   ) => Promise<WorkspaceActionResult>;
   readonly recordPresignedGetAccess: (
     input: RecordPresignedGetInput
-  ) => RecordPresignedGetResult;
+  ) => Promise<RecordPresignedGetResult>;
   readonly verifyVaultDocument: (
     input: VerifyVaultDocumentInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
+  readonly verifyDocumentIntegrity: (
+    docId: string
+  ) => Promise<VerifyDocumentIntegrityResult>;
   readonly applyEmployeeChecklistSwap: (
     input: ApplyChecklistSwapInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly toggleDocumentLegalHold: (
     input: ToggleLegalHoldInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly disposeExpiredDocument: (
     input: DisposeDocumentInput
-  ) => DisposeDocumentResult;
+  ) => Promise<DisposeDocumentResult>;
   readonly archiveEnfNotarizedDocument: (
     input: ArchiveEnfDocumentInput
-  ) => WorkspaceActionResult;
-  readonly generateDoleInspectionPacket: () => GenerateDolePacketResult;
+  ) => Promise<WorkspaceActionResult>;
+  readonly generateDoleInspectionPacket: () => Promise<GenerateDolePacketResult>;
   readonly invitePreBoardingHire: (
     input: PreBoardingInviteInput
-  ) => WorkspaceActionResult;
+  ) => Promise<WorkspaceActionResult>;
   readonly requestItProvisioningForHire: (
     input: RequestItProvisioningInput
-  ) => RequestItProvisioningResult;
+  ) => Promise<RequestItProvisioningResult>;
   readonly promotePreBoardingHireToActive: (
     input: PromotePreBoardingHireInput
-  ) => PromotePreBoardingHireResult;
+  ) => Promise<PromotePreBoardingHireResult>;
   readonly authorizeOuShortenedMeal: (
     input: AuthorizeOuShortenedMealInput
   ) => Promise<WorkspaceActionResult>;
@@ -765,13 +785,66 @@ export function WorkspaceStateProvider({
   const [authStatus, setAuthStatus] =
     React.useState<WorkspaceAuthStatus>("loading");
   const [isLiveMode, setIsLiveMode] = React.useState(false);
+  const [isPreBoardingLive, setIsPreBoardingLive] = React.useState(false);
+  const [storageMode, setStorageMode] = React.useState<"s3" | "memory">("memory");
+  const [realtimeChannels, setRealtimeChannels] = React.useState<readonly string[]>([]);
   const [liveSession, setLiveSession] =
     React.useState<SessionContextDto | null>(null);
+
+  const applyPreBoardingPayload = React.useCallback(
+    (dto: PreBoardingPortalLiveStateDto) => {
+      setIsPreBoardingLive(true);
+      setStorageMode(dto.storageMode);
+      setSnapshot((prev) => ({
+        ...prev,
+        organization: {
+          ...prev.organization,
+          org_id: dto.orgId,
+          org_name: dto.orgName,
+        },
+        entitlements: {
+          ...prev.entitlements,
+          ent_max_file_bytes: dto.maxFileBytes,
+        },
+      }));
+      setHrOps((prev) => ({
+        ...prev,
+        preBoardingHires: [dto.hire],
+      }));
+      setPreBoardingPortal({
+        candidates: [dto.candidate],
+        selectedHireId: dto.candidate.pre_emp_id,
+      });
+    },
+    []
+  );
+
+  const hydrateLivePreBoardingState = React.useCallback(async () => {
+    const res = await fetchPreBoardingState();
+    if (res.status === 200 && "data" in res) {
+      applyPreBoardingPayload(res.data);
+      return { ok: true as const };
+    }
+    const code = "error" in res ? res.error.code : undefined;
+    if (code === "401_PREBOARDING_SESSION_REVOKED") {
+      setPreBoardingPortal((prev) => ({
+        ...prev,
+        candidates: prev.candidates.map((c) => ({
+          ...c,
+          pre_status: "PROMOTED_ACTIVE",
+        })),
+      }));
+      return { ok: false as const, code };
+    }
+    return { ok: false as const, code };
+  }, [applyPreBoardingPayload]);
 
   const applyBootstrapPayload = React.useCallback(
     (dto: WorkspaceBootstrapDto) => {
       setLiveSession(dto.session);
       setIsLiveMode(true);
+      setIsPreBoardingLive(false);
+      setStorageMode(dto.storageMode);
 
       const needsMfa =
         dto.session.session.requiresAal2 && !dto.session.session.isAal2;
@@ -830,12 +903,10 @@ export function WorkspaceStateProvider({
         probationMilestones: dto.probationMilestones,
       }));
 
-      if (dto.selfServiceDocuments.length > 0) {
-        setSelfService((prev) => ({
-          ...prev,
-          documents: dto.selfServiceDocuments,
-        }));
-      }
+      setSelfService((prev) => ({
+        ...prev,
+        documents: dto.selfServiceDocuments,
+      }));
 
       setProbationCompliance((prev) => ({
         ...prev,
@@ -846,6 +917,12 @@ export function WorkspaceStateProvider({
 
       setHrOps((prev) => ({
         ...prev,
+        preBoardingHires: dto.preBoardingHires,
+        itProvisioningTickets: dto.itProvisioningTickets,
+        onboardingOutboxJobs: dto.onboardingOutboxJobs,
+        presignGetEvents: dto.presignGetEvents,
+        disposalCertificates: dto.disposalCertificates,
+        dolePackets: dto.dolePackets,
         auditEvents: dto.auditLogs,
       }));
     },
@@ -863,22 +940,26 @@ export function WorkspaceStateProvider({
     if (code === "403_SUPERADMIN_ZERO_PII_SNOOPING") {
       setAuthStatus("superadmin");
       setIsLiveMode(false);
+      setIsPreBoardingLive(false);
       return;
     }
     if (code === "403_PRE_BOARDING_SANDBOX_ISOLATED") {
       setAuthStatus("preboarding");
       setIsLiveMode(false);
+      await hydrateLivePreBoardingState();
       return;
     }
     if (res.status === 401) {
       setAuthStatus("unauthenticated");
       setIsLiveMode(false);
+      setIsPreBoardingLive(false);
       setLiveSession(null);
       return;
     }
     setAuthStatus("unauthenticated");
     setIsLiveMode(false);
-  }, [applyBootstrapPayload]);
+    setIsPreBoardingLive(false);
+  }, [applyBootstrapPayload, hydrateLivePreBoardingState]);
 
   // Client-only hydration on mount (zero SSR DB queries, build-time prerender safe)
   React.useEffect(() => {
@@ -894,19 +975,42 @@ export function WorkspaceStateProvider({
       if (code === "403_SUPERADMIN_ZERO_PII_SNOOPING") {
         setAuthStatus("superadmin");
         setIsLiveMode(false);
+        setIsPreBoardingLive(false);
       } else if (code === "403_PRE_BOARDING_SANDBOX_ISOLATED") {
         setAuthStatus("preboarding");
         setIsLiveMode(false);
+        await hydrateLivePreBoardingState();
       } else {
         setAuthStatus("unauthenticated");
         setIsLiveMode(false);
+        setIsPreBoardingLive(false);
         setLiveSession(null);
       }
     })();
     return () => {
       active = false;
     };
-  }, [applyBootstrapPayload]);
+  }, [applyBootstrapPayload, hydrateLivePreBoardingState]);
+
+  // Negotiate scoped Realtime transport token (`POST /api/workspace/realtime/token`)
+  React.useEffect(() => {
+    if (!isLiveMode || authStatus !== "authenticated") {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const tokenRes = await requestRealtimeToken();
+      if (!tokenRes || cancelled) return;
+      setRealtimeChannels(tokenRes.channels);
+      setOperations((prev) => ({
+        ...prev,
+        realtimeMode: tokenRes.transportUiMode,
+      }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, isLiveMode]);
 
   // 30-second DB polling for live operational presence (`REALTIME_PROVIDER="polling"`)
   React.useEffect(() => {
@@ -7547,10 +7651,715 @@ export function WorkspaceStateProvider({
     [isLiveMode, refreshWorkspaceState, toggleAiGovernanceFeature]
   );
 
+  // =========================================================================
+  // Pass 4B Live Wrappers (201 Vault, Onboarding Desk, Pre-Boarding Portal)
+  // =========================================================================
+  const liveUploadSelfDocumentMetadata = React.useCallback(
+    async (input: UploadSelfDocumentInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return uploadSelfDocumentMetadata(input);
+
+      const bytes = input.file
+        ? new Uint8Array(await input.file.arrayBuffer())
+        : buildSampleBinaryForMime(input.mimeType);
+      const actualSize = input.file
+        ? input.file.size
+        : input.fileBytes || bytes.byteLength;
+
+      const intentRes = await callWorkspaceApi<{
+        ok: boolean;
+        docId?: string;
+        storageMode?: "s3" | "memory";
+        intent?: { uploadUrl: string; mimeType: string };
+        message: string;
+      }>("/api/workspace/vault/upload-intent", "POST", {
+        docId: input.docId,
+        fileName: input.fileName,
+        mimeType: input.mimeType,
+        sizeBytes: actualSize,
+      });
+
+      if (!intentRes.ok || !intentRes.data.intent) {
+        return {
+          ok: false,
+          code: intentRes.data.code,
+          message: intentRes.data.message ?? "Unable to issue upload URL.",
+        };
+      }
+
+      const activeStorageMode = intentRes.data.storageMode ?? storageMode;
+      const putRes = await uploadBytesToPresignedUrl({
+        storageMode: activeStorageMode,
+        uploadUrl: intentRes.data.intent.uploadUrl,
+        mimeType: intentRes.data.intent.mimeType,
+        bytes,
+      });
+
+      if (!putRes.ok) {
+        return {
+          ok: false,
+          code: putRes.code,
+          message: putRes.message,
+        };
+      }
+
+      const completeBody: Record<string, unknown> = {
+        docId: intentRes.data.docId ?? input.docId,
+        expectedMimeType: input.mimeType,
+      };
+      if (activeStorageMode === "memory" && putRes.inlineBase64) {
+        completeBody.inlineBase64 = putRes.inlineBase64;
+      }
+
+      const completeRes = await callWorkspaceApi<{
+        ok: boolean;
+        message: string;
+      }>("/api/workspace/vault/upload-complete", "POST", completeBody);
+
+      if (completeRes.ok) await refreshWorkspaceState();
+      return {
+        ok: completeRes.ok,
+        code: completeRes.data.code,
+        message: completeRes.data.message ?? "Document upload processed.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, storageMode, uploadSelfDocumentMetadata]
+  );
+
+  const liveExecuteSelfTier1Esign = React.useCallback(
+    async (
+      input: ExecuteSelfTier1EsignInput
+    ): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return executeSelfTier1Esign(input);
+      const targetDoc = selfService.documents.find(
+        (d) => d.doc_id === input.docId
+      );
+      const targetEsgId = targetDoc?.esg_id ?? input.docId;
+
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        `/api/workspace/vault/esign/${encodeURIComponent(targetEsgId)}/sign`,
+        "POST",
+        {
+          consentChecked: input.consentChecked,
+          typedSignature: input.typedSignature,
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Electronic signature processed.",
+      };
+    },
+    [
+      executeSelfTier1Esign,
+      isLiveMode,
+      refreshWorkspaceState,
+      selfService.documents,
+    ]
+  );
+
+  const liveRecordPresignedGetAccess = React.useCallback(
+    async (
+      input: RecordPresignedGetInput
+    ): Promise<RecordPresignedGetResult> => {
+      if (!isLiveMode) return recordPresignedGetAccess(input);
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        url?: string;
+        ttlSeconds?: 60;
+        expiresAtUtc?: string;
+        mimeType?: string;
+        fileName?: string;
+        fileBytes?: number | null;
+        storageMode?: "s3" | "memory";
+        headers?: {
+          "Cache-Control": "no-store, private";
+          "Content-Disposition": string;
+          "Content-Type"?: string;
+          "X-Content-Type-Options": "nosniff";
+        };
+        descriptor?: {
+          storageMode?: "s3" | "memory";
+          presignedUrl: string;
+          ttlSeconds: 60;
+          expiresAtUtc: string;
+          responseHeaders: {
+            "Cache-Control": "no-store, private";
+            "Content-Disposition": string;
+            "Content-Type"?: string;
+            "X-Content-Type-Options": "nosniff";
+          };
+        };
+        rolling10MinCount?: number;
+        isAnomaly?: boolean;
+        message: string;
+      }>(
+        `/api/workspace/vault/documents/${encodeURIComponent(input.docId)}/presign-get`,
+        "POST",
+        input.simulateBurstCount
+          ? { simulateBurstCount: input.simulateBurstCount }
+          : {}
+      );
+
+      // Refresh rolling 10-min DOC_PRESIGN_GET telemetry asynchronously without
+      // delaying preview binary load or clearing any open inspector sheet/modal.
+      if (res.ok) {
+        void refreshWorkspaceState();
+      }
+
+      const resolvedUrl = res.data.url ?? res.data.descriptor?.presignedUrl;
+      const resolvedHeaders =
+        res.data.headers ?? res.data.descriptor?.responseHeaders;
+      const resolvedExpiresAtUtc =
+        res.data.expiresAtUtc ?? res.data.descriptor?.expiresAtUtc;
+      const resolvedStorageMode =
+        res.data.storageMode ?? res.data.descriptor?.storageMode ?? storageMode;
+      const resolvedMimeType =
+        res.data.mimeType ?? resolvedHeaders?.["Content-Type"] ?? null;
+
+      const descriptor: PresignedGetDescriptor | undefined =
+        resolvedUrl && resolvedHeaders && resolvedExpiresAtUtc
+          ? {
+              presignedUrl: resolvedUrl,
+              ttlSeconds: 60,
+              expiresAtUtc: resolvedExpiresAtUtc,
+              mimeType: resolvedMimeType,
+              fileName: res.data.fileName ?? null,
+              fileBytes: res.data.fileBytes ?? null,
+              storageMode: resolvedStorageMode,
+              responseHeaders: {
+                "Cache-Control": "no-store, private",
+                "Content-Disposition": resolvedHeaders["Content-Disposition"],
+                ...(resolvedHeaders["Content-Type"]
+                  ? { "Content-Type": resolvedHeaders["Content-Type"] }
+                  : {}),
+                "X-Content-Type-Options": "nosniff",
+              },
+            }
+          : undefined;
+
+      const count = res.data.rolling10MinCount ?? hrOps.presignGetEvents.length;
+      const isBurst = Boolean(res.data.isAnomaly) || count > 25;
+      const anomaly: PresignAnomalySummary = {
+        rolling10MinCount: count,
+        threshold: 25,
+        isAnomaly: isBurst,
+        alertCode: isBurst ? "VAULT_PRESIGN_BURST_ANOMALY" : null,
+        summary: isBurst
+          ? `Burst anomaly active (${count} > 25 presigned downloads in 10 minutes). Security incident & DPO alert recorded.`
+          : `Rolling 10-minute pre-signed downloads: ${count}/25.`,
+      };
+
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        descriptor,
+        anomaly,
+        message: res.data.message ?? "Pre-signed download processed.",
+      };
+    },
+    [
+      hrOps.presignGetEvents.length,
+      isLiveMode,
+      recordPresignedGetAccess,
+      refreshWorkspaceState,
+      storageMode,
+    ]
+  );
+
+  const liveSimulatePresignGetBurst = React.useCallback(async (): Promise<SimulatePresignBurstResult> => {
+    if (!isLiveMode) return simulatePresignGetBurst();
+    const targetDoc = selfService.documents.find(
+      (d) =>
+        d.doc_av_scan_status === "CLEAN" &&
+        d.doc_status !== "DISPOSED" &&
+        Boolean(d.doc_file_name)
+    );
+    if (!targetDoc) {
+      return {
+        ok: false,
+        code: "404_NO_CLEAN_DOCUMENT",
+        rolling10MinCount: hrOps.presignGetEvents.length,
+        incident: null,
+        message:
+          "No clean stored 201 document is available in scope to simulate a pre-signed download burst.",
+      };
+    }
+
+    const res = await callWorkspaceApi<{
+      ok: boolean;
+      rolling10MinCount?: number;
+      incident?: WorkspaceSecurityIncident | null;
+      message: string;
+    }>(
+      `/api/workspace/vault/documents/${encodeURIComponent(targetDoc.doc_id)}/presign-get`,
+      "POST",
+      { simulateBurstCount: 26 }
+    );
+    if (res.ok) await refreshWorkspaceState();
+    return {
+      ok: res.ok,
+      code: res.data.code,
+      rolling10MinCount: res.data.rolling10MinCount ?? 26,
+      incident: res.data.incident ?? null,
+      message:
+        res.data.message ??
+        "Simulated rolling 10-minute DOC_PRESIGN_GET burst anomaly.",
+    };
+  }, [
+    hrOps.presignGetEvents.length,
+    isLiveMode,
+    refreshWorkspaceState,
+    selfService.documents,
+    simulatePresignGetBurst,
+  ]);
+
+  const liveVerifyVaultDocument = React.useCallback(
+    async (input: VerifyVaultDocumentInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return verifyVaultDocument(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        `/api/workspace/vault/documents/${encodeURIComponent(input.docId)}/review`,
+        "PATCH",
+        {
+          decision: input.decision,
+          rejectionReason: input.rejectionReason,
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Document verification saved.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, verifyVaultDocument]
+  );
+
+  const liveVerifyDocumentIntegrity = React.useCallback(
+    async (docId: string): Promise<VerifyDocumentIntegrityResult> => {
+      if (!isLiveMode) {
+        const doc = selfService.documents.find((d) => d.doc_id === docId);
+        return {
+          ok: true,
+          verified: true,
+          expectedSha256: doc?.doc_sha256_preview ?? "",
+          computedSha256: doc?.doc_sha256_preview ?? "",
+          tamperDetected: false,
+          message:
+            "Preview mode SHA-256 check passed. Sign in to run live object-storage stream re-hashing.",
+        };
+      }
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        verified?: boolean;
+        expectedSha256?: string;
+        actualSha256?: string | null;
+        tamperDetected?: boolean;
+        message: string;
+      }>(
+        `/api/workspace/vault/documents/${encodeURIComponent(docId)}/verify-integrity`,
+        "GET"
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        verified: res.data.verified,
+        expectedSha256: res.data.expectedSha256,
+        computedSha256: res.data.actualSha256 ?? null,
+        tamperDetected: res.data.tamperDetected,
+        message: res.data.message ?? "Integrity verification completed.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, selfService.documents]
+  );
+
+  const liveApplyEmployeeChecklistSwap = React.useCallback(
+    async (input: ApplyChecklistSwapInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return applyEmployeeChecklistSwap(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/vault/checklist-swap",
+        "POST",
+        {
+          empId: input.empId,
+          targetTemplateCode: input.targetTemplateId,
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Checklist template swap applied.",
+      };
+    },
+    [applyEmployeeChecklistSwap, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveToggleDocumentLegalHold = React.useCallback(
+    async (input: ToggleLegalHoldInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return toggleDocumentLegalHold(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        `/api/workspace/vault/documents/${encodeURIComponent(input.docId)}/legal-hold`,
+        "PATCH",
+        {
+          enableHold: input.enableHold,
+          reason: input.reason,
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Legal hold updated.",
+      };
+    },
+    [isLiveMode, refreshWorkspaceState, toggleDocumentLegalHold]
+  );
+
+  const liveDisposeExpiredDocument = React.useCallback(
+    async (input: DisposeDocumentInput): Promise<DisposeDocumentResult> => {
+      if (!isLiveMode) return disposeExpiredDocument(input);
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        certificate?: WorkspaceDisposalCertificate;
+        message: string;
+      }>(
+        `/api/workspace/vault/documents/${encodeURIComponent(input.docId)}/dispose`,
+        "POST",
+        { confirmed: input.confirmationChecked }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        certificate: res.data.certificate,
+        message: res.data.message ?? "Certified disposal processed.",
+      };
+    },
+    [disposeExpiredDocument, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveArchiveEnfNotarizedDocument = React.useCallback(
+    async (input: ArchiveEnfDocumentInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return archiveEnfNotarizedDocument(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        `/api/workspace/vault/documents/${encodeURIComponent(input.docId)}/enf-archive`,
+        "POST",
+        {
+          provider: input.provider,
+          docNotaryCommissionNo: input.notaryCommissionNo,
+          docEdstStampRef: input.edstStampRef,
+          docRenVideoRef: input.renVideoRef ?? null,
+          fileName: input.fileName,
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Tier-2 ENF document archived.",
+      };
+    },
+    [archiveEnfNotarizedDocument, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveGenerateDoleInspectionPacket = React.useCallback(async (): Promise<GenerateDolePacketResult> => {
+    if (!isLiveMode) return generateDoleInspectionPacket();
+    const res = await callWorkspaceApi<{
+      ok: boolean;
+      packet?: WorkspaceDolePacketSummary;
+      message: string;
+    }>("/api/workspace/vault/dole-packet", "POST", {});
+    if (res.ok) await refreshWorkspaceState();
+    return {
+      ok: res.ok,
+      code: res.data.code,
+      packet: res.data.packet,
+      message: res.data.message ?? "DOLE DO 238-23 packet generated.",
+    };
+  }, [generateDoleInspectionPacket, isLiveMode, refreshWorkspaceState]);
+
+  const liveInvitePreBoardingHire = React.useCallback(
+    async (input: PreBoardingInviteInput): Promise<WorkspaceActionResult> => {
+      if (!isLiveMode) return invitePreBoardingHire(input);
+      const res = await callWorkspaceApi<{ ok: boolean; message: string }>(
+        "/api/workspace/onboarding/invite",
+        "POST",
+        {
+          empLegalFullName: input.emp_legal_full_name,
+          empJobTitle: input.emp_job_title,
+          empPersonalEmail: input.emp_personal_email,
+          empOuId: input.emp_ou_id,
+          empReportsToEmpId: input.emp_reports_to_emp_id,
+          checklistTemplateCode: input.emp_checklist_tpl_id,
+          empTargetStartDate: input.emp_target_start_date,
+        }
+      );
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        message: res.data.message ?? "Pre-boarding hire invited.",
+      };
+    },
+    [invitePreBoardingHire, isLiveMode, refreshWorkspaceState]
+  );
+
+  const liveRequestItProvisioningForHire = React.useCallback(
+    async (
+      input: RequestItProvisioningInput
+    ): Promise<RequestItProvisioningResult> => {
+      if (!isLiveMode) return requestItProvisioningForHire(input);
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        itpId?: string;
+        ticketRef?: string;
+        webhookHost?: string | null;
+        payloadDto?: WorkspaceItProvisioningTicket["itp_payload_dto"];
+        message: string;
+      }>("/api/workspace/onboarding/it-ticket", "POST", {
+        empId: input.preEmpId,
+        proposedEmail: input.proposedEmail,
+        optionalWebhookUrl: input.optionalWebhookUrl,
+      });
+      if (res.ok) await refreshWorkspaceState();
+
+      const ticket: WorkspaceItProvisioningTicket | undefined =
+        res.ok && res.data.itpId && res.data.payloadDto
+          ? {
+              itp_id: res.data.itpId,
+              itp_org_id: snapshot.organization.org_id,
+              itp_pre_emp_id: input.preEmpId,
+              itp_ticket_ref: res.data.ticketRef ?? "ITP",
+              itp_status: "REQUESTED",
+              itp_proposed_email: res.data.payloadDto.proposedEmail,
+              itp_requested_by_mem_id: snapshot.actorMemId,
+              itp_requested_at_utc: new Date().toISOString(),
+              itp_fulfilled_at_utc: null,
+              itp_webhook_host: res.data.webhookHost ?? null,
+              itp_payload_dto: res.data.payloadDto,
+            }
+          : undefined;
+
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        ticket,
+        message: res.data.message ?? "IT provisioning ticket processed.",
+      };
+    },
+    [
+      isLiveMode,
+      refreshWorkspaceState,
+      requestItProvisioningForHire,
+      snapshot.actorMemId,
+      snapshot.organization.org_id,
+    ]
+  );
+
+  const livePromotePreBoardingHireToActive = React.useCallback(
+    async (
+      input: PromotePreBoardingHireInput
+    ): Promise<PromotePreBoardingHireResult> => {
+      if (!isLiveMode) return promotePreBoardingHireToActive(input);
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        empId?: string;
+        sessionsRevokedCount?: number;
+        requiresAal2MfaEnrollmentNotice?: boolean;
+        message: string;
+      }>("/api/workspace/onboarding/promote", "POST", {
+        empId: input.preEmpId,
+        corporateEmail: input.corporateEmail,
+      });
+      if (res.ok) await refreshWorkspaceState();
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        promotedEmpId: res.data.empId,
+        sessionsRevokedCount: res.data.sessionsRevokedCount,
+        requiresAal2MfaEnrollmentNotice:
+          res.data.requiresAal2MfaEnrollmentNotice,
+        message: res.data.message ?? "Identity promotion processed.",
+      };
+    },
+    [isLiveMode, promotePreBoardingHireToActive, refreshWorkspaceState]
+  );
+
+  const liveUpdatePreBoardingProfile = React.useCallback(
+    async (
+      hireId: string,
+      profileInput: PreBoardingCandidateProfile
+    ): Promise<PreBoardingProfileUpdateResult> => {
+      if (!isPreBoardingLive) {
+        return updatePreBoardingProfile(hireId, profileInput);
+      }
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        fieldErrors?: Partial<Record<CandidateProfileFieldKey, string>>;
+        message: string;
+      }>("/api/preboarding/me/profile", "PATCH", profileInput);
+      if (res.ok || res.data.code === "401_PREBOARDING_SESSION_REVOKED") {
+        await hydrateLivePreBoardingState();
+      }
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        fieldErrors: res.data.fieldErrors,
+        message: res.data.message ?? "Pre-boarding profile saved.",
+      };
+    },
+    [hydrateLivePreBoardingState, isPreBoardingLive, updatePreBoardingProfile]
+  );
+
+  const liveSubmitPreBoardingDocument = React.useCallback(
+    async (
+      hireId: string,
+      slotId: string,
+      uploadMeta: SubmitPreBoardingDocumentInput
+    ): Promise<WorkspaceActionResult> => {
+      if (!isPreBoardingLive) {
+        return submitPreBoardingDocument(hireId, slotId, uploadMeta);
+      }
+      const candidate = preBoardingPortal.candidates.find(
+        (c) => c.pre_emp_id === hireId
+      );
+      const slot = candidate?.checklistSlots.find((s) => s.slot_id === slotId);
+      const docId = slot?.doc_id ?? slotId;
+
+      const bytes = uploadMeta.file
+        ? new Uint8Array(await uploadMeta.file.arrayBuffer())
+        : buildSampleBinaryForMime(
+            uploadMeta.mimeType,
+            uploadMeta.magicHeaderSignature
+          );
+      const actualSize = uploadMeta.file
+        ? uploadMeta.file.size
+        : uploadMeta.sizeBytes || bytes.byteLength;
+
+      const intentRes = await callWorkspaceApi<{
+        ok: boolean;
+        docId?: string;
+        storageMode?: "s3" | "memory";
+        upload?: { uploadUrl: string; mimeType: string };
+        message: string;
+      }>("/api/preboarding/me/upload-intent", "POST", {
+        docId,
+        fileName: uploadMeta.fileName,
+        mimeType: uploadMeta.mimeType,
+        sizeBytes: actualSize,
+      });
+
+      if (!intentRes.ok || !intentRes.data.upload) {
+        if (intentRes.data.code === "401_PREBOARDING_SESSION_REVOKED") {
+          await hydrateLivePreBoardingState();
+        }
+        return {
+          ok: false,
+          code: intentRes.data.code,
+          message:
+            intentRes.data.message ?? "Pre-boarding upload intent rejected.",
+        };
+      }
+
+      const activeStorageMode = intentRes.data.storageMode ?? storageMode;
+      const putRes = await uploadBytesToPresignedUrl({
+        storageMode: activeStorageMode,
+        uploadUrl: intentRes.data.upload.uploadUrl,
+        mimeType: intentRes.data.upload.mimeType,
+        bytes,
+      });
+
+      if (!putRes.ok) {
+        return {
+          ok: false,
+          code: putRes.code,
+          message: putRes.message,
+        };
+      }
+
+      const completeBody: Record<string, unknown> = {
+        docId: intentRes.data.docId ?? docId,
+        expectedMimeType: uploadMeta.mimeType,
+      };
+      if (activeStorageMode === "memory" && putRes.inlineBase64) {
+        completeBody.inlineBase64 = putRes.inlineBase64;
+      }
+
+      const completeRes = await callWorkspaceApi<{
+        ok: boolean;
+        message: string;
+      }>("/api/preboarding/me/upload-complete", "POST", completeBody);
+
+      if (completeRes.ok) await hydrateLivePreBoardingState();
+      return {
+        ok: completeRes.ok,
+        code: completeRes.data.code,
+        message:
+          completeRes.data.message ?? "Pre-boarding document upload processed.",
+      };
+    },
+    [
+      hydrateLivePreBoardingState,
+      isPreBoardingLive,
+      preBoardingPortal.candidates,
+      storageMode,
+      submitPreBoardingDocument,
+    ]
+  );
+
+  const liveSignPreBoardingEnvelope = React.useCallback(
+    async (
+      hireId: string,
+      envelopeId: string,
+      payload: SignPreBoardingEnvelopeInput
+    ): Promise<SignPreBoardingEnvelopeResult> => {
+      if (!isPreBoardingLive) {
+        return signPreBoardingEnvelope(hireId, envelopeId, payload);
+      }
+      const candidate = preBoardingPortal.candidates.find(
+        (c) => c.pre_emp_id === hireId
+      );
+      const envelope = candidate?.envelopes.find(
+        (e) => e.env_id === envelopeId || e.esg_id === envelopeId
+      );
+      const targetEsgId = envelope?.esg_id ?? envelopeId;
+
+      const res = await callWorkspaceApi<{
+        ok: boolean;
+        sha256Hex?: string;
+        message: string;
+      }>(`/api/esign/me/${encodeURIComponent(targetEsgId)}/sign`, "POST", {
+        consentChecked: payload.consentChecked,
+        typedSignature: payload.typedSignature,
+      });
+
+      if (res.ok || res.data.code === "401_PREBOARDING_SESSION_REVOKED") {
+        await hydrateLivePreBoardingState();
+      }
+
+      return {
+        ok: res.ok,
+        code: res.data.code,
+        esgPdfSha256Hash: res.data.sha256Hex,
+        message: res.data.message ?? "Day-1 document signature processed.",
+      };
+    },
+    [
+      hydrateLivePreBoardingState,
+      isPreBoardingLive,
+      preBoardingPortal.candidates,
+      signPreBoardingEnvelope,
+    ]
+  );
+
   const value = React.useMemo<WorkspaceStateContextValue>(
     () => ({
       authStatus,
       isLiveMode,
+      isPreBoardingLive,
+      storageMode,
+      realtimeChannels,
       liveSession,
       refreshWorkspaceState,
       verifyDomainTxt: liveVerifyDomainTxt,
@@ -7597,9 +8406,9 @@ export function WorkspaceStateProvider({
       preBoardingCandidates: preBoardingPortal.candidates,
       selectedPreBoardingHireId: preBoardingPortal.selectedHireId,
       selectPreBoardingCandidate,
-      updatePreBoardingProfile,
-      submitPreBoardingDocument,
-      signPreBoardingEnvelope,
+      updatePreBoardingProfile: liveUpdatePreBoardingProfile,
+      submitPreBoardingDocument: liveSubmitPreBoardingDocument,
+      signPreBoardingEnvelope: liveSignPreBoardingEnvelope,
       switchActiveMember,
       applySetupConfiguration: liveApplySetupConfiguration,
       addOrgUnit: liveAddOrgUnit,
@@ -7629,26 +8438,27 @@ export function WorkspaceStateProvider({
       saveProbationTemplate: liveSaveProbationTemplate,
       attemptLockedCriteriaMutation: liveAttemptLockedCriteriaMutation,
       attemptAuditLogTamperAction: liveAttemptAuditLogTamperAction,
-      simulatePresignGetBurst,
+      simulatePresignGetBurst: liveSimulatePresignGetBurst,
       createSecurityIncident: liveCreateSecurityIncident,
       updateSecurityIncident: liveUpdateSecurityIncident,
       generateDbnmsAsirPacket: liveGenerateDbnmsAsirPacket,
       toggleAiGovernanceFeature: liveToggleAiGovernanceFeature,
       submitSelfPresencePunch: liveSubmitSelfPresencePunch,
       submitSelfDtrException: liveSubmitSelfDtrException,
-      uploadSelfDocumentMetadata,
-      executeSelfTier1Esign,
+      uploadSelfDocumentMetadata: liveUploadSelfDocumentMetadata,
+      executeSelfTier1Esign: liveExecuteSelfTier1Esign,
       acknowledgeOwnProbationEvaluation: liveAcknowledgeOwnProbationEvaluation,
-      recordPresignedGetAccess,
-      verifyVaultDocument,
-      applyEmployeeChecklistSwap,
-      toggleDocumentLegalHold,
-      disposeExpiredDocument,
-      archiveEnfNotarizedDocument,
-      generateDoleInspectionPacket,
-      invitePreBoardingHire,
-      requestItProvisioningForHire,
-      promotePreBoardingHireToActive,
+      recordPresignedGetAccess: liveRecordPresignedGetAccess,
+      verifyVaultDocument: liveVerifyVaultDocument,
+      verifyDocumentIntegrity: liveVerifyDocumentIntegrity,
+      applyEmployeeChecklistSwap: liveApplyEmployeeChecklistSwap,
+      toggleDocumentLegalHold: liveToggleDocumentLegalHold,
+      disposeExpiredDocument: liveDisposeExpiredDocument,
+      archiveEnfNotarizedDocument: liveArchiveEnfNotarizedDocument,
+      generateDoleInspectionPacket: liveGenerateDoleInspectionPacket,
+      invitePreBoardingHire: liveInvitePreBoardingHire,
+      requestItProvisioningForHire: liveRequestItProvisioningForHire,
+      promotePreBoardingHireToActive: livePromotePreBoardingHireToActive,
       authorizeOuShortenedMeal: liveAuthorizeOuShortenedMeal,
       attemptOwnerOnlyOrganizationDeletion,
       resetWorkspaceState,
@@ -7656,6 +8466,9 @@ export function WorkspaceStateProvider({
     [
       authStatus,
       isLiveMode,
+      isPreBoardingLive,
+      storageMode,
+      realtimeChannels,
       liveSession,
       refreshWorkspaceState,
       liveVerifyDomainTxt,
@@ -7670,9 +8483,9 @@ export function WorkspaceStateProvider({
       activeMember,
       switchableMembers,
       selectPreBoardingCandidate,
-      updatePreBoardingProfile,
-      submitPreBoardingDocument,
-      signPreBoardingEnvelope,
+      liveUpdatePreBoardingProfile,
+      liveSubmitPreBoardingDocument,
+      liveSignPreBoardingEnvelope,
       switchActiveMember,
       liveApplySetupConfiguration,
       liveAddOrgUnit,
@@ -7701,26 +8514,27 @@ export function WorkspaceStateProvider({
       liveSaveProbationTemplate,
       liveAttemptLockedCriteriaMutation,
       liveAttemptAuditLogTamperAction,
-      simulatePresignGetBurst,
+      liveSimulatePresignGetBurst,
       liveCreateSecurityIncident,
       liveUpdateSecurityIncident,
       liveGenerateDbnmsAsirPacket,
       liveToggleAiGovernanceFeature,
       liveSubmitSelfPresencePunch,
       liveSubmitSelfDtrException,
-      uploadSelfDocumentMetadata,
-      executeSelfTier1Esign,
+      liveUploadSelfDocumentMetadata,
+      liveExecuteSelfTier1Esign,
       liveAcknowledgeOwnProbationEvaluation,
-      recordPresignedGetAccess,
-      verifyVaultDocument,
-      applyEmployeeChecklistSwap,
-      toggleDocumentLegalHold,
-      disposeExpiredDocument,
-      archiveEnfNotarizedDocument,
-      generateDoleInspectionPacket,
-      invitePreBoardingHire,
-      requestItProvisioningForHire,
-      promotePreBoardingHireToActive,
+      liveRecordPresignedGetAccess,
+      liveVerifyVaultDocument,
+      liveVerifyDocumentIntegrity,
+      liveApplyEmployeeChecklistSwap,
+      liveToggleDocumentLegalHold,
+      liveDisposeExpiredDocument,
+      liveArchiveEnfNotarizedDocument,
+      liveGenerateDoleInspectionPacket,
+      liveInvitePreBoardingHire,
+      liveRequestItProvisioningForHire,
+      livePromotePreBoardingHireToActive,
       liveAuthorizeOuShortenedMeal,
       attemptOwnerOnlyOrganizationDeletion,
       resetWorkspaceState,

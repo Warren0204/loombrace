@@ -165,11 +165,13 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
     });
   };
 
-  const handleSubmitEnfArchive = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitEnfArchive = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
     if (!activeArchiveDoc) return;
 
-    const result = archiveEnfNotarizedDocument({
+    const result = await archiveEnfNotarizedDocument({
       docId: activeArchiveDoc.doc_id,
       provider,
       notaryCommissionNo: commissionNo,
@@ -196,8 +198,8 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
     });
   };
 
-  const handleGenerateDolePacket = () => {
-    const result = generateDoleInspectionPacket();
+  const handleGenerateDolePacket = async () => {
+    const result = await generateDoleInspectionPacket();
     if (!result.ok) {
       onNotify({
         tone: "error",

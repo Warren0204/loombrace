@@ -157,8 +157,8 @@ export function ComplianceAuditTab({
     });
   };
 
-  const handleSimulateBurst = () => {
-    const result = simulatePresignGetBurst();
+  const handleSimulateBurst = async () => {
+    const result = await simulatePresignGetBurst();
     onNotify({
       tone: "error",
       code: result.ok ? "VAULT_PRESIGN_BURST_ANOMALY" : result.code,

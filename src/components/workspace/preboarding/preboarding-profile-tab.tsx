@@ -114,9 +114,11 @@ export function PreBoardingProfileTab({
     }
   };
 
-  const handleSubmitProfile = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitProfile = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
-    const result = updatePreBoardingProfile(hire.pre_emp_id, draft);
+    const result = await updatePreBoardingProfile(hire.pre_emp_id, draft);
 
     if (!result.ok) {
       setFieldErrors(result.fieldErrors ?? {});

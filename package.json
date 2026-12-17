@@ -14,6 +14,7 @@
     "db:verify-rls": "node scripts/db-bootstrap.mjs --verify-only",
     "db:seed-dev": "node scripts/db-seed-dev.mjs",
     "db:dev-totp": "node scripts/db-dev-totp.mjs",
+    "storage:verify": "node scripts/storage-verify.mjs",
     "test:unit": "vitest run tests/unit",
     "test:security": "vitest run tests/security",
     "test:e2e": "playwright test"
@@ -22,6 +23,8 @@
     "node": "26.x"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1191.0",
+    "@aws-sdk/s3-request-presigner": "^3.1191.0",
     "@base-ui/react": "^1.9.0",
     "@better-auth/passkey": "^1.7.30",
     "better-auth": "^1.7.30",

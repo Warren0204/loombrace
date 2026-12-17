@@ -89,12 +89,16 @@ function SignEnvelopeDialogBody({
     readonly message: string;
   } | null>(null);
 
-  const handleConfirmSign = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleConfirmSign = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const result = signPreBoardingEnvelope(hire.pre_emp_id, envelope.env_id, {
-      consentChecked,
-      typedSignature,
-    });
+    const result = await signPreBoardingEnvelope(
+      hire.pre_emp_id,
+      envelope.env_id,
+      {
+        consentChecked,
+        typedSignature,
+      }
+    );
 
     if (!result.ok) {
       setDialogError({ code: result.code, message: result.message });
