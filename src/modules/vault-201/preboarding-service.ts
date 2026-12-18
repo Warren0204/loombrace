@@ -54,6 +54,8 @@ export interface PreBoardingPortalLiveStateDto {
   readonly orgName: string;
   readonly maxFileBytes: number;
   readonly storageMode: "s3" | "memory";
+  readonly assignedUnitName?: string;
+  readonly assignedManagerName?: string | null;
   readonly hire: WorkspacePreBoardingHire;
   readonly candidate: PreBoardingCandidateRecord;
 }
@@ -371,8 +373,22 @@ export async function getPreBoardingPortalState(
       envelopes,
     };
 
-    // Touch OU map to ensure OU exists without leaking foreign OUs
-    void ouById.get(empRow.empOuId);
+    // Resolve candidate's own non-SPI unit and direct manager display names only (zero directory/PII expansion)
+    const assignedUnitName = ouById.get(empRow.empOuId);
+    let assignedManagerName: string | null = null;
+    if (empRow.empReportsToEmpId) {
+      const [managerRow] = await tx
+        .select({ empLegalFullName: employees.empLegalFullName })
+        .from(employees)
+        .where(
+          and(
+            eq(employees.empOrgId, orgId),
+            eq(employees.empId, empRow.empReportsToEmpId)
+          )
+        )
+        .limit(1);
+      assignedManagerName = managerRow?.empLegalFullName ?? null;
+    }
 
     return {
       authenticated: true as const,
@@ -380,6 +396,8 @@ export async function getPreBoardingPortalState(
       orgName: orgRow?.orgName ?? ctx.activeOrg!.orgName,
       maxFileBytes: ctx.entitlements!.maxFileBytes,
       storageMode: getStorageMode(),
+      ...(assignedUnitName ? { assignedUnitName } : {}),
+      assignedManagerName,
       hire,
       candidate,
     };

@@ -179,7 +179,10 @@ export function ProbationEscalationsTab() {
                       <summary className="cursor-pointer font-mono text-[11px] font-semibold text-foreground select-none">
                         Inspect Zero-PII outbox_jobs JSON Payload
                       </summary>
-                      <pre className="mt-2.5 overflow-x-auto rounded-lg bg-card p-3 font-mono text-[11px] leading-relaxed text-foreground">
+                      <pre
+                        tabIndex={0}
+                        className="mt-2.5 overflow-x-auto rounded-lg bg-card p-3 font-mono text-[11px] leading-relaxed text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
                         {item.payload_json}
                       </pre>
                     </details>

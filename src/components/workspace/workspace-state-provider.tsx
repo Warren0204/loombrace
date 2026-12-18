@@ -505,6 +505,8 @@ export interface WorkspaceStateContextValue {
   readonly authStatus: WorkspaceAuthStatus;
   readonly isLiveMode: boolean;
   readonly isPreBoardingLive: boolean;
+  readonly preBoardingAssignedUnitName: string | null;
+  readonly preBoardingAssignedManagerName: string | null;
   readonly storageMode: "s3" | "memory";
   readonly realtimeChannels: readonly string[];
   readonly liveSession: SessionContextDto | null;
@@ -786,6 +788,10 @@ export function WorkspaceStateProvider({
     React.useState<WorkspaceAuthStatus>("loading");
   const [isLiveMode, setIsLiveMode] = React.useState(false);
   const [isPreBoardingLive, setIsPreBoardingLive] = React.useState(false);
+  const [preBoardingAssignedUnitName, setPreBoardingAssignedUnitName] =
+    React.useState<string | null>(null);
+  const [preBoardingAssignedManagerName, setPreBoardingAssignedManagerName] =
+    React.useState<string | null>(null);
   const [storageMode, setStorageMode] = React.useState<"s3" | "memory">("memory");
   const [realtimeChannels, setRealtimeChannels] = React.useState<readonly string[]>([]);
   const [liveSession, setLiveSession] =
@@ -794,6 +800,8 @@ export function WorkspaceStateProvider({
   const applyPreBoardingPayload = React.useCallback(
     (dto: PreBoardingPortalLiveStateDto) => {
       setIsPreBoardingLive(true);
+      setPreBoardingAssignedUnitName(dto.assignedUnitName ?? null);
+      setPreBoardingAssignedManagerName(dto.assignedManagerName ?? null);
       setStorageMode(dto.storageMode);
       setSnapshot((prev) => ({
         ...prev,
@@ -844,6 +852,8 @@ export function WorkspaceStateProvider({
       setLiveSession(dto.session);
       setIsLiveMode(true);
       setIsPreBoardingLive(false);
+      setPreBoardingAssignedUnitName(null);
+      setPreBoardingAssignedManagerName(null);
       setStorageMode(dto.storageMode);
 
       const needsMfa =
@@ -8358,6 +8368,8 @@ export function WorkspaceStateProvider({
       authStatus,
       isLiveMode,
       isPreBoardingLive,
+      preBoardingAssignedUnitName,
+      preBoardingAssignedManagerName,
       storageMode,
       realtimeChannels,
       liveSession,
@@ -8467,6 +8479,8 @@ export function WorkspaceStateProvider({
       authStatus,
       isLiveMode,
       isPreBoardingLive,
+      preBoardingAssignedUnitName,
+      preBoardingAssignedManagerName,
       storageMode,
       realtimeChannels,
       liveSession,

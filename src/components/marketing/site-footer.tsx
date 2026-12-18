@@ -26,10 +26,10 @@ export function SiteFooter({ supportUrl }: SiteFooterProps) {
           <div className="space-y-4 lg:col-span-4">
             <Link
               href="/"
-              aria-label="Loombrace home"
               className="inline-flex min-h-11 items-center rounded-lg"
             >
               <LoombraceLogo size="md" subtitle="HR & Shift Operations Backbone" />
+              <span className="sr-only"> — Home</span>
             </Link>
             <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
               {SITE_FOOTER_COPY.tagline}

@@ -467,7 +467,10 @@ export function SuperadminBillingOutboxTab({
                 </p>
               </div>
 
-              <pre className="overflow-x-auto rounded-lg border border-border bg-surface-subtle/60 p-4 font-mono text-[11px] leading-relaxed text-foreground">
+              <pre
+                tabIndex={0}
+                className="overflow-x-auto rounded-lg border border-border bg-surface-subtle/60 p-4 font-mono text-[11px] leading-relaxed text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
                 {inspectedJob.obx_payload_summary_json}
               </pre>
             </div>

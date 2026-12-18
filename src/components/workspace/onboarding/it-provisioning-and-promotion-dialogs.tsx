@@ -400,7 +400,10 @@ export function ItPayloadViewerSheet({
                     <span>6 Operational Keys</span>
                   </Badge>
                 </div>
-                <pre className="overflow-x-auto rounded-xl border border-border bg-surface-subtle/50 p-3.5 font-mono text-[11px] leading-relaxed text-foreground">
+                <pre
+                  tabIndex={0}
+                  className="overflow-x-auto rounded-xl border border-border bg-surface-subtle/50 p-3.5 font-mono text-[11px] leading-relaxed text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
                   {outboxJob?.obx_payload_json ??
                     JSON.stringify(ticket.itp_payload_dto, null, 2)}
                 </pre>

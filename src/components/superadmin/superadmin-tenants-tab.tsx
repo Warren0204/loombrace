@@ -822,7 +822,7 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
                             variant="outline"
                             onClick={() => handleRowPiiProbe(tenant)}
                             className="min-h-11 min-w-11 scroll-mt-24 gap-1 rounded-lg border-status-overbreak-border bg-status-overbreak-bg/40 px-2.5 text-xs font-medium text-status-overbreak-fg"
-                            aria-label={`Probe 201 and PEME zero-PII boundary for ${tenant.org_name}`}
+                            aria-label={`201 Probe — verify zero-PII and PEME boundary for ${tenant.org_name}`}
                           >
                             <ShieldAlert
                               className="size-3.5"
@@ -1413,7 +1413,10 @@ export function SuperadminTenantsTab({ onNotice }: SuperadminTenantsTabProps) {
                   <p className="text-[11px] font-medium text-muted-foreground">
                     Live ent_overrides_json Preview
                   </p>
-                  <pre className="overflow-x-auto rounded-lg border border-border bg-card p-3 font-mono text-[11px] text-foreground">
+                  <pre
+                    tabIndex={0}
+                    className="overflow-x-auto rounded-lg border border-border bg-card p-3 font-mono text-[11px] text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
                     {JSON.stringify(draftOverridesObject, null, 2)}
                   </pre>
                 </div>

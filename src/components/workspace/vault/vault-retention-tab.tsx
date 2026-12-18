@@ -470,7 +470,7 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
                     key={doc.doc_id}
                     className={cn(
                       "border-border hover:bg-muted/30",
-                      isDisposed && "bg-muted/25 opacity-80"
+                      isDisposed && "bg-muted/25"
                     )}
                   >
                     <TableCell className="px-5 py-3.5 align-top whitespace-normal">

@@ -938,7 +938,7 @@ export function RosterPanel() {
                           disabled={!isActive}
                           aria-pressed={emp.is_attendance_tracked}
                           onClick={() => handleToggleAttendance(emp)}
-                          aria-label={`Toggle attendance tracking for ${emp.emp_legal_full_name}`}
+                          aria-label={`${emp.is_attendance_tracked ? "Tracked" : "Exempt"} — toggle attendance tracking for ${emp.emp_legal_full_name}`}
                           className={cn(
                             "min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg px-3 text-xs font-semibold",
                             emp.is_attendance_tracked && isActive
@@ -961,7 +961,7 @@ export function RosterPanel() {
                               type="button"
                               variant="outline"
                               onClick={() => handleOpenManagerDialog(emp)}
-                              aria-label={`Change reporting manager for ${emp.emp_legal_full_name}`}
+                              aria-label={`Change Manager for ${emp.emp_legal_full_name}`}
                               className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
                             >
                               <GitBranch

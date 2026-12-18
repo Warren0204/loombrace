@@ -115,6 +115,9 @@ export function PreBoardingPortalShell({
   supportUrl,
 }: PreBoardingPortalShellProps) {
   const {
+    isPreBoardingLive,
+    preBoardingAssignedUnitName,
+    preBoardingAssignedManagerName,
     organization,
     orgUnits,
     employees,
@@ -191,6 +194,14 @@ export function PreBoardingPortalShell({
 
   const assignedUnit = unitById.get(activeHire.emp_ou_id);
   const assignedManager = employeeById.get(activeHire.emp_reports_to_emp_id);
+  const resolvedUnitName =
+    preBoardingAssignedUnitName ??
+    assignedUnit?.ou_name ??
+    (isPreBoardingLive ? "Assigned Unit" : activeHire.emp_ou_id);
+  const resolvedManagerName =
+    preBoardingAssignedManagerName ??
+    assignedManager?.emp_legal_full_name ??
+    (isPreBoardingLive ? "Assigned Manager" : activeHire.emp_reports_to_emp_id);
   const isPromotedRevoked =
     activeHire.emp_lifecycle_status === "ACTIVE" ||
     activeCandidate.pre_status === "PROMOTED_ACTIVE";
@@ -253,50 +264,65 @@ export function PreBoardingPortalShell({
             </Badge>
           </div>
 
-          {/* Right: In-Memory Candidate Session Switcher + Exact Top-Right HelpSheet (WCAG 3.2.6) */}
-          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-            <div className="hidden items-center sm:flex">
-              <label
-                htmlFor="preboarding-candidate-switcher-desktop"
-                className="sr-only"
+          {/* Right: Authenticated Candidate Pill (Live) or Preview Switcher + Exact Top-Right HelpSheet (WCAG 3.2.6) */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+            {isPreBoardingLive ? (
+              <div
+                aria-label="Signed-in pre-boarding account"
+                className="hidden items-center gap-2 rounded-lg border border-border-strong bg-surface-subtle/60 px-3 py-1.5 font-mono text-xs font-semibold text-foreground sm:inline-flex"
               >
-                Switch candidate pre-boarding session
-              </label>
-              <Select
-                items={switcherItems}
-                value={activeHire.pre_emp_id}
-                onValueChange={(value) => {
-                  if (value) handleCandidateSwitch(value);
-                }}
-              >
-                <SelectTrigger
-                  id="preboarding-candidate-switcher-desktop"
-                  aria-label="Candidate session switcher"
-                  className="min-h-11 w-56 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground md:w-64"
+                <User
+                  className="size-3.5 shrink-0 text-brand-teal"
+                  aria-hidden="true"
+                />
+                <span className="max-w-56 truncate">
+                  {activeHire.emp_personal_email}
+                </span>
+              </div>
+            ) : (
+              <div className="hidden items-center sm:flex">
+                <label
+                  htmlFor="preboarding-candidate-switcher-desktop"
+                  className="sr-only"
                 >
-                  <Users
-                    className="size-3.5 shrink-0 text-brand-teal"
-                    aria-hidden="true"
-                  />
-                  <SelectValue placeholder="Select candidate" />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  {preBoardingHires.map((hireItem) => (
-                    <SelectItem
-                      key={hireItem.pre_emp_id}
-                      value={hireItem.pre_emp_id}
-                    >
-                      {switcherItems[hireItem.pre_emp_id]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                  Switch candidate pre-boarding session
+                </label>
+                <Select
+                  items={switcherItems}
+                  value={activeHire.pre_emp_id}
+                  onValueChange={(value) => {
+                    if (value) handleCandidateSwitch(value);
+                  }}
+                >
+                  <SelectTrigger
+                    id="preboarding-candidate-switcher-desktop"
+                    aria-label="Candidate session switcher"
+                    className="min-h-11 w-56 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground md:w-64"
+                  >
+                    <Users
+                      className="size-3.5 shrink-0 text-brand-teal"
+                      aria-hidden="true"
+                    />
+                    <SelectValue placeholder="Select candidate" />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    {preBoardingHires.map((hireItem) => (
+                      <SelectItem
+                        key={hireItem.pre_emp_id}
+                        value={hireItem.pre_emp_id}
+                      >
+                        {switcherItems[hireItem.pre_emp_id]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             <SignOutButton
               label="Sign Out"
               variant="outline"
-              className="border-border-strong bg-card px-3 font-semibold text-foreground hover:bg-muted/60"
+              className="border-border-strong bg-card px-2.5 font-semibold text-foreground hover:bg-muted/60 sm:px-3"
             />
 
             {/* WCAG 3.2.6 Consistent Help in exact top-right slot */}
@@ -310,47 +336,49 @@ export function PreBoardingPortalShell({
         tabIndex={-1}
         className="mx-auto w-full max-w-5xl flex-1 scroll-mt-24 space-y-6 px-4 py-6 sm:px-6 sm:py-8"
       >
-        {/* Mobile Candidate Switcher (375px phones) */}
-        <div className="space-y-2 rounded-xl border border-border bg-card p-3.5 sm:hidden">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="preboarding-candidate-switcher-mobile"
-              className="text-xs font-semibold text-foreground"
+        {/* Mobile Candidate Switcher (375px phones — Preview Mode Only) */}
+        {!isPreBoardingLive && (
+          <div className="space-y-2 rounded-xl border border-border bg-card p-3.5 sm:hidden">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="preboarding-candidate-switcher-mobile"
+                className="text-xs font-semibold text-foreground"
+              >
+                Candidate Session Preview
+              </label>
+              <Badge
+                variant="secondary"
+                className="rounded-md border border-brand-teal/30 bg-brand-teal-subtle px-2 py-0.5 text-[10px] font-semibold text-accent-foreground"
+              >
+                Pre-Boarding Portal
+              </Badge>
+            </div>
+            <Select
+              items={switcherItems}
+              value={activeHire.pre_emp_id}
+              onValueChange={(value) => {
+                if (value) handleCandidateSwitch(value);
+              }}
             >
-              Candidate Session Preview
-            </label>
-            <Badge
-              variant="secondary"
-              className="rounded-md border border-brand-teal/30 bg-brand-teal-subtle px-2 py-0.5 text-[10px] font-semibold text-accent-foreground"
-            >
-              Pre-Boarding Portal
-            </Badge>
+              <SelectTrigger
+                id="preboarding-candidate-switcher-mobile"
+                className="min-h-11 w-full scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
+              >
+                <SelectValue placeholder="Select candidate" />
+              </SelectTrigger>
+              <SelectContent>
+                {preBoardingHires.map((hireItem) => (
+                  <SelectItem
+                    key={hireItem.pre_emp_id}
+                    value={hireItem.pre_emp_id}
+                  >
+                    {switcherItems[hireItem.pre_emp_id]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-          <Select
-            items={switcherItems}
-            value={activeHire.pre_emp_id}
-            onValueChange={(value) => {
-              if (value) handleCandidateSwitch(value);
-            }}
-          >
-            <SelectTrigger
-              id="preboarding-candidate-switcher-mobile"
-              className="min-h-11 w-full scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
-            >
-              <SelectValue placeholder="Select candidate" />
-            </SelectTrigger>
-            <SelectContent>
-              {preBoardingHires.map((hireItem) => (
-                <SelectItem
-                  key={hireItem.pre_emp_id}
-                  value={hireItem.pre_emp_id}
-                >
-                  {switcherItems[hireItem.pre_emp_id]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        )}
 
         {/* Live Feedback Banner */}
         <PortalFeedbackBanner notice={notice} />
@@ -546,7 +574,7 @@ export function PreBoardingPortalShell({
                         <span>
                           Unit:{" "}
                           <strong className="font-semibold text-foreground">
-                            {assignedUnit?.ou_name ?? activeHire.emp_ou_id}
+                            {resolvedUnitName}
                           </strong>
                         </span>
                       </span>
@@ -558,8 +586,7 @@ export function PreBoardingPortalShell({
                         <span>
                           Manager:{" "}
                           <strong className="font-semibold text-foreground">
-                            {assignedManager?.emp_legal_full_name ??
-                              activeHire.emp_reports_to_emp_id}
+                            {resolvedManagerName}
                           </strong>
                         </span>
                       </span>

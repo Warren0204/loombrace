@@ -1663,7 +1663,10 @@ export function OperationsPanel() {
                                     Emails, Zero Gov IDs)
                                   </span>
                                 </div>
-                                <pre className="overflow-x-auto rounded-lg border border-border bg-card p-3 font-mono text-[11px] leading-relaxed text-foreground">
+                                <pre
+                                  tabIndex={0}
+                                  className="overflow-x-auto rounded-lg border border-border bg-card p-3 font-mono text-[11px] leading-relaxed text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                >
                                   {job.obx_payload_json}
                                 </pre>
                               </div>

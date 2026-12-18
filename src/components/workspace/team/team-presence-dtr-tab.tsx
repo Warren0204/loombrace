@@ -555,7 +555,7 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
                         >
                           <StatusIcon className="size-3.5" aria-hidden="true" />
                           <span>{meta.label}</span>
-                          <span className="font-mono text-[10px] opacity-80">
+                          <span className="font-mono text-[10px]">
                             ({meta.code})
                           </span>
                         </Badge>

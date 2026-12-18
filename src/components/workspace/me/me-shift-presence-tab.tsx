@@ -393,7 +393,7 @@ export function MeShiftPresenceTab({ onNotify }: MeShiftPresenceTabProps) {
                 >
                   <CurrentStatusIcon className="size-3.5" aria-hidden="true" />
                   <span>{currentStatusMeta.label}</span>
-                  <span className="font-mono text-[10px] opacity-80">
+                  <span className="font-mono text-[10px]">
                     ({currentStatusMeta.code})
                   </span>
                 </Badge>

@@ -801,13 +801,13 @@ export function VaultDocumentPreview({
                 className="min-h-11 min-w-11 scroll-mt-24 gap-1 rounded-lg border-border-strong bg-card px-2.5 text-xs font-semibold text-foreground"
               >
                 <ZoomOut className="size-3.5" aria-hidden="true" />
-                <span>-</span>
+                <span aria-hidden="true">-</span>
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={resetTransform}
-                aria-label="Reset zoom to 100 percent and clear rotation"
+                aria-label={`${effectiveZoom}% — reset zoom to 100% and clear rotation`}
                 className="min-h-11 min-w-16 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 font-mono text-xs font-semibold tabular-nums text-foreground"
               >
                 {effectiveZoom}%
@@ -821,13 +821,13 @@ export function VaultDocumentPreview({
                 className="min-h-11 min-w-11 scroll-mt-24 gap-1 rounded-lg border-border-strong bg-card px-2.5 text-xs font-semibold text-foreground"
               >
                 <ZoomIn className="size-3.5" aria-hidden="true" />
-                <span>+</span>
+                <span aria-hidden="true">+</span>
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={rotateQuarterTurn}
-                aria-label={`Rotate image 90 degrees clockwise (currently ${effectiveRotation} degrees)`}
+                aria-label={`Rotate 90° clockwise (currently ${effectiveRotation}°)`}
                 className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
               >
                 <RotateCw className="size-3.5" aria-hidden="true" />

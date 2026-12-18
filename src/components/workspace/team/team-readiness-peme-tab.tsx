@@ -214,7 +214,10 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
               </DialogDescription>
             </DialogHeader>
 
-            <pre className="overflow-x-auto rounded-xl border border-border bg-surface-subtle p-4 font-mono text-[11px] leading-relaxed text-foreground">
+            <pre
+              tabIndex={0}
+              className="overflow-x-auto rounded-xl border border-border bg-surface-subtle p-4 font-mono text-[11px] leading-relaxed text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
               {JSON.stringify(pemeProbePayload, null, 2)}
             </pre>
 

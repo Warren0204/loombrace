@@ -15,6 +15,11 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import process from "node:process";
+import {
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { hashPassword, symmetricEncrypt } from "better-auth/crypto";
 import postgres from "postgres";
 
@@ -34,6 +39,151 @@ function canonicalJsonStringify(value) {
 
 function sha256Hex(payload) {
   return createHash("sha256").update(canonicalJsonStringify(payload)).digest("hex");
+}
+
+function sha256BufferHex(buffer) {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
+function escapePdfText(raw) {
+  return String(raw ?? "")
+    .replace(/[^\x20-\x7e]/g, " ")
+    .replace(/\\/g, "\\\\")
+    .replace(/\(/g, "\\(")
+    .replace(/\)/g, "\\)");
+}
+
+/**
+ * Generates a genuinely renderable, structurally valid `%PDF-1.4` document
+ * with Helvetica Type1 font, readable text content, valid xref offsets, and `%%EOF`.
+ */
+function buildRenderableSeedPdfBuffer(doc) {
+  const lines = [
+    "LOOMBRACE — VERIFIED 201 DOCUMENT ARCHIVE SAMPLE",
+    "======================================================================",
+    "",
+    `Document Title    : ${doc.title}`,
+    `Document ID       : ${doc.id}`,
+    `Template Code     : ${doc.tplCode}`,
+    `Category          : ${doc.category}`,
+    `Retention Class   : ${doc.retention} (until ${doc.retentionUntil})`,
+    `File Name         : ${doc.fileName}`,
+    "",
+    "Synthetic local/dev 201 record stored in private Cloudflare R2 storage.",
+    "Zero real personal data. Served strictly via 60-second pre-signed GET.",
+  ];
+
+  const contentLines = ["BT", "/F1 11 Tf", "48 740 Td", "16 TL"];
+  for (let i = 0; i < lines.length; i += 1) {
+    const safe = escapePdfText(lines[i]);
+    contentLines.push(i === 0 ? `(${safe}) Tj` : `T* (${safe}) Tj`);
+  }
+  contentLines.push("ET");
+  const streamData = contentLines.join("\n");
+
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [5 0 R] /Count 1 >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${Buffer.byteLength(streamData, "latin1")} >>\nstream\n${streamData}\nendstream`,
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>",
+  ];
+
+  const chunks = ["%PDF-1.4\n"];
+  const offsets = [0];
+  let byteOffset = Buffer.byteLength(chunks[0], "latin1");
+
+  for (let i = 0; i < objects.length; i += 1) {
+    offsets.push(byteOffset);
+    const entry = `${i + 1} 0 obj\n${objects[i]}\nendobj\n`;
+    chunks.push(entry);
+    byteOffset += Buffer.byteLength(entry, "latin1");
+  }
+
+  const xrefStart = byteOffset;
+  const xrefLines = [
+    `xref\n0 ${objects.length + 1}\n`,
+    "0000000000 65535 f \n",
+  ];
+  for (let i = 1; i <= objects.length; i += 1) {
+    xrefLines.push(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+  }
+  const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+
+  return Buffer.from(chunks.join("") + xrefLines.join("") + trailer, "latin1");
+}
+
+/**
+ * Generates a genuinely decodable 160x120 Baseline DCT JFIF JPEG (ITU-T T.81)
+ * with embedded COM metadata so Chromium decodes `naturalWidth === 160` and
+ * `naturalHeight === 120` cleanly with deterministic SHA-256 verification.
+ */
+function buildDecodableSeedJpegBuffer(doc) {
+  const commentBytes = Buffer.from(
+    `Loombrace Synthetic 201 Scan | ${doc.id} | ${doc.fileName}`,
+    "ascii"
+  );
+  const comLen = commentBytes.byteLength + 2;
+  const comHeader = Buffer.from([
+    0xff,
+    0xfe,
+    (comLen >> 8) & 0xff,
+    comLen & 0xff,
+  ]);
+
+  const soi = Buffer.from([0xff, 0xd8]);
+  // APP0 JFIF 1.01, 72x72 DPI
+  const app0 = Buffer.from([
+    0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01,
+    0x00, 0x48, 0x00, 0x48, 0x00, 0x00,
+  ]);
+  // DQT table 0 (8-bit precision, 64 quantization values)
+  const dqt = Buffer.concat([
+    Buffer.from([0xff, 0xdb, 0x00, 0x43, 0x00]),
+    Buffer.alloc(64, 0x08),
+  ]);
+  // SOF0 Baseline DCT: 8-bit, height=120 (0x0078), width=160 (0x00A0), 1 grayscale component
+  const sof0 = Buffer.from([
+    0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x78, 0x00, 0xa0, 0x01, 0x01, 0x11,
+    0x00,
+  ]);
+  // DHT DC table 0: single 1-bit code `0` -> symbol 0x00 (DC diff 0)
+  const dhtDc = Buffer.from([
+    0xff, 0xc4, 0x00, 0x14, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  ]);
+  // DHT AC table 0: single 1-bit code `0` -> symbol 0x00 (EOB)
+  const dhtAc = Buffer.from([
+    0xff, 0xc4, 0x00, 0x14, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  ]);
+  // SOS: 1 component (id=1, DC=0/AC=0), Ss=0, Se=63, Ah/Al=0
+  const sos = Buffer.from([
+    0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00,
+  ]);
+  // 160x120 / (8x8) = 300 MCUs * 2 zero bits (DC=0, EOB=0) = 600 zero bits = 75 bytes
+  const scanData = Buffer.alloc(75, 0x00);
+  const eoi = Buffer.from([0xff, 0xd9]);
+
+  return Buffer.concat([
+    soi,
+    app0,
+    comHeader,
+    commentBytes,
+    dqt,
+    sof0,
+    dhtDc,
+    dhtAc,
+    sos,
+    scanData,
+    eoi,
+  ]);
+}
+
+function redactStorageError(text) {
+  return String(text ?? "")
+    .replace(/X-Amz-Signature=[0-9a-f]+/gi, "X-Amz-Signature=[REDACTED]")
+    .replace(/X-Amz-Credential=[^&\s'"]+/gi, "X-Amz-Credential=[REDACTED]");
 }
 
 function addDaysIso(isoDate, days) {
@@ -2910,8 +3060,37 @@ async function main() {
         },
       ];
 
+      const cleanStorageSeedDocs = [];
+
       for (const doc of pass4bDocs) {
         const isHealthSpi = doc.category === "HEALTH_PEME";
+        const isCleanSeededBinary =
+          doc.av === "CLEAN" &&
+          Boolean(doc.storageKey) &&
+          Boolean(doc.fileName) &&
+          (doc.mimeType === "application/pdf" || doc.mimeType === "image/jpeg");
+
+        let effectiveFileBytes = doc.fileBytes;
+        let effectiveSha256 = doc.sha256;
+
+        if (isCleanSeededBinary) {
+          const binaryBuffer =
+            doc.mimeType === "image/jpeg"
+              ? buildDecodableSeedJpegBuffer(doc)
+              : buildRenderableSeedPdfBuffer(doc);
+          effectiveFileBytes = binaryBuffer.byteLength;
+          effectiveSha256 = sha256BufferHex(binaryBuffer);
+          cleanStorageSeedDocs.push({
+            id: doc.id,
+            storageKey: doc.storageKey,
+            mimeType: doc.mimeType,
+            fileName: doc.fileName,
+            buffer: binaryBuffer,
+            byteLength: effectiveFileBytes,
+            sha256: effectiveSha256,
+          });
+        }
+
         await tx`
           INSERT INTO public.employee_documents (
             doc_id,
@@ -2956,8 +3135,8 @@ async function main() {
             ${doc.storageKey},
             ${doc.fileName},
             ${doc.mimeType},
-            ${doc.fileBytes},
-            ${doc.sha256},
+            ${effectiveFileBytes},
+            ${effectiveSha256},
             ${doc.legalHold},
             ${doc.legalHoldReason},
             ${doc.legalHold ? memIdByKey.get("admin") : null}::uuid,
@@ -3117,6 +3296,7 @@ async function main() {
         groupCount: groupIdByCode.size,
         tenantAccountCount: tenantAccounts.length,
         employeeCount: empIdByKey.size,
+        cleanStorageSeedDocs,
       };
     });
 
@@ -3760,6 +3940,104 @@ async function main() {
       };
     });
 
+    // 4. Optional idempotent live R2 binary seeding for CLEAN seeded 201 documents
+    // (never uploads the quarantined INFECTED row; always syncs doc_file_bytes & doc_sha256_hash)
+    const s3Endpoint = process.env.S3_ENDPOINT?.trim() ?? "";
+    const s3Region = process.env.S3_REGION?.trim() || "auto";
+    const s3Bucket = process.env.S3_BUCKET?.trim() ?? "";
+    const s3AccessKeyId = process.env.S3_ACCESS_KEY_ID?.trim() ?? "";
+    const s3SecretAccessKey = process.env.S3_SECRET_ACCESS_KEY?.trim() ?? "";
+    const s3ForcePathStyle =
+      (process.env.S3_FORCE_PATH_STYLE ?? "false").trim().toLowerCase() ===
+      "true";
+
+    let r2SeedSummary = "skipped (S3_* not configured)";
+
+    if (
+      s3Endpoint &&
+      s3Bucket &&
+      s3AccessKeyId &&
+      s3SecretAccessKey &&
+      !s3SecretAccessKey.startsWith("change_me_")
+    ) {
+      const s3Client = new S3Client({
+        endpoint: s3Endpoint,
+        region: s3Region,
+        forcePathStyle: s3ForcePathStyle,
+        requestChecksumCalculation: "WHEN_REQUIRED",
+        responseChecksumValidation: "WHEN_REQUIRED",
+        credentials: {
+          accessKeyId: s3AccessKeyId,
+          secretAccessKey: s3SecretAccessKey,
+        },
+      });
+
+      let uploadedCount = 0;
+      let existingCount = 0;
+
+      try {
+        for (const item of seedSummary.cleanStorageSeedDocs) {
+          let needsUpload = true;
+          try {
+            const headRes = await s3Client.send(
+              new HeadObjectCommand({
+                Bucket: s3Bucket,
+                Key: item.storageKey,
+              })
+            );
+            if (Number(headRes.ContentLength ?? -1) === item.byteLength) {
+              needsUpload = false;
+              existingCount += 1;
+            }
+          } catch {
+            needsUpload = true;
+          }
+
+          if (needsUpload) {
+            await s3Client.send(
+              new PutObjectCommand({
+                Bucket: s3Bucket,
+                Key: item.storageKey,
+                Body: item.buffer,
+                ContentType: item.mimeType,
+                CacheControl: "no-store",
+              })
+            );
+            uploadedCount += 1;
+          }
+        }
+
+        // Synchronize doc_file_bytes + doc_sha256_hash even when HeadObjectCommand hit an existing object
+        await sql.begin(async (tx) => {
+          await tx`SELECT set_config('app.bypass_rls', 'off', true)`;
+          await tx`SELECT set_config('app.organization_id', ${seedSummary.orgId}, true)`;
+
+          for (const item of seedSummary.cleanStorageSeedDocs) {
+            await tx`
+              UPDATE public.employee_documents
+              SET
+                doc_file_bytes = ${item.byteLength},
+                doc_sha256_hash = ${item.sha256},
+                doc_updated_at = now()
+              WHERE doc_org_id = ${seedSummary.orgId}::uuid
+                AND doc_id = ${item.id}::uuid
+                AND doc_av_scan_status = 'CLEAN'
+                AND doc_status <> 'DISPOSED'
+                AND doc_storage_object_key = ${item.storageKey}
+            `;
+          }
+        });
+
+        r2SeedSummary = `${seedSummary.cleanStorageSeedDocs.length} CLEAN sample binaries synced in bucket=${s3Bucket} (${uploadedCount} uploaded, ${existingCount} existing; INFECTED skipped)`;
+      } catch (r2Err) {
+        throw new Error(
+          `R2 sample binary seed failed for bucket=${s3Bucket}: ${redactStorageError(r2Err?.message ?? r2Err)}`
+        );
+      } finally {
+        s3Client.destroy();
+      }
+    }
+
     process.stdout.write("\nDev role seed PASSED (idempotent):\n");
     process.stdout.write(
       `  Organization : CebuWave Operations Inc. (slug: cebuwave, org_id: ${seedSummary.orgId})\n`
@@ -3773,6 +4051,7 @@ async function main() {
     process.stdout.write(
       `  Live Data    : ${seedSummary.employeeCount} employees · shift_policies · shift_schedules · attendance_logs · break_logs · probation_templates/plans/evaluations · security_incidents · outbox_jobs · audit_logs\n`
     );
+    process.stdout.write(`  Vault R2     : ${r2SeedSummary}\n`);
     process.stdout.write(
       `  Dev Passphrase (all 7 accounts): "${DEV_PASSPHRASE}" (23 chars)\n\n`
     );
