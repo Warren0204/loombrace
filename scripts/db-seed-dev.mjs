@@ -202,6 +202,7 @@ const SELF_SERVICE_CAPABILITIES = [
   "self.dtr.request_correction",
   "self.vault.view_own",
   "self.probation.acknowledge",
+  "self.leave.manage",
 ];
 
 const PERMISSION_GROUP_SEEDS = [
@@ -228,6 +229,9 @@ const PERMISSION_GROUP_SEEDS = [
       "attendance.breaks.monitor",
       "attendance.dtr.resolve_reports",
       "attendance.shortened_meal.authorize",
+      "leave.policies.manage",
+      "leave.balances.adjust",
+      "leave.requests.approve",
       "onboarding.desk.manage",
       "onboarding.readiness.view_reports",
       "probation.recommendation.submit",
@@ -270,6 +274,9 @@ const PERMISSION_GROUP_SEEDS = [
       "attendance.breaks.monitor",
       "attendance.dtr.resolve_reports",
       "attendance.shortened_meal.authorize",
+      "leave.policies.manage",
+      "leave.balances.adjust",
+      "leave.requests.approve",
       "onboarding.desk.manage",
       "onboarding.readiness.view_reports",
       "probation.recommendation.submit",
@@ -306,6 +313,8 @@ const PERMISSION_GROUP_SEEDS = [
       "attendance.breaks.monitor",
       "attendance.dtr.resolve_reports",
       "attendance.shortened_meal.authorize",
+      "leave.balances.adjust",
+      "leave.requests.approve",
       "onboarding.desk.manage",
       "onboarding.readiness.view_reports",
       "probation.recommendation.submit",
@@ -333,6 +342,7 @@ const PERMISSION_GROUP_SEEDS = [
       "attendance.shifts.schedule",
       "attendance.breaks.monitor",
       "attendance.dtr.resolve_reports",
+      "leave.requests.approve",
       "onboarding.readiness.view_reports",
       "probation.recommendation.submit",
       ...SELF_SERVICE_CAPABILITIES,
@@ -1334,6 +1344,16 @@ async function main() {
         RETURNING emp_id
       `;
       empIdByKey.set("lourdes", lourdesEmp.emp_id);
+
+      // Ensure tenured staff have actual start dates (>= 12 months for PH SIL eligibility)
+      for (const tenuredKey of ["owner", "admin", "hrbp", "manager"]) {
+        await tx`
+          UPDATE public.employees
+          SET emp_actual_start_date = COALESCE(emp_actual_start_date, '2024-06-01'::date),
+              emp_updated_at = now()
+          WHERE emp_id = ${empIdByKey.get(tenuredKey)}::uuid
+        `;
+      }
 
       // Ensure Bea has an explicit actual start date matching her Day-150 probation track
       await tx`
@@ -3288,6 +3308,564 @@ async function main() {
           ${JSON.stringify(seededItPayload)}::jsonb
         )
         ON CONFLICT (itp_org_id, itp_ticket_ref) DO NOTHING
+      `;
+
+      // 8. Leave & Time-Off Policies, Balances, Immutable Ledger & Seed Requests
+      const leaveCycleYear = Number.parseInt(todayIso.slice(0, 4), 10);
+      const todayDateUtc = new Date(`${todayIso}T00:00:00Z`);
+      const daysUntilMonday = ((8 - todayDateUtc.getUTCDay()) % 7) || 7;
+      const candidateMonday = addDaysIso(todayIso, daysUntilMonday);
+      const candidateTuesday = addDaysIso(candidateMonday, 1);
+      const pendingStartIso =
+        candidateTuesday.slice(0, 4) === String(leaveCycleYear)
+          ? candidateMonday
+          : `${leaveCycleYear}-12-21`;
+      const pendingEndIso =
+        candidateTuesday.slice(0, 4) === String(leaveCycleYear)
+          ? candidateTuesday
+          : `${leaveCycleYear}-12-22`;
+
+      const leavePolicySeeds = [
+        {
+          id: "88888888-8888-4888-8888-000000002001",
+          code: "PH_SIL",
+          name: "Service Incentive Leave (SIL)",
+          category: "PH_SIL",
+          isPaid: true,
+          isStatutory: true,
+          annualDays: "5.00",
+          accrualMethod: "ANNUAL_GRANT",
+          maxCarryOver: "0.00",
+          convertible: true,
+          minTenure: 12,
+          reqAttachment: false,
+          medicalSpi: false,
+          allowHalfDay: true,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000002002",
+          code: "VACATION",
+          name: "Vacation Leave",
+          category: "VACATION",
+          isPaid: true,
+          isStatutory: false,
+          annualDays: "10.00",
+          accrualMethod: "MONTHLY_ACCRUAL",
+          maxCarryOver: "5.00",
+          convertible: false,
+          minTenure: 0,
+          reqAttachment: false,
+          medicalSpi: false,
+          allowHalfDay: true,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000002003",
+          code: "SICK",
+          name: "Sick Leave",
+          category: "SICK",
+          isPaid: true,
+          isStatutory: false,
+          annualDays: "10.00",
+          accrualMethod: "ANNUAL_GRANT",
+          maxCarryOver: "0.00",
+          convertible: false,
+          minTenure: 0,
+          reqAttachment: true,
+          medicalSpi: true,
+          allowHalfDay: true,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000002004",
+          code: "PH_MATERNITY",
+          name: "Expanded Maternity Leave",
+          category: "PH_MATERNITY",
+          isPaid: true,
+          isStatutory: true,
+          annualDays: "105.00",
+          accrualMethod: "STATUTORY_EVENT",
+          maxCarryOver: "0.00",
+          convertible: false,
+          minTenure: 0,
+          reqAttachment: true,
+          medicalSpi: true,
+          allowHalfDay: false,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000002005",
+          code: "PH_PATERNITY",
+          name: "Paternity Leave",
+          category: "PH_PATERNITY",
+          isPaid: true,
+          isStatutory: true,
+          annualDays: "7.00",
+          accrualMethod: "STATUTORY_EVENT",
+          maxCarryOver: "0.00",
+          convertible: false,
+          minTenure: 0,
+          reqAttachment: true,
+          medicalSpi: false,
+          allowHalfDay: false,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000002006",
+          code: "PH_SOLO_PARENT",
+          name: "Solo Parent Leave",
+          category: "PH_SOLO_PARENT",
+          isPaid: true,
+          isStatutory: true,
+          annualDays: "7.00",
+          accrualMethod: "ANNUAL_GRANT",
+          maxCarryOver: "0.00",
+          convertible: false,
+          minTenure: 6,
+          reqAttachment: true,
+          medicalSpi: false,
+          allowHalfDay: false,
+        },
+        {
+          id: "88888888-8888-4888-8888-000000002007",
+          code: "UNPAID_LWOP",
+          name: "Leave Without Pay (LWOP)",
+          category: "UNPAID_LWOP",
+          isPaid: false,
+          isStatutory: false,
+          annualDays: "0.00",
+          accrualMethod: "STATUTORY_EVENT",
+          maxCarryOver: "0.00",
+          convertible: false,
+          minTenure: 0,
+          reqAttachment: false,
+          medicalSpi: false,
+          allowHalfDay: true,
+        },
+      ];
+
+      const leavePolicyIdByCode = new Map();
+      for (const pol of leavePolicySeeds) {
+        const [lvpRow] = await tx`
+          INSERT INTO public.leave_policies (
+            lvp_id,
+            lvp_org_id,
+            lvp_code,
+            lvp_name,
+            lvp_category,
+            lvp_jurisdiction,
+            lvp_is_paid,
+            lvp_is_statutory,
+            lvp_annual_entitlement_days,
+            lvp_accrual_method,
+            lvp_max_carry_over_days,
+            lvp_is_convertible_to_cash,
+            lvp_min_tenure_months,
+            lvp_requires_attachment,
+            lvp_attachment_is_medical_spi,
+            lvp_allow_half_day,
+            lvp_is_active
+          )
+          VALUES (
+            ${pol.id}::uuid,
+            ${orgId}::uuid,
+            ${pol.code},
+            ${pol.name},
+            ${pol.category},
+            'PH',
+            ${pol.isPaid},
+            ${pol.isStatutory},
+            ${pol.annualDays},
+            ${pol.accrualMethod},
+            ${pol.maxCarryOver},
+            ${pol.convertible},
+            ${pol.minTenure},
+            ${pol.reqAttachment},
+            ${pol.medicalSpi},
+            ${pol.allowHalfDay},
+            true
+          )
+          ON CONFLICT (lvp_org_id, lvp_code) DO UPDATE SET
+            lvp_name = EXCLUDED.lvp_name,
+            lvp_annual_entitlement_days = EXCLUDED.lvp_annual_entitlement_days,
+            lvp_max_carry_over_days = EXCLUDED.lvp_max_carry_over_days,
+            lvp_is_convertible_to_cash = EXCLUDED.lvp_is_convertible_to_cash,
+            lvp_requires_attachment = EXCLUDED.lvp_requires_attachment,
+            lvp_attachment_is_medical_spi = EXCLUDED.lvp_attachment_is_medical_spi,
+            lvp_is_active = true,
+            lvp_updated_at = now()
+          RETURNING lvp_id
+        `;
+        leavePolicyIdByCode.set(pol.code, lvpRow.lvp_id);
+      }
+
+      // Seed Jeric's verified Medical SPI certificate document so his APPROVED Sick Leave
+      // demonstrates RA 10173 medical SPI isolation against PEOPLE_MANAGER
+      const jericMedCertDocId = "88888888-8888-4888-8888-000000001199";
+      await tx`
+        INSERT INTO public.employee_documents (
+          doc_id,
+          doc_org_id,
+          doc_emp_id,
+          doc_ou_id,
+          doc_title,
+          doc_category,
+          doc_is_health_spi,
+          doc_status,
+          doc_av_scan_status,
+          doc_retention_class,
+          doc_retention_until,
+          doc_file_name,
+          doc_mime_type,
+          doc_verified_by_mem_id,
+          doc_verified_at
+        )
+        VALUES (
+          ${jericMedCertDocId}::uuid,
+          ${orgId}::uuid,
+          ${jericEmpId}::uuid,
+          ${opsOu.ou_id}::uuid,
+          'Sick Leave Medical Certificate — Jeric Bautista',
+          'HEALTH_PEME',
+          true,
+          'VERIFIED',
+          'CLEAN',
+          'LABOR_DOLE_3Y',
+          '2029-12-31'::date,
+          'jeric-sick-leave-medcert.pdf',
+          'application/pdf',
+          ${memIdByKey.get("admin")}::uuid,
+          now()
+        )
+        ON CONFLICT (doc_id) DO NOTHING
+      `;
+
+      // Seed cycle-year leave_balances & idempotent non-PII ledger entries for active CebuWave staff
+      const activeLeaveStaff = [
+        { key: "owner", idx: 1, tenured: true },
+        { key: "admin", idx: 2, tenured: true },
+        { key: "hrbp", idx: 3, tenured: true },
+        { key: "manager", idx: 4, tenured: true },
+        { key: "employee", idx: 5, tenured: false },
+        { key: "jeric", idx: 6, tenured: true },
+        { key: "hannah", idx: 7, tenured: false },
+      ];
+
+      const balanceIdByKey = new Map();
+      const adminUsrId = userIdByKey.get("admin");
+
+      for (const staff of activeLeaveStaff) {
+        const empId = empIdByKey.get(staff.key);
+        const staffBalances = [
+          {
+            code: "PH_SIL",
+            slot: 1,
+            entitled: "5.00",
+            accrued: staff.tenured ? "5.00" : "0.00",
+            carried: "0.00",
+            used: "0.00",
+            pending: "0.00",
+            entryType: "ANNUAL_GRANT",
+          },
+          {
+            code: "VACATION",
+            slot: 2,
+            entitled: "10.00",
+            accrued: staff.tenured ? "10.00" : "6.00",
+            carried: staff.tenured ? "2.00" : "0.00",
+            used: "0.00",
+            pending:
+              staff.key === "employee"
+                ? "2.00"
+                : staff.key === "hannah"
+                  ? "1.00"
+                  : "0.00",
+            entryType: "MONTHLY_ACCRUAL",
+          },
+          {
+            code: "SICK",
+            slot: 3,
+            entitled: "10.00",
+            accrued: "10.00",
+            carried: "0.00",
+            used: staff.key === "jeric" ? "1.00" : "0.00",
+            pending: "0.00",
+            entryType: "ANNUAL_GRANT",
+          },
+          {
+            code: "UNPAID_LWOP",
+            slot: 4,
+            entitled: "0.00",
+            accrued: "0.00",
+            carried: "0.00",
+            used: "0.00",
+            pending: "0.00",
+            entryType: "ANNUAL_GRANT",
+          },
+        ];
+
+        for (const item of staffBalances) {
+          const lvpId = leavePolicyIdByCode.get(item.code);
+          const suffix = String(staff.idx * 10 + item.slot).padStart(4, "0");
+          const lvbSeedId = `88888888-8888-4888-8888-00000001${suffix}`;
+          const lvlSeedId = `88888888-8888-4888-8888-00000002${suffix}`;
+
+          await tx`
+            INSERT INTO public.leave_balances (
+              lvb_id,
+              lvb_org_id,
+              lvb_emp_id,
+              lvb_lvp_id,
+              lvb_cycle_year,
+              lvb_entitled_days,
+              lvb_accrued_days,
+              lvb_carried_over_days,
+              lvb_used_days,
+              lvb_pending_days,
+              lvb_monetized_days
+            )
+            VALUES (
+              ${lvbSeedId}::uuid,
+              ${orgId}::uuid,
+              ${empId}::uuid,
+              ${lvpId}::uuid,
+              ${leaveCycleYear},
+              ${item.entitled},
+              ${item.accrued},
+              ${item.carried},
+              ${item.used},
+              ${item.pending},
+              '0.00'
+            )
+            ON CONFLICT (lvb_org_id, lvb_emp_id, lvb_lvp_id, lvb_cycle_year) DO NOTHING
+          `;
+
+          const [resolvedBal] = await tx`
+            SELECT lvb_id FROM public.leave_balances
+            WHERE lvb_org_id = ${orgId}::uuid
+              AND lvb_emp_id = ${empId}::uuid
+              AND lvb_lvp_id = ${lvpId}::uuid
+              AND lvb_cycle_year = ${leaveCycleYear}
+            LIMIT 1
+          `;
+          balanceIdByKey.set(`${staff.key}:${item.code}`, resolvedBal.lvb_id);
+
+          if (Number(item.accrued) > 0) {
+            await tx`
+              INSERT INTO public.leave_ledger_entries (
+                lvl_id,
+                lvl_org_id,
+                lvl_lvb_id,
+                lvl_lvr_id,
+                lvl_entry_type,
+                lvl_delta_days,
+                lvl_actor_usr_id,
+                lvl_notes
+              )
+              VALUES (
+                ${lvlSeedId}::uuid,
+                ${orgId}::uuid,
+                ${resolvedBal.lvb_id}::uuid,
+                NULL,
+                ${item.entryType},
+                ${item.accrued},
+                ${adminUsrId}::uuid,
+                ${`${item.entryType}:${item.code}:${leaveCycleYear}`}
+              )
+              ON CONFLICT (lvl_id) DO NOTHING
+            `;
+          }
+        }
+      }
+
+      // Seed 3 deterministic leave_requests + matching non-PII immutable ledger rows:
+      // 1) Bea Navarro (Ops, reports to Rafael) — PENDING Vacation Leave (2.00d)
+      const beaReqId = "88888888-8888-4888-8888-000000003001";
+      await tx`
+        INSERT INTO public.leave_requests (
+          lvr_id,
+          lvr_org_id,
+          lvr_emp_id,
+          lvr_lvp_id,
+          lvr_cycle_year,
+          lvr_start_date,
+          lvr_end_date,
+          lvr_is_half_day,
+          lvr_half_day_slot,
+          lvr_requested_days,
+          lvr_is_paid_snapshot,
+          lvr_reason,
+          lvr_attachment_doc_id,
+          lvr_status
+        )
+        VALUES (
+          ${beaReqId}::uuid,
+          ${orgId}::uuid,
+          ${beaEmpId}::uuid,
+          ${leavePolicyIdByCode.get("VACATION")}::uuid,
+          ${leaveCycleYear},
+          ${pendingStartIso}::date,
+          ${pendingEndIso}::date,
+          false,
+          NULL,
+          '2.00',
+          true,
+          'Planned family travel outside Cebu City with advance shift handover completed.',
+          NULL,
+          'PENDING'
+        )
+        ON CONFLICT (lvr_id) DO NOTHING
+      `;
+      await tx`
+        INSERT INTO public.leave_ledger_entries (
+          lvl_id,
+          lvl_org_id,
+          lvl_lvb_id,
+          lvl_lvr_id,
+          lvl_entry_type,
+          lvl_delta_days,
+          lvl_actor_usr_id,
+          lvl_notes
+        )
+        VALUES (
+          '88888888-8888-4888-8888-000000004001'::uuid,
+          ${orgId}::uuid,
+          ${balanceIdByKey.get("employee:VACATION")}::uuid,
+          ${beaReqId}::uuid,
+          'REQUEST_HOLD',
+          '-2.00',
+          ${beaUsrId}::uuid,
+          ${`REQUEST_HOLD:VACATION:${pendingStartIso}..${pendingEndIso}`}
+        )
+        ON CONFLICT (lvl_id) DO NOTHING
+      `;
+
+      // 2) Jeric Bautista (Ops, reports to Rafael) — APPROVED Sick Leave today (Medical SPI wall + onApprovedLeave presence)
+      const jericReqId = "88888888-8888-4888-8888-000000003002";
+      await tx`
+        INSERT INTO public.leave_requests (
+          lvr_id,
+          lvr_org_id,
+          lvr_emp_id,
+          lvr_lvp_id,
+          lvr_cycle_year,
+          lvr_start_date,
+          lvr_end_date,
+          lvr_is_half_day,
+          lvr_half_day_slot,
+          lvr_requested_days,
+          lvr_is_paid_snapshot,
+          lvr_reason,
+          lvr_attachment_doc_id,
+          lvr_status,
+          lvr_reviewed_by_usr_id,
+          lvr_reviewed_at,
+          lvr_decision_notes
+        )
+        VALUES (
+          ${jericReqId}::uuid,
+          ${orgId}::uuid,
+          ${jericEmpId}::uuid,
+          ${leavePolicyIdByCode.get("SICK")}::uuid,
+          ${leaveCycleYear},
+          ${todayIso}::date,
+          ${todayIso}::date,
+          false,
+          NULL,
+          '1.00',
+          true,
+          'Approved medical rest day with HR-verified clinic certificate on file.',
+          ${jericMedCertDocId}::uuid,
+          'APPROVED',
+          ${adminUsrId}::uuid,
+          now(),
+          'Verified with HR medical SPI isolation intact.'
+        )
+        ON CONFLICT (lvr_id) DO UPDATE SET
+          lvr_start_date = EXCLUDED.lvr_start_date,
+          lvr_end_date = EXCLUDED.lvr_end_date,
+          lvr_attachment_doc_id = EXCLUDED.lvr_attachment_doc_id,
+          lvr_updated_at = now()
+      `;
+      await tx`
+        INSERT INTO public.leave_ledger_entries (
+          lvl_id,
+          lvl_org_id,
+          lvl_lvb_id,
+          lvl_lvr_id,
+          lvl_entry_type,
+          lvl_delta_days,
+          lvl_actor_usr_id,
+          lvl_notes
+        )
+        VALUES (
+          '88888888-8888-4888-8888-000000004002'::uuid,
+          ${orgId}::uuid,
+          ${balanceIdByKey.get("jeric:SICK")}::uuid,
+          ${jericReqId}::uuid,
+          'REQUEST_DEDUCT',
+          '-1.00',
+          ${adminUsrId}::uuid,
+          'REQUEST_DEDUCT:APPROVED:SICK'
+        )
+        ON CONFLICT (lvl_id) DO NOTHING
+      `;
+
+      // 3) Hannah Ocampo (Finance OU) — PENDING Vacation Leave (proves Scoped HRBP OU confinement)
+      const hannahReqId = "88888888-8888-4888-8888-000000003003";
+      await tx`
+        INSERT INTO public.leave_requests (
+          lvr_id,
+          lvr_org_id,
+          lvr_emp_id,
+          lvr_lvp_id,
+          lvr_cycle_year,
+          lvr_start_date,
+          lvr_end_date,
+          lvr_is_half_day,
+          lvr_half_day_slot,
+          lvr_requested_days,
+          lvr_is_paid_snapshot,
+          lvr_reason,
+          lvr_attachment_doc_id,
+          lvr_status
+        )
+        VALUES (
+          ${hannahReqId}::uuid,
+          ${orgId}::uuid,
+          ${hannahEmpId}::uuid,
+          ${leavePolicyIdByCode.get("VACATION")}::uuid,
+          ${leaveCycleYear},
+          ${pendingStartIso}::date,
+          ${pendingStartIso}::date,
+          false,
+          NULL,
+          '1.00',
+          true,
+          'Personal errand day after Finance monthly reconciliation.',
+          NULL,
+          'PENDING'
+        )
+        ON CONFLICT (lvr_id) DO NOTHING
+      `;
+      await tx`
+        INSERT INTO public.leave_ledger_entries (
+          lvl_id,
+          lvl_org_id,
+          lvl_lvb_id,
+          lvl_lvr_id,
+          lvl_entry_type,
+          lvl_delta_days,
+          lvl_actor_usr_id,
+          lvl_notes
+        )
+        VALUES (
+          '88888888-8888-4888-8888-000000004003'::uuid,
+          ${orgId}::uuid,
+          ${balanceIdByKey.get("hannah:VACATION")}::uuid,
+          ${hannahReqId}::uuid,
+          'REQUEST_HOLD',
+          '-1.00',
+          ${adminUsrId}::uuid,
+          ${`REQUEST_HOLD:VACATION:${pendingStartIso}..${pendingStartIso}`}
+        )
+        ON CONFLICT (lvl_id) DO NOTHING
       `;
 
       return {

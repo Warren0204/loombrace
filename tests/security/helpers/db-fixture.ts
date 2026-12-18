@@ -27,6 +27,7 @@ const SELF_SERVICE_CAPS = [
   "self.dtr.request_correction",
   "self.vault.view_own",
   "self.probation.acknowledge",
+  "self.leave.manage",
 ];
 
 const OWNER_CAPS = [
@@ -45,6 +46,9 @@ const OWNER_CAPS = [
   "attendance.breaks.monitor",
   "attendance.dtr.resolve_reports",
   "attendance.shortened_meal.authorize",
+  "leave.policies.manage",
+  "leave.balances.adjust",
+  "leave.requests.approve",
   "onboarding.desk.manage",
   "onboarding.readiness.view_reports",
   "probation.recommendation.submit",
@@ -81,6 +85,8 @@ const SCOPED_HRBP_CAPS = [
   "attendance.breaks.monitor",
   "attendance.dtr.resolve_reports",
   "attendance.shortened_meal.authorize",
+  "leave.balances.adjust",
+  "leave.requests.approve",
   "onboarding.desk.manage",
   "onboarding.readiness.view_reports",
   "probation.recommendation.submit",
@@ -101,6 +107,7 @@ const MANAGER_CAPS = [
   "attendance.shifts.schedule",
   "attendance.breaks.monitor",
   "attendance.dtr.resolve_reports",
+  "leave.requests.approve",
   "onboarding.readiness.view_reports",
   "probation.recommendation.submit",
   ...SELF_SERVICE_CAPS,
@@ -1208,25 +1215,41 @@ export async function teardownSecurityTestFixture(
         fixture.createdUserIds.length > 0
       ) {
         await tx`ALTER TABLE public.audit_logs DISABLE TRIGGER trg_audit_logs_immutable`;
+        await tx`ALTER TABLE public.leave_ledger_entries DISABLE TRIGGER trg_leave_ledger_immutable`;
         if (fixture.createdOrgIds.length > 0) {
+          await tx`DELETE FROM public.leave_ledger_entries WHERE lvl_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.audit_logs WHERE aud_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
         }
         if (fixture.createdUserIds.length > 0) {
           await tx`DELETE FROM public.audit_logs WHERE aud_actor_usr_id = ANY(${fixture.createdUserIds}::uuid[])`;
         }
+        await tx`ALTER TABLE public.leave_ledger_entries ENABLE TRIGGER trg_leave_ledger_immutable`;
         await tx`ALTER TABLE public.audit_logs ENABLE TRIGGER trg_audit_logs_immutable`;
 
-        const [triggerInsideTx] = await tx`
-          SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_audit_logs_immutable' LIMIT 1
+        const triggerRowsInsideTx = await tx`
+          SELECT tgname, tgenabled
+          FROM pg_trigger
+          WHERE tgname IN ('trg_audit_logs_immutable', 'trg_leave_ledger_immutable')
         `;
-        if (!triggerInsideTx || triggerInsideTx.tgenabled !== "O") {
-          throw new Error(
-            `Expected trg_audit_logs_immutable tgenabled='O' after teardown, got '${String(triggerInsideTx?.tgenabled)}'.`
-          );
+        const triggerMapInsideTx = new Map(
+          triggerRowsInsideTx.map((row) => [row.tgname, row.tgenabled])
+        );
+        for (const tgName of [
+          "trg_audit_logs_immutable",
+          "trg_leave_ledger_immutable",
+        ]) {
+          if (triggerMapInsideTx.get(tgName) !== "O") {
+            throw new Error(
+              `Expected ${tgName} tgenabled='O' after teardown, got '${String(triggerMapInsideTx.get(tgName))}'.`
+            );
+          }
         }
       }
 
       for (const orgId of fixture.createdOrgIds) {
+        await tx`DELETE FROM public.leave_requests WHERE lvr_org_id = ${orgId}::uuid`;
+        await tx`DELETE FROM public.leave_balances WHERE lvb_org_id = ${orgId}::uuid`;
+        await tx`DELETE FROM public.leave_policies WHERE lvp_org_id = ${orgId}::uuid`;
         await tx`DELETE FROM public.employee_evaluations WHERE evl_org_id = ${orgId}::uuid`;
         await tx`DELETE FROM public.probation_plans WHERE ppl_org_id = ${orgId}::uuid`;
         await tx`DELETE FROM public.probation_templates WHERE prb_org_id = ${orgId}::uuid`;
@@ -1256,14 +1279,24 @@ export async function teardownSecurityTestFixture(
       }
     });
 
-    // Post-commit verification: trigger enabled ('O'), 0 orphan test orgs, 0 orphan audit rows
-    const [triggerRow] = await rawSql`
-      SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_audit_logs_immutable' LIMIT 1
+    // Post-commit verification: triggers enabled ('O'), 0 orphan test orgs, 0 orphan audit/ledger rows
+    const postTriggers = await rawSql`
+      SELECT tgname, tgenabled
+      FROM pg_trigger
+      WHERE tgname IN ('trg_audit_logs_immutable', 'trg_leave_ledger_immutable')
     `;
-    if (!triggerRow || triggerRow.tgenabled !== "O") {
-      throw new Error(
-        `Post-teardown check failed: trg_audit_logs_immutable tgenabled='${String(triggerRow?.tgenabled)}' (expected 'O').`
-      );
+    const postTriggerMap = new Map(
+      postTriggers.map((row) => [row.tgname, row.tgenabled])
+    );
+    for (const tgName of [
+      "trg_audit_logs_immutable",
+      "trg_leave_ledger_immutable",
+    ]) {
+      if (postTriggerMap.get(tgName) !== "O") {
+        throw new Error(
+          `Post-teardown check failed: ${tgName} tgenabled='${String(postTriggerMap.get(tgName))}' (expected 'O').`
+        );
+      }
     }
 
     if (fixture.createdOrgIds.length > 0) {

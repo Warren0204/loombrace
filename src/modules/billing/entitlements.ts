@@ -22,6 +22,7 @@ import {
   employeeEvaluations,
   probationPlans,
 } from "@/db/schema/06-probation-compliance";
+import { leaveRequests } from "@/db/schema/07-leave";
 import {
   withSuperadminContext,
   withSystemCronContext,
@@ -558,6 +559,17 @@ export async function runExpiredTrialArchivePurge(
         .where(eq(itProvisioningTickets.itpOrgId, orgId));
 
       // 3. Scrub esign_envelopes snapshots/signatures (respecting chk_esg_signed_requires_consent_and_hash)
+      //    and scrub free-text PII on leave_requests (preserving immutable ledger FK references)
+      await tx
+        .update(leaveRequests)
+        .set({
+          lvrReason: "[PURGED_EXPIRED_TRIAL_ARCHIVE]",
+          lvrDecisionNotes: null,
+          lvrAttachmentDocId: null,
+          lvrUpdatedAt: sql`now()`,
+        })
+        .where(eq(leaveRequests.lvrOrgId, orgId));
+
       await tx
         .update(esignEnvelopes)
         .set({

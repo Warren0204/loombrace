@@ -20,7 +20,7 @@ export const utcTimestamp = (columnName: string) =>
   timestamp(columnName, { withTimezone: true, precision: 3 });
 
 /**
- * Standard tenant-isolation RLS policy applied to all 23 tenant-scoped tables.
+ * Standard tenant-isolation RLS policy applied to all 27 tenant-scoped tables.
  * Enforces strict default-deny unless `app.bypass_rls = 'on'` (superadmin context)
  * or `app.organization_id` matches the row's organization UUID column.
  */
@@ -224,4 +224,42 @@ export const outboxStatusEnum = pgEnum("enum_obx_status", [
   "FAILED_RETRY",
   "DEAD_LETTER",
   "QUOTA_EXCEEDED",
+]);
+
+export const leaveCategoryEnum = pgEnum("enum_lvp_category", [
+  "PH_SIL",
+  "VACATION",
+  "SICK",
+  "PH_MATERNITY",
+  "PH_PATERNITY",
+  "PH_SOLO_PARENT",
+  "PH_VAWC",
+  "PH_MAGNA_CARTA",
+  "UNPAID_LWOP",
+  "GLOBAL_PTO",
+  "OTHER",
+]);
+
+export const leaveAccrualMethodEnum = pgEnum("enum_lvp_accrual_method", [
+  "ANNUAL_GRANT",
+  "MONTHLY_ACCRUAL",
+  "STATUTORY_EVENT",
+]);
+
+export const leaveRequestStatusEnum = pgEnum("enum_lvr_status", [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "CANCELLED",
+]);
+
+export const leaveLedgerTypeEnum = pgEnum("enum_lvl_entry_type", [
+  "ANNUAL_GRANT",
+  "MONTHLY_ACCRUAL",
+  "CARRY_OVER",
+  "REQUEST_HOLD",
+  "REQUEST_RELEASE",
+  "REQUEST_DEDUCT",
+  "SIL_MONETIZATION",
+  "HR_ADJUSTMENT",
 ]);

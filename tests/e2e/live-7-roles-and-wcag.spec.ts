@@ -11,6 +11,7 @@ const BLOCKED_INTERNAL_PREBOARDING_LINKS = [
   "/dashboard",
   "/roster",
   "/operations",
+  "/leave",
   "/vault",
   "/governance",
   "/compliance",
@@ -47,6 +48,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       "/governance",
       "/roster",
       "/operations",
+      "/leave",
       "/onboarding",
       "/probation",
       "/compliance",
@@ -57,6 +59,31 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       await assertTopRightHelpSheet(page, `ORG_OWNER ${route}`);
       await assertZeroAxeViolations(page, `ORG_OWNER ${route}`);
     }
+
+    // /leave — scan all 3 HR Leave Administration tabs with axe WCAG 2.2 AA
+    await page.goto("/leave", { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByRole("heading", { name: /Leave & Time-Off Administration/i })
+    ).toBeVisible();
+    await expect(page.getByText("Bea Navarro").first()).toBeVisible();
+    await expect(page.getByText("Hannah Ocampo").first()).toBeVisible();
+    await assertZeroAxeViolations(page, "ORG_OWNER /leave Approvals tab");
+
+    await page.getByRole("tab", { name: /Balances & PH SIL/i }).click();
+    await expect(
+      page.getByRole("heading", {
+        name: /Scoped Employee Leave Balances/i,
+      })
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, "ORG_OWNER /leave Balances tab");
+
+    await page.getByRole("tab", { name: /Leave Policies/i }).click();
+    await expect(
+      page.getByRole("heading", {
+        name: /Leave Policies & Philippine Statutory Floors/i,
+      })
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, "ORG_OWNER /leave Policies tab");
 
     // /vault — verify live R2 RAM-only inline & full-screen PDF + JPEG preview overlays
     await page.goto("/vault", { waitUntil: "domcontentloaded" });
@@ -237,6 +264,22 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     await assertTopRightHelpSheet(page, "PEOPLE_ADMIN Scoped /vault");
     await assertZeroAxeViolations(page, "PEOPLE_ADMIN Scoped /vault");
 
+    // /leave — Scoped HRBP sees Operations staff, excludes Finance OU (Hannah Ocampo), and sees read-only policy notice
+    await page.goto("/leave", { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByRole("heading", { name: /Leave & Time-Off Administration/i })
+    ).toBeVisible();
+    await expect(page.getByText("Bea Navarro").first()).toBeVisible();
+    const scopedLeaveText = await page.getByRole("main").innerText();
+    expect(scopedLeaveText).not.toContain("Hannah Ocampo");
+    await assertZeroAxeViolations(page, "PEOPLE_ADMIN Scoped /leave Approvals");
+
+    await page.getByRole("tab", { name: /Leave Policies/i }).click();
+    await expect(
+      page.getByText(/403_GLOBAL_POLICY_READ_ONLY/i).first()
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, "PEOPLE_ADMIN Scoped /leave Policies");
+
     // Access guards on /dashboard, /governance, and /superadmin
     for (const blockedRoute of ["/dashboard", "/governance"] as const) {
       await page.goto(blockedRoute, { waitUntil: "domcontentloaded" });
@@ -276,13 +319,27 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     await expect(page.getByText("Rafael Mendoza").first()).toBeVisible();
     await expect(page.locator("#workspace-member-switcher")).toHaveCount(0);
 
-    // Reporting-tree roster includes Bea Navarro, excludes Finance OU Hannah Ocampo
+    // Reporting-tree roster includes Bea Navarro, excludes Finance OU Hannah Ocampo, and shows non-PII On Leave pill
     await expect(page.getByText("Bea Navarro").first()).toBeVisible();
+    await expect(page.getByText("On Leave").first()).toBeVisible();
     const teamText = await page.getByRole("main").innerText();
     expect(teamText).not.toContain("Hannah Ocampo");
+    expect(teamText).not.toContain("jeric-sick-leave-medcert.pdf");
 
     await assertTopRightHelpSheet(page, "PEOPLE_MANAGER /team");
     await assertZeroAxeViolations(page, "PEOPLE_MANAGER /team presence");
+
+    // Leave Approvals tab (reporting-tree scoped + RA 10173 Medical SPI isolation)
+    await page.getByRole("tab", { name: /Leave Approvals/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /Reporting-Tree Leave Approvals/i })
+    ).toBeVisible();
+    await expect(page.getByText("Bea Navarro").first()).toBeVisible();
+    await expect(page.getByText(/Medical SPI Isolated/i).first()).toBeVisible();
+    const teamLeaveText = await page.getByRole("main").innerText();
+    expect(teamLeaveText).not.toContain("Hannah Ocampo");
+    expect(teamLeaveText).not.toContain("jeric-sick-leave-medcert.pdf");
+    await assertZeroAxeViolations(page, "PEOPLE_MANAGER /team Leave Approvals");
 
     // Non-SPI onboarding readiness + PEME Health Wall (403)
     await page.getByRole("tab", { name: /Readiness & PEME Wall/i }).click();
@@ -314,6 +371,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
 
     // Blocked internal & superadmin routes
     for (const blockedRoute of [
+      "/leave",
       "/vault",
       "/onboarding",
       "/governance",
@@ -362,6 +420,24 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     await assertTopRightHelpSheet(page, "EMPLOYEE /me");
     await assertZeroAxeViolations(page, "EMPLOYEE /me shift tab");
 
+    // Leave & Time Off self-service tab + Request Leave sheet
+    await page.getByRole("tab", { name: /Leave & Time Off/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /My Leave Balances/i })
+    ).toBeVisible();
+    const requestLeaveBtn = page.getByRole("button", {
+      name: /Request Leave/i,
+    });
+    await expect(requestLeaveBtn).toBeVisible();
+    await assertZeroAxeViolations(page, "EMPLOYEE /me leave tab");
+
+    await requestLeaveBtn.click();
+    await expect(
+      page.getByRole("heading", { name: /Request Leave & Time Off/i })
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, "EMPLOYEE /me Request Leave sheet");
+    await page.keyboard.press("Escape");
+
     // Personal 201 Vault + RAM-only R2 preview overlay
     await page.getByRole("tab", { name: /My 201 Files & E-Sign/i }).click();
     await expect(
@@ -401,6 +477,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
 
     // Blocked privileged routes
     for (const blockedRoute of [
+      "/leave",
       "/team",
       "/vault",
       "/roster",
@@ -507,6 +584,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     for (const apiPath of [
       "/api/workspace/state",
       "/api/workspace/presence",
+      "/api/workspace/leave/state",
     ] as const) {
       const apiRes = await page.request.get(apiPath);
       expect(apiRes.status()).toBe(403);

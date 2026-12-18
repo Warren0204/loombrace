@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  CalendarOff,
   CheckCircle2,
   CircleOff,
   Clock,
@@ -196,6 +197,7 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
           ouName: unitById.get(emp.emp_ou_id)?.ou_name ?? "Headquarters",
           relationship: rel,
           statusCode: mapOperationalPresenceCode(record.att_presence_status),
+          onApprovedLeave: Boolean(record.onApprovedLeave),
           expectedReturnAt: record.att_expected_return_local,
           overbreakMins: record.att_overbreak_mins,
           shiftLabel: record.shf_label,
@@ -559,6 +561,19 @@ export function TeamPresenceDtrTab({ onNotify }: TeamPresenceDtrTabProps) {
                             ({meta.code})
                           </span>
                         </Badge>
+
+                        {row.onApprovedLeave && (
+                          <Badge
+                            variant="secondary"
+                            className="gap-1.5 rounded-full border border-status-meal-border bg-status-meal-bg px-2.5 py-0.5 text-xs font-semibold text-status-meal-fg"
+                          >
+                            <CalendarOff
+                              className="size-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>On Leave</span>
+                          </Badge>
+                        )}
 
                         {row.expectedReturnAt && (
                           <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-foreground">

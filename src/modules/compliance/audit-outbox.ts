@@ -309,6 +309,10 @@ function buildEmailMessageFromOutboxJob(
       "Loombrace Probation Escalation: Day-150 Statutory Review",
     RETENTION_DISPOSAL_REVIEW_NOTICE:
       "Loombrace Compliance Notice: 201 Retention Disposal Review",
+    LEAVE_REQUEST_SUBMITTED_NOTICE:
+      "Loombrace Leave Notice: New Leave Request Pending Review",
+    LEAVE_DECISION_NOTICE:
+      "Loombrace Leave Notice: Leave Request Status Updated",
   };
 
   const subject =

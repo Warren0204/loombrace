@@ -120,6 +120,18 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       );
     }
 
+    // Leave & Time Off tab at 375px mobile width (>=44x44px Request Leave CTA, zero overflow, zero axe)
+    await page.getByRole("tab", { name: /Leave & Time Off/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /My Leave Balances/i })
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page, "375px EMPLOYEE /me leave tab");
+    await assertPrimaryTouchTarget(
+      page.getByRole("button", { name: /Request Leave/i }),
+      "375px /me Request Leave CTA"
+    );
+    await assertZeroAxeViolations(page, "375px EMPLOYEE /me leave tab");
+
     await assertZeroBrowserStorage(page, "375px EMPLOYEE /me");
 
     // SEC-15 Cache-Control headers on live authenticated workspace endpoints
@@ -127,6 +139,7 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       "/api/auth/session-context",
       "/api/workspace/state",
       "/api/workspace/presence",
+      "/api/workspace/leave/state",
     ] as const) {
       const res = await page.request.get(endpoint);
       expect(res.status()).toBe(200);

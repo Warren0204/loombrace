@@ -52,6 +52,7 @@ export type WorkspaceShellRoute =
   | "/governance"
   | "/roster"
   | "/operations"
+  | "/leave"
   | "/team"
   | "/me"
   | "/setup";
@@ -72,6 +73,7 @@ export type WorkspaceNavIconKey =
   | "governance"
   | "roster"
   | "operations"
+  | "leave"
   | "team"
   | "me"
   | "setup";
@@ -977,6 +979,21 @@ export function getAuthorizedSidebarNav(
     });
   }
 
+  if (
+    actor.capabilities.has("leave.balances.adjust") ||
+    actor.capabilities.has("vault.documents.verify")
+  ) {
+    items.push({
+      href: "/leave",
+      label: "Leave & Time Off",
+      description: actor.isGlobalScope
+        ? "Approvals, accruals & PH SIL"
+        : "OU leave approvals & balances",
+      iconKey: "leave",
+      badgeText: actor.isOuScopedHr ? "OU" : undefined,
+    });
+  }
+
   if (actor.capabilities.has("team.floor.view")) {
     items.push({
       href: "/team",
@@ -1060,6 +1077,9 @@ function normalizeShellRoute(pathname: string): WorkspaceShellRoute | null {
   }
   if (clean === "/operations" || clean.startsWith("/operations/")) {
     return "/operations";
+  }
+  if (clean === "/leave" || clean.startsWith("/leave/")) {
+    return "/leave";
   }
   if (clean === "/team" || clean.startsWith("/team/")) {
     return "/team";
@@ -1356,6 +1376,26 @@ export function evaluateRouteAccess(
     }
     return deny(
       `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks operations.floor.view capability for /operations.`
+    );
+  }
+
+  if (route === "/leave") {
+    if (
+      actor.capabilities.has("leave.balances.adjust") ||
+      actor.capabilities.has("vault.documents.verify")
+    ) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/leave",
+        mode: actor.isGlobalScope ? "STANDARD" : "ASSIGNED_OU_PREVIEW",
+        reason: actor.isGlobalScope
+          ? `${actor.grp_code} authorized for tenant-wide Leave & Time-Off Administration (/leave).`
+          : `${actor.grp_code} authorized for OU-scoped Leave & Time-Off Administration (${actor.primaryOuPath}; global leave policies read-only).`,
+      };
+    }
+    return deny(
+      `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks HR leave administration authority for /leave.`
     );
   }
 

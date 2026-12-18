@@ -8,6 +8,7 @@ import {
   shiftPolicies,
   shiftSchedules,
 } from "@/db/schema/05-attendance";
+import { leavePolicies, leaveRequests } from "@/db/schema/07-leave";
 import { withTenantContext } from "@/db/tenant-context";
 import {
   assertNotSelfApproval,
@@ -32,6 +33,12 @@ import {
   publishPresenceEvent,
   resolveRuntimeRealtimeMode,
 } from "@/lib/providers/realtime";
+import {
+  enumerateIsoDatesInRange,
+  fromDayCents,
+  toDayCents,
+  usesCalendarDayCounting,
+} from "@/lib/workspace/leave-engine";
 import {
   buildSpiStrippedPresenceDto,
   evaluateWorkspaceShiftGuardrails,
@@ -93,6 +100,7 @@ export interface OperationalPresenceRowDto {
     | "SHORT_BREAK_PAID"
     | null;
   readonly brk_planned_mins: number | null;
+  readonly onApprovedLeave: boolean;
   readonly att_last_updated_utc: string;
 }
 
@@ -1564,8 +1572,15 @@ export async function listOperationalPresence(
 
   return withTenantContext(orgId, async (tx) => {
     const serverNow = await queryServerNowUtc(tx);
-    const [empRows, unitRows, attRows, brkRows, schRows, [defaultPolicy]] =
-      await Promise.all([
+    const [
+      empRows,
+      unitRows,
+      attRows,
+      brkRows,
+      schRows,
+      [defaultPolicy],
+      approvedLeaveRows,
+    ] = await Promise.all([
         tx
           .select({
             empId: employees.empId,
@@ -1618,6 +1633,19 @@ export async function listOperationalPresence(
             )
           )
           .limit(1),
+        tx
+          .select({
+            lvrEmpId: leaveRequests.lvrEmpId,
+            lvrStartDate: leaveRequests.lvrStartDate,
+            lvrEndDate: leaveRequests.lvrEndDate,
+          })
+          .from(leaveRequests)
+          .where(
+            and(
+              eq(leaveRequests.lvrOrgId, orgId),
+              eq(leaveRequests.lvrStatus, "APPROVED")
+            )
+          ),
       ]);
 
     const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
@@ -1670,6 +1698,16 @@ export async function listOperationalPresence(
       defaultPolicy?.polName ?? "Day Operations Shift (09:00–18:00)"
     );
 
+    const approvedLeavesByEmpId = new Map<
+      string,
+      Array<{ readonly lvrStartDate: string; readonly lvrEndDate: string }>
+    >();
+    for (const lv of approvedLeaveRows) {
+      const bucket = approvedLeavesByEmpId.get(lv.lvrEmpId) ?? [];
+      bucket.push(lv);
+      approvedLeavesByEmpId.set(lv.lvrEmpId, bucket);
+    }
+
     const records: OperationalPresenceRowDto[] = visibleEmployees.map((emp) => {
       const att = latestAttByEmpId.get(emp.empId);
       const sch = latestSchByEmpId.get(emp.empId);
@@ -1680,6 +1718,12 @@ export async function listOperationalPresence(
         sch?.shfIanaTimezone ??
         emp.empWorkTimezone ??
         ctx.activeOrg!.orgDefaultTimezone;
+      const localTodayIso = formatUtcDateToLocalDateIso(serverNow, tz);
+      const empLeaves = approvedLeavesByEmpId.get(emp.empId) ?? [];
+      const onApprovedLeave = empLeaves.some(
+        (lv) =>
+          lv.lvrStartDate <= localTodayIso && lv.lvrEndDate >= localTodayIso
+      );
 
       const schLabel = sch
         ? `${sch.shfName} (${formatUtcDateToLocalHhMm(sch.shfStartAtUtc, tz)}–${formatUtcDateToLocalHhMm(sch.shfEndAtUtc, tz)})`
@@ -1695,8 +1739,7 @@ export async function listOperationalPresence(
         ouName: unit?.ouName ?? "Operations",
         shf_id: sch?.shfId ?? defaultPolicy?.polId ?? "default-shift",
         shf_label: schLabel,
-        att_shift_date:
-          att?.attShiftDate ?? formatUtcDateToLocalDateIso(serverNow, tz),
+        att_shift_date: att?.attShiftDate ?? localTodayIso,
         att_iana_timezone: tz,
         att_presence_status: att?.attPresenceStatus ?? "OFF_SHIFT",
         att_expected_return_local: att?.attExpectedReturnAt
@@ -1706,6 +1749,7 @@ export async function listOperationalPresence(
         brk_active_id: activeBrk?.brkId ?? null,
         brk_type: activeBrk?.brkType ?? null,
         brk_planned_mins: activeBrk?.brkPlannedDurationMins ?? null,
+        onApprovedLeave,
         att_last_updated_utc: (att?.attUpdatedAt ?? serverNow).toISOString(),
       };
     });
@@ -2024,16 +2068,37 @@ export async function exportPayrollDtrCsv(
   requireAal2(ctx);
 
   return withTenantContext(orgId, async (tx) => {
-    const [attRows, brkRows, empRows, unitRows] = await Promise.all([
-      tx
-        .select()
-        .from(attendanceLogs)
-        .where(eq(attendanceLogs.attOrgId, orgId))
-        .orderBy(desc(attendanceLogs.attShiftDate), asc(attendanceLogs.attEmpId)),
-      tx.select().from(breakLogs).where(eq(breakLogs.brkOrgId, orgId)),
-      tx.select().from(employees).where(eq(employees.empOrgId, orgId)),
-      tx.select().from(orgUnits).where(eq(orgUnits.ouOrgId, orgId)),
-    ]);
+    const [attRows, brkRows, empRows, unitRows, approvedLeaveRows] =
+      await Promise.all([
+        tx
+          .select()
+          .from(attendanceLogs)
+          .where(eq(attendanceLogs.attOrgId, orgId))
+          .orderBy(desc(attendanceLogs.attShiftDate), asc(attendanceLogs.attEmpId)),
+        tx.select().from(breakLogs).where(eq(breakLogs.brkOrgId, orgId)),
+        tx.select().from(employees).where(eq(employees.empOrgId, orgId)),
+        tx.select().from(orgUnits).where(eq(orgUnits.ouOrgId, orgId)),
+        tx
+          .select({
+            lvrEmpId: leaveRequests.lvrEmpId,
+            lvrStartDate: leaveRequests.lvrStartDate,
+            lvrEndDate: leaveRequests.lvrEndDate,
+            lvrIsHalfDay: leaveRequests.lvrIsHalfDay,
+            lvrIsPaidSnapshot: leaveRequests.lvrIsPaidSnapshot,
+            lvpCategory: leavePolicies.lvpCategory,
+          })
+          .from(leaveRequests)
+          .innerJoin(
+            leavePolicies,
+            eq(leaveRequests.lvrLvpId, leavePolicies.lvpId)
+          )
+          .where(
+            and(
+              eq(leaveRequests.lvrOrgId, orgId),
+              eq(leaveRequests.lvrStatus, "APPROVED")
+            )
+          ),
+      ]);
 
     const empById = new Map(empRows.map((e) => [e.empId, e]));
     const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
@@ -2044,7 +2109,46 @@ export async function exportPayrollDtrCsv(
       breaksByAttId.set(brk.brkAttId, bucket);
     }
 
+    // Build per-(empId, date) approved leave day-cent breakdown (strictly non-PII)
+    const leaveDaysByEmpDate = new Map<
+      string,
+      { paidCents: number; unpaidCents: number }
+    >();
+    const approvedLeaveEntries: Array<{
+      readonly empId: string;
+      readonly dateIso: string;
+    }> = [];
+
+    for (const lv of approvedLeaveRows) {
+      const dates = enumerateIsoDatesInRange(lv.lvrStartDate, lv.lvrEndDate);
+      const countCalendar = usesCalendarDayCounting(lv.lvpCategory);
+      const dayCents = lv.lvrIsHalfDay ? 50 : 100;
+      for (const dateIso of dates) {
+        if (!countCalendar && dates.length > 1) {
+          const dow = new Date(`${dateIso}T00:00:00Z`).getUTCDay();
+          if (dow === 0 || dow === 6) continue;
+        }
+        if (options.periodStart && dateIso < options.periodStart) continue;
+        if (options.periodEnd && dateIso > options.periodEnd) continue;
+        const key = `${lv.lvrEmpId}:${dateIso}`;
+        const existing = leaveDaysByEmpDate.get(key) ?? {
+          paidCents: 0,
+          unpaidCents: 0,
+        };
+        if (lv.lvrIsPaidSnapshot) {
+          existing.paidCents = Math.min(100, existing.paidCents + dayCents);
+        } else {
+          existing.unpaidCents = Math.min(100, existing.unpaidCents + dayCents);
+        }
+        if (!leaveDaysByEmpDate.has(key)) {
+          approvedLeaveEntries.push({ empId: lv.lvrEmpId, dateIso });
+        }
+        leaveDaysByEmpDate.set(key, existing);
+      }
+    }
+
     const csvRows: PayrollDtrCsvRow[] = [];
+    const emittedLeaveKeys = new Set<string>();
 
     for (const att of attRows) {
       if (options.periodStart && att.attShiftDate < options.periodStart) continue;
@@ -2094,6 +2198,14 @@ export async function exportPayrollDtrCsv(
           : `RESOLVED_${att.attExceptionStatus ?? "APPROVED"}`
         : "CLEAN";
 
+      const leaveKey = `${att.attEmpId}:${att.attShiftDate}`;
+      const leaveForDay = !emittedLeaveKeys.has(leaveKey)
+        ? leaveDaysByEmpDate.get(leaveKey)
+        : undefined;
+      if (leaveForDay) {
+        emittedLeaveKeys.add(leaveKey);
+      }
+
       csvRows.push({
         employee_code: emp.empCode,
         legal_full_name: emp.empLegalFullName,
@@ -2106,6 +2218,50 @@ export async function exportPayrollDtrCsv(
         unpaid_meal_mins: unpaidMealMins,
         overbreak_mins: att.attOverbreakMins,
         exception_status: exceptionStatus,
+        paid_leave_days: leaveForDay
+          ? fromDayCents(leaveForDay.paidCents)
+          : 0,
+        unpaid_lwop_days: leaveForDay
+          ? fromDayCents(leaveForDay.unpaidCents)
+          : 0,
+      });
+    }
+
+    // Emit APPROVED_LEAVE rows for approved leave days with no clock-in attendance log
+    for (const entry of approvedLeaveEntries) {
+      const leaveKey = `${entry.empId}:${entry.dateIso}`;
+      if (emittedLeaveKeys.has(leaveKey)) continue;
+      const emp = empById.get(entry.empId);
+      if (!emp) continue;
+      const unit = unitById.get(emp.empOuId);
+      if (!unit) continue;
+
+      if (!ctx.isGlobalScope) {
+        try {
+          assertOuScope(ctx, unit.ouMaterializedPath);
+        } catch {
+          continue;
+        }
+      }
+
+      const leaveForDay = leaveDaysByEmpDate.get(leaveKey);
+      if (!leaveForDay) continue;
+      emittedLeaveKeys.add(leaveKey);
+
+      csvRows.push({
+        employee_code: emp.empCode,
+        legal_full_name: emp.empLegalFullName,
+        org_unit: unit.ouName,
+        shift_date: entry.dateIso,
+        iana_timezone: emp.empWorkTimezone || ctx.activeOrg!.orgDefaultTimezone,
+        regular_hours: 0,
+        nsd_minutes_22_06: 0,
+        paid_short_break_mins_non_deductible: 0,
+        unpaid_meal_mins: 0,
+        overbreak_mins: 0,
+        exception_status: "APPROVED_LEAVE",
+        paid_leave_days: fromDayCents(toDayCents(fromDayCents(leaveForDay.paidCents))),
+        unpaid_lwop_days: fromDayCents(toDayCents(fromDayCents(leaveForDay.unpaidCents))),
       });
     }
 

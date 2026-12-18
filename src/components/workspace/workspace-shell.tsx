@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
+  CalendarDays,
   ClipboardCheck,
   Clock,
   FileLock2,
@@ -73,6 +74,7 @@ const NAV_ICON_MAP: Record<
   governance: FolderTree,
   roster: Users,
   operations: Clock,
+  leave: CalendarDays,
   team: GitBranch,
   me: UserCheck,
   setup: SlidersHorizontal,

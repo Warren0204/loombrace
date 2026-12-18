@@ -55,6 +55,9 @@ export type WorkspaceCapabilityKey =
   | "attendance.breaks.monitor"
   | "attendance.dtr.resolve_reports"
   | "attendance.shortened_meal.authorize"
+  | "leave.policies.manage"
+  | "leave.balances.adjust"
+  | "leave.requests.approve"
   | "onboarding.desk.manage"
   | "onboarding.readiness.view_reports"
   | "probation.recommendation.submit"
@@ -78,7 +81,8 @@ export type WorkspaceCapabilityKey =
   | "self.presence.view_ou"
   | "self.dtr.request_correction"
   | "self.vault.view_own"
-  | "self.probation.acknowledge";
+  | "self.probation.acknowledge"
+  | "self.leave.manage";
 
 export interface WorkspaceCapabilityDescriptor {
   readonly key: WorkspaceCapabilityKey;
@@ -98,6 +102,7 @@ export const SELF_SERVICE_CAPABILITIES: readonly WorkspaceCapabilityKey[] = [
   "self.dtr.request_correction",
   "self.vault.view_own",
   "self.probation.acknowledge",
+  "self.leave.manage",
 ] as const;
 
 export const TRIAL_MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -179,6 +184,21 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
       key: "attendance.shortened_meal.authorize",
       label: "Authorize Sec. 7 Shortened Meals (HR/Owner)",
       category: "Compliance",
+    },
+    {
+      key: "leave.policies.manage",
+      label: "Manage Global Leave Policies & Statutory Floors",
+      category: "Attendance",
+    },
+    {
+      key: "leave.balances.adjust",
+      label: "Manage Leave Balances, Accruals & PH SIL Monetization",
+      category: "Attendance",
+    },
+    {
+      key: "leave.requests.approve",
+      label: "Approve & Reject Scoped Leave Requests",
+      category: "Attendance",
     },
     {
       key: "onboarding.desk.manage",
@@ -293,6 +313,11 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
     {
       key: "self.probation.acknowledge",
       label: "E-Acknowledge Own Probation Standards",
+      category: "Self-Service",
+    },
+    {
+      key: "self.leave.manage",
+      label: "Request & View Own Leave & Time Off",
       category: "Self-Service",
     },
   ] as const;

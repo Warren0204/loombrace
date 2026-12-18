@@ -1055,6 +1055,7 @@ export function WorkspaceStateProvider({
           brk_active_id: rec.brk_active_id,
           brk_type: rec.brk_type,
           brk_planned_mins: rec.brk_planned_mins,
+          onApprovedLeave: rec.onApprovedLeave,
           att_last_updated_utc: rec.att_last_updated_utc,
         })),
       }));

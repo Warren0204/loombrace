@@ -110,6 +110,8 @@ export const PAYROLL_DTR_CSV_HEADERS = [
   "unpaid_meal_mins",
   "overbreak_mins",
   "exception_status",
+  "paid_leave_days",
+  "unpaid_lwop_days",
 ] as const;
 
 export interface PayrollDtrCsvRow {
@@ -124,6 +126,8 @@ export interface PayrollDtrCsvRow {
   readonly unpaid_meal_mins: number;
   readonly overbreak_mins: number;
   readonly exception_status: string;
+  readonly paid_leave_days?: number;
+  readonly unpaid_lwop_days?: number;
 }
 
 export interface CombinedShiftGuardrailInput {
@@ -473,6 +477,8 @@ export function generatePayrollDtrCsv(rows: readonly PayrollDtrCsvRow[]): string
       sanitizeCsvCell(row.unpaid_meal_mins),
       sanitizeCsvCell(row.overbreak_mins),
       sanitizeCsvCell(row.exception_status),
+      sanitizeCsvCell(row.paid_leave_days ?? 0),
+      sanitizeCsvCell(row.unpaid_lwop_days ?? 0),
     ].join(",")
   );
 

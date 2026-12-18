@@ -54,6 +54,7 @@ export interface WorkspaceAttendancePresence {
   readonly brk_active_id: string | null;
   readonly brk_type: BreakType | null;
   readonly brk_planned_mins: number | null;
+  readonly onApprovedLeave?: boolean;
   readonly att_last_updated_utc: string;
 }
 
@@ -117,6 +118,8 @@ export interface WorkspaceDtrSummaryRow {
   readonly unpaid_meal_mins: number;
   readonly overbreak_mins: number;
   readonly exception_status: string;
+  readonly paid_leave_days?: number;
+  readonly unpaid_lwop_days?: number;
   readonly linked_exc_id: string | null;
 }
 

@@ -5,6 +5,7 @@ import {
   Activity,
   AlertTriangle,
   CalendarClock,
+  CalendarDays,
   CheckCircle2,
   ClipboardCheck,
   GitBranch,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TeamLeaveApprovalsTab } from "@/components/workspace/team/team-leave-approvals-tab";
 import {
   TeamPresenceDtrTab,
   type TeamFloorNoticePayload,
@@ -24,7 +26,7 @@ import { useWorkspaceState } from "@/components/workspace/workspace-state-provid
 import { cn } from "@/lib/utils";
 import { isEmployeeInActorTeamScope } from "@/lib/workspace/team-access";
 
-type TeamFloorTab = "presence" | "scheduler" | "readiness" | "probation";
+type TeamFloorTab = "presence" | "leave" | "scheduler" | "readiness" | "probation";
 
 function TeamFeedbackBanner({
   notice,
@@ -190,12 +192,13 @@ export function TeamFloorPanel() {
       {/* Global Live Status Announcement Banner */}
       <TeamFeedbackBanner notice={notice} />
 
-      {/* 4 Accessible Operational Sections */}
+      {/* 5 Accessible Operational Sections */}
       <Tabs
         value={activeTab}
         onValueChange={(value) => {
           if (
             value === "presence" ||
+            value === "leave" ||
             value === "scheduler" ||
             value === "readiness" ||
             value === "probation"
@@ -205,13 +208,20 @@ export function TeamFloorPanel() {
         }}
         className="space-y-6"
       >
-        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 xl:grid-cols-4">
+        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 xl:grid-cols-5">
           <TabsTrigger
             value="presence"
             className="min-h-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
           >
             <Activity className="size-4" aria-hidden="true" />
             <span>Presence &amp; DTR ({pendingTeamExceptions})</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="leave"
+            className="min-h-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
+          >
+            <CalendarDays className="size-4" aria-hidden="true" />
+            <span>Leave Approvals</span>
           </TabsTrigger>
           <TabsTrigger
             value="scheduler"
@@ -238,6 +248,10 @@ export function TeamFloorPanel() {
 
         <TabsContent value="presence" className="space-y-6">
           <TeamPresenceDtrTab onNotify={setNotice} />
+        </TabsContent>
+
+        <TabsContent value="leave" className="space-y-6">
+          <TeamLeaveApprovalsTab onNotify={setNotice} />
         </TabsContent>
 
         <TabsContent value="scheduler" className="space-y-6">

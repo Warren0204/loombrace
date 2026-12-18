@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  CalendarDays,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { MeLeaveTab } from "@/components/workspace/me/me-leave-tab";
 import { MeProbationTab } from "@/components/workspace/me/me-probation-tab";
 import { MeShiftPresenceTab } from "@/components/workspace/me/me-shift-presence-tab";
 import { MeVaultEsignTab } from "@/components/workspace/me/me-vault-esign-tab";
@@ -19,7 +21,7 @@ import { useWorkspaceState } from "@/components/workspace/workspace-state-provid
 import { cn } from "@/lib/utils";
 import { filterOwnEmployeeDocuments } from "@/lib/workspace/self-service";
 
-export type SelfServiceTab = "shift" | "vault" | "probation";
+export type SelfServiceTab = "shift" | "leave" | "vault" | "probation";
 
 export interface SelfServiceNoticePayload {
   readonly tone: "success" | "error" | "neutral";
@@ -195,23 +197,35 @@ export function SelfServiceWorkspacePanel() {
       {/* Live Status Announcement Banner */}
       <SelfServiceFeedbackBanner notice={notice} />
 
-      {/* 3 Accessible Operational Tabs (@base-ui/react) */}
+      {/* 4 Accessible Operational Tabs (@base-ui/react) */}
       <Tabs
         value={activeTab}
         onValueChange={(value) => {
-          if (value === "shift" || value === "vault" || value === "probation") {
+          if (
+            value === "shift" ||
+            value === "leave" ||
+            value === "vault" ||
+            value === "probation"
+          ) {
             setActiveTab(value);
           }
         }}
         className="space-y-6"
       >
-        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-3">
+        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 lg:grid-cols-4">
           <TabsTrigger
             value="shift"
             className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
           >
             <Clock className="size-4 shrink-0" aria-hidden="true" />
             <span>My Shift &amp; Presence</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="leave"
+            className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
+          >
+            <CalendarDays className="size-4 shrink-0" aria-hidden="true" />
+            <span>Leave &amp; Time Off</span>
           </TabsTrigger>
           <TabsTrigger
             value="vault"
@@ -237,6 +251,10 @@ export function SelfServiceWorkspacePanel() {
 
         <TabsContent value="shift" className="space-y-6">
           <MeShiftPresenceTab onNotify={setNotice} />
+        </TabsContent>
+
+        <TabsContent value="leave" className="space-y-6">
+          <MeLeaveTab onNotify={setNotice} />
         </TabsContent>
 
         <TabsContent value="vault" className="space-y-6">

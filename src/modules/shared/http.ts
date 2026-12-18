@@ -263,6 +263,22 @@ export function handleModuleError(error: unknown): NextResponse {
     );
   }
 
+  if (
+    pg.code === "42501" &&
+    (pg.message.includes("405_LEAVE_LEDGER_IMMUTABLE") ||
+      pg.message.toLowerCase().includes("leave_ledger_entries"))
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "405_LEAVE_LEDGER_IMMUTABLE",
+        message:
+          "405 Method Not Allowed (405_LEAVE_LEDGER_IMMUTABLE): leave_ledger_entries is strictly append-only.",
+      },
+      { status: 405, headers: NO_STORE_HEADERS }
+    );
+  }
+
   if (pg.code === "23505") {
     return NextResponse.json(
       {

@@ -32,6 +32,7 @@ import {
   probationTemplates,
   securityIncidents,
 } from "@/db/schema/06-probation-compliance";
+import { leaveRequests } from "@/db/schema/07-leave";
 import { withTenantContext } from "@/db/tenant-context";
 import {
   assertOuScope,
@@ -367,6 +368,7 @@ export async function loadWorkspaceBootstrapState(
       incidentRows,
       outboxRows,
       auditRows,
+      approvedLeaveRows,
     ] = await Promise.all([
       tx
         .select()
@@ -523,6 +525,19 @@ export async function loadWorkspaceBootstrapState(
             .orderBy(desc(auditLogs.audCreatedAt))
             .limit(150)
         : Promise.resolve([]),
+      tx
+        .select({
+          lvrEmpId: leaveRequests.lvrEmpId,
+          lvrStartDate: leaveRequests.lvrStartDate,
+          lvrEndDate: leaveRequests.lvrEndDate,
+        })
+        .from(leaveRequests)
+        .where(
+          and(
+            eq(leaveRequests.lvrOrgId, orgId),
+            eq(leaveRequests.lvrStatus, "APPROVED")
+          )
+        ),
     ]);
 
     if (!orgRow) {
@@ -865,6 +880,16 @@ export async function loadWorkspaceBootstrapState(
       }
     }
 
+    const approvedLeavesByEmpId = new Map<
+      string,
+      Array<{ readonly lvrStartDate: string; readonly lvrEndDate: string }>
+    >();
+    for (const lv of approvedLeaveRows) {
+      const list = approvedLeavesByEmpId.get(lv.lvrEmpId) ?? [];
+      list.push(lv);
+      approvedLeavesByEmpId.set(lv.lvrEmpId, list);
+    }
+
     const presenceRecords: WorkspaceAttendancePresence[] = visibleEmployees
       .filter(
         (emp) => emp.emp_lifecycle_status === "ACTIVE" && emp.is_attendance_tracked
@@ -877,6 +902,12 @@ export async function loadWorkspaceBootstrapState(
           att?.attIanaTimezone ??
           sch?.shfIanaTimezone ??
           orgRow.orgDefaultTimezone;
+        const localTodayIso = formatUtcDateToLocalDateIso(now, tz);
+        const empLeaves = approvedLeavesByEmpId.get(emp.emp_id) ?? [];
+        const onApprovedLeave = empLeaves.some(
+          (lv) =>
+            lv.lvrStartDate <= localTodayIso && lv.lvrEndDate >= localTodayIso
+        );
         const shfLabel = sch
           ? `${sch.shfName} (${formatUtcDateToLocalHhMm(sch.shfStartAtUtc, tz)}–${formatUtcDateToLocalHhMm(sch.shfEndAtUtc, tz)})`
           : `${shiftPolicy.shf_name} (${shiftPolicy.shf_start_local}–${shiftPolicy.shf_end_local})`;
@@ -887,8 +918,7 @@ export async function loadWorkspaceBootstrapState(
           att_emp_id: emp.emp_id,
           shf_id: sch?.shfId ?? defaultPolicy?.polId ?? "default-shift",
           shf_label: shfLabel,
-          att_shift_date:
-            att?.attShiftDate ?? formatUtcDateToLocalDateIso(now, tz),
+          att_shift_date: att?.attShiftDate ?? localTodayIso,
           att_iana_timezone: tz,
           att_presence_status: att?.attPresenceStatus ?? "OFF_SHIFT",
           att_expected_return_local: att?.attExpectedReturnAt
@@ -898,6 +928,7 @@ export async function loadWorkspaceBootstrapState(
           brk_active_id: activeBrk?.brkId ?? null,
           brk_type: activeBrk?.brkType ?? null,
           brk_planned_mins: activeBrk?.brkPlannedDurationMins ?? null,
+          onApprovedLeave,
           att_last_updated_utc: (att?.attUpdatedAt ?? now).toISOString(),
         };
       });
