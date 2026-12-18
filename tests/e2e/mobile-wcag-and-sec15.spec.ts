@@ -3,6 +3,7 @@ import {
   assertCleanPage,
   assertNoHorizontalOverflow,
   assertPrimaryTouchTarget,
+  assertSecurityHeaders,
   assertTopRightHelpSheet,
   assertZeroAxeViolations,
   assertZeroBrowserStorage,
@@ -37,7 +38,8 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
     const tracker = assertCleanPage(page);
 
     // `/` Marketing Landing
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const homeRes = await page.goto("/", { waitUntil: "domcontentloaded" });
+    assertSecurityHeaders(homeRes?.headers() ?? {}, "375px /");
     await expect(page.getByRole("main")).toBeVisible();
     await assertNoHorizontalOverflow(page, "375px /");
     await assertTopRightHelpSheet(page, "375px /");
@@ -129,6 +131,7 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       const res = await page.request.get(endpoint);
       expect(res.status()).toBe(200);
       assertNoStorePrivate(res.headers(), `EMPLOYEE ${endpoint}`);
+      assertSecurityHeaders(res.headers(), `EMPLOYEE ${endpoint}`);
     }
 
     tracker.assertClean("375px EMPLOYEE /me");
@@ -256,6 +259,7 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       const res = await page.request.get(endpoint);
       expect(res.status()).toBe(200);
       assertNoStorePrivate(res.headers(), `ORG_OWNER ${endpoint}`);
+      assertSecurityHeaders(res.headers(), `ORG_OWNER ${endpoint}`);
     }
 
     // Open mobile navigation drawer and click real UI Sign Out

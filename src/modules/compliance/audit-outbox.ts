@@ -301,6 +301,14 @@ function buildEmailMessageFromOutboxJob(
     SECURITY_INCIDENT_DPO_ALERT:
       "Loombrace Compliance Alert: Notifiable Security Incident",
     OUTBOUND_EMAIL_DISPATCH: "Loombrace Workspace Operational Notification",
+    WAIVER_OVERDUE_HR_NOTICE:
+      "Loombrace Compliance Alert: Overdue 201 Document Waiver",
+    PROBATION_T14_MANAGER_NOTICE:
+      "Loombrace Probation Reminder: T-14 Milestone Window",
+    PROBATION_DAY150_HR_NOTICE:
+      "Loombrace Probation Escalation: Day-150 Statutory Review",
+    RETENTION_DISPOSAL_REVIEW_NOTICE:
+      "Loombrace Compliance Notice: 201 Retention Disposal Review",
   };
 
   const subject =

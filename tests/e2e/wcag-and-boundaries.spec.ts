@@ -1,6 +1,7 @@
 import { expect, test } from "playwright/test";
 import {
   assertCleanPage,
+  assertSecurityHeaders,
   assertTopRightHelpSheet,
   assertZeroAxeViolations,
   assertZeroBrowserStorage,
@@ -59,30 +60,19 @@ const SANDBOX_PERSONA_CHECKS = [
   },
 ] as const;
 
-// Frozen `/sandbox` components are intentionally out of scope for edits here;
-// two legacy buttons inside `src/components/sandbox/workspace-shell.tsx` carry
-// `aria-label` strings that do not mirror their visible button text. Every
-// production route enforces 100% of WCAG 2.2 AA rules with zero disabled rules.
-const FROZEN_SANDBOX_AXE_OPTIONS = {
-  disabledRules: ["label-content-name-mismatch"],
-} as const;
-
 test.describe("WCAG 2.2 AA Automated Accessibility Audit (@axe-core/playwright)", () => {
   for (const route of WCAG_ROUTES) {
-    test(`${route} has zero critical or serious WCAG 2.2 AA violations`, async ({
+    test(`${route} has zero critical or serious WCAG 2.2 AA violations and emits OWASP security headers`, async ({
       page,
     }) => {
       const tracker = assertCleanPage(page);
       const response = await page.goto(route, { waitUntil: "domcontentloaded" });
       expect(response?.status()).toBeLessThan(400);
+      assertSecurityHeaders(response?.headers() ?? {}, `public ${route}`);
       await expect(page.getByRole("main")).toBeVisible();
 
       await assertTopRightHelpSheet(page, `public ${route}`);
-      await assertZeroAxeViolations(
-        page,
-        `public ${route}`,
-        route === "/sandbox" ? FROZEN_SANDBOX_AXE_OPTIONS : undefined
-      );
+      await assertZeroAxeViolations(page, `public ${route}`);
       tracker.assertClean(`public ${route}`);
     });
   }
@@ -140,11 +130,7 @@ test.describe("Interactive /sandbox Zero-Login 5-Persona Demo", () => {
     }
 
     await assertZeroBrowserStorage(page, "/sandbox 5 personas");
-    await assertZeroAxeViolations(
-      page,
-      "/sandbox after 5-persona walkthrough",
-      FROZEN_SANDBOX_AXE_OPTIONS
-    );
+    await assertZeroAxeViolations(page, "/sandbox after 5-persona walkthrough");
     tracker.assertClean("/sandbox 5 personas");
   });
 });
@@ -176,6 +162,35 @@ test.describe("SEC-15: Browser Storage Hygiene & Signed-Out Auth Headers", () =>
     };
     expect(body.authenticated).toBe(false);
     expect(body.code).toBe("401_UNAUTHENTICATED");
+    assertSecurityHeaders(response.headers(), "GET /api/auth/session-context");
+  });
+
+  test("serves shallow GET /api/health with security headers and fails closed on unauthenticated ?check=db", async ({
+    request,
+  }) => {
+    const shallowRes = await request.get("/api/health");
+    expect(shallowRes.status()).toBe(200);
+    assertSecurityHeaders(shallowRes.headers(), "GET /api/health");
+    const shallowCache = shallowRes.headers()["cache-control"] ?? "";
+    expect(shallowCache).toContain("no-store");
+    expect(shallowCache).toContain("private");
+
+    const shallowBody = (await shallowRes.json()) as {
+      ok?: boolean;
+      status?: string;
+      service?: string;
+    };
+    expect(shallowBody.ok).toBe(true);
+    expect(shallowBody.status).toBe("ok");
+    expect(shallowBody.service).toBe("loombrace");
+
+    // Unauthenticated deep DB probe must fail closed (401 when CRON_SECRET set, 503 when unset)
+    const deepRes = await request.get("/api/health?check=db");
+    expect([401, 503]).toContain(deepRes.status());
+    assertSecurityHeaders(deepRes.headers(), "GET /api/health?check=db");
+    const deepCache = deepRes.headers()["cache-control"] ?? "";
+    expect(deepCache).toContain("no-store");
+    expect(deepCache).toContain("private");
   });
 });
 

@@ -58,3 +58,25 @@ export async function withSuperadminContext<T>(
     return fn(tx);
   });
 }
+
+/**
+ * Executes a callback inside a PostgreSQL transaction bound to the least-privileged
+ * `loombrace_app` role for secret-authenticated internal system cron workers
+ * (no human user session). Clears transaction-local `app.organization_id` and
+ * `app.actor_usr_id` while enabling `app.bypass_rls = 'on'` strictly for
+ * cross-tenant discovery and expired-archive TTL cleanup.
+ *
+ * Per-tenant operational reads, enqueues, and dispatches MUST run inside
+ * `withTenantContext(orgId, ...)`.
+ */
+export async function withSystemCronContext<T>(
+  fn: (tx: LoombraceTx) => Promise<T>
+): Promise<T> {
+  return getDb().transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL ROLE loombrace_app`);
+    await tx.execute(sql`SELECT set_config('app.bypass_rls', 'on', true)`);
+    await tx.execute(sql`SELECT set_config('app.organization_id', '', true)`);
+    await tx.execute(sql`SELECT set_config('app.actor_usr_id', '', true)`);
+    return fn(tx);
+  });
+}

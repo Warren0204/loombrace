@@ -1441,7 +1441,7 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
               variant="outline"
               onClick={handleResetActiveRoleState}
               className="min-h-11 min-w-11 gap-1.5 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
-              aria-label={`Reset ${ROLE_SWITCHER_META[activeGroup].title} role state`}
+              aria-label={`Reset Role State (${ROLE_SWITCHER_META[activeGroup].title})`}
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
               <span className="hidden md:inline">Reset Role State</span>
@@ -1463,7 +1463,6 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                     type="button"
                     variant="outline"
                     className="min-h-11 min-w-11 gap-2 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
-                    aria-label={`Open Outbound Log for ${ROLE_SWITCHER_META[activeGroup].title} (${activeState.outboundLog.length} events)`}
                   />
                 }
               >
@@ -1471,9 +1470,14 @@ export function WorkspaceShell({ supportUrl }: WorkspaceShellProps) {
                   className="size-4 text-primary"
                   aria-hidden="true"
                 />
-                <span className="hidden sm:inline">Outbound Log</span>
+                <span className="sr-only sm:not-sr-only">Outbound Log</span>
                 <span className="inline-flex min-w-5 items-center justify-center rounded-md bg-primary-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary tabular-nums">
                   {activeState.outboundLog.length}
+                </span>
+                <span className="sr-only">
+                  {" "}
+                  {activeState.outboundLog.length === 1 ? "event" : "events"} for{" "}
+                  {ROLE_SWITCHER_META[activeGroup].title}
                 </span>
               </SheetTrigger>
 

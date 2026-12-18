@@ -4,6 +4,7 @@ import { sessions } from "@/db/schema/01-auth";
 import {
   organizationEntitlements,
   organizations,
+  subscriptions,
 } from "@/db/schema/02-tenant-billing";
 import {
   employees,
@@ -21,7 +22,11 @@ import {
   employeeEvaluations,
   probationPlans,
 } from "@/db/schema/06-probation-compliance";
-import { withSuperadminContext, withTenantContext } from "@/db/tenant-context";
+import {
+  withSuperadminContext,
+  withSystemCronContext,
+  withTenantContext,
+} from "@/db/tenant-context";
 import { getStorageProvider } from "@/lib/providers/storage";
 import { writeAuditLog } from "@/modules/compliance/audit-outbox";
 import {
@@ -130,6 +135,31 @@ async function commitExpiredTrialToArchiveTransition(
       return { transitioned: false, archivePurgeAt: null };
     }
 
+    const [orgFlags] = await transitionTx
+      .select({ orgIsSandbox: organizations.orgIsSandbox })
+      .from(organizations)
+      .where(eq(organizations.orgId, orgId))
+      .limit(1);
+
+    if (orgFlags?.orgIsSandbox) {
+      return { transitioned: false, archivePurgeAt: null };
+    }
+
+    const [activePaidSubscription] = await transitionTx
+      .select({ subId: subscriptions.subId })
+      .from(subscriptions)
+      .where(
+        and(
+          eq(subscriptions.subOrgId, orgId),
+          eq(subscriptions.subStatus, "ACTIVE")
+        )
+      )
+      .limit(1);
+
+    if (activePaidSubscription) {
+      return { transitioned: false, archivePurgeAt: null };
+    }
+
     const archivePurgeAt = new Date(serverNow.getTime() + THIRTY_DAYS_MS);
 
     await transitionTx
@@ -168,6 +198,24 @@ async function commitExpiredTrialToArchiveTransition(
 
     return { transitioned: true, archivePurgeAt };
   });
+}
+
+/**
+ * Idempotently transitions an expired non-sandbox `TRIAL_ACTIVE` tenant (with
+ * no `ACTIVE` paid subscription) into `READ_ONLY_ARCHIVE` (+30d purge TTL) and
+ * writes an immutable `SYSTEM` audit entry.
+ */
+export async function transitionExpiredTrialToArchive(
+  orgId: string,
+  options?: {
+    readonly actorUsrId?: string | null;
+    readonly requestMeta?: TrustedRequestMeta;
+  }
+): Promise<{
+  readonly transitioned: boolean;
+  readonly archivePurgeAt: Date | null;
+}> {
+  return commitExpiredTrialToArchiveTransition(orgId, options);
 }
 
 /**
@@ -413,14 +461,27 @@ export async function evaluateTrialActivationMilestone(
  * and writes an immutable `aud_is_superadmin = true` audit entry.
  */
 export async function runExpiredTrialArchivePurge(
-  actorUsrId: string,
-  requestMeta?: TrustedRequestMeta
+  actorUsrId: string | null,
+  requestMeta?: TrustedRequestMeta,
+  options?: {
+    readonly onlyOrgId?: string;
+  }
 ): Promise<ExpiredTrialArchivePurgeResult> {
   const storage = getStorageProvider();
 
-  return withSuperadminContext(actorUsrId, async (tx) => {
+  const executePurge = async (tx: LoombraceTx): Promise<ExpiredTrialArchivePurgeResult> => {
     const serverNow = await queryDbNowUtc(tx);
     const executedAtUtc = serverNow.toISOString();
+
+    const whereConditions = [
+      eq(organizationEntitlements.entStatus, "READ_ONLY_ARCHIVE"),
+      isNotNull(organizationEntitlements.entArchivePurgeAt),
+      lte(organizationEntitlements.entArchivePurgeAt, serverNow),
+      eq(organizations.orgIsSandbox, false),
+    ];
+    if (options?.onlyOrgId) {
+      whereConditions.push(eq(organizationEntitlements.entOrgId, options.onlyOrgId));
+    }
 
     const eligibleRows = await tx
       .select({
@@ -436,14 +497,7 @@ export async function runExpiredTrialArchivePurge(
         organizations,
         eq(organizations.orgId, organizationEntitlements.entOrgId)
       )
-      .where(
-        and(
-          eq(organizationEntitlements.entStatus, "READ_ONLY_ARCHIVE"),
-          isNotNull(organizationEntitlements.entArchivePurgeAt),
-          lte(organizationEntitlements.entArchivePurgeAt, serverNow),
-          eq(organizations.orgIsSandbox, false)
-        )
-      );
+      .where(and(...whereConditions));
 
     const targets = eligibleRows.filter((row) => {
       const overrides = (row.entOverridesJson ?? {}) as Record<string, unknown>;
@@ -682,5 +736,23 @@ export async function runExpiredTrialArchivePurge(
       anonymizedEmployeeCount: totalAnonymizedEmployees,
       executedAtUtc,
     };
-  });
+  };
+
+  if (actorUsrId) {
+    return withSuperadminContext(actorUsrId, executePurge);
+  }
+  return withSystemCronContext(executePurge);
+}
+
+/**
+ * System-cron wrapper around `runExpiredTrialArchivePurge` (zero human actor UUID)
+ * used by the daily compliance & lifecycle maintenance worker.
+ */
+export async function purgeExpiredArchiveTenants(
+  requestMeta?: TrustedRequestMeta,
+  options?: {
+    readonly onlyOrgId?: string;
+  }
+): Promise<ExpiredTrialArchivePurgeResult> {
+  return runExpiredTrialArchivePurge(null, requestMeta, options);
 }

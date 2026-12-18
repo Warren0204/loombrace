@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
+import { buildGlobalSecurityHeaders } from "./src/lib/security/headers";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  poweredByHeader: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
@@ -11,6 +13,14 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: buildGlobalSecurityHeaders(process.env),
+      },
+    ];
   },
 };
 

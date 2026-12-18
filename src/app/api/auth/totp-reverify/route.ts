@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { auth, verifyTotpWithReplayGuard } from "@/lib/auth";
+import {
+  buildRateLimitExceededResponse,
+  checkAuthPostRateLimit,
+} from "@/lib/security/rate-limit";
 
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, private",
@@ -7,6 +11,11 @@ const NO_STORE_HEADERS = {
 } as const;
 
 export async function POST(request: Request) {
+  const rateLimit = checkAuthPostRateLimit(request, "auth:totp");
+  if (rateLimit && !rateLimit.decision.allowed) {
+    return buildRateLimitExceededResponse(rateLimit.decision);
+  }
+
   const sessionResult = await auth.api.getSession({
     headers: request.headers,
   });

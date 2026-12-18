@@ -4,7 +4,13 @@ import path from "node:path";
 import process from "node:process";
 import AxeBuilder from "@axe-core/playwright";
 import { symmetricDecrypt } from "better-auth/crypto";
-import { expect, type Locator, type Page, type Response } from "playwright/test";
+import {
+  expect,
+  type ConsoleMessage,
+  type Locator,
+  type Page,
+  type Response,
+} from "playwright/test";
 import postgres from "postgres";
 
 export const DEV_PASSPHRASE = "loombrace dev test pass";
@@ -418,13 +424,14 @@ export interface CleanPageTracker {
 }
 
 /**
- * Tracks uncaught `pageerror` exceptions and unexpected HTTP `5xx` responses
- * across a live browser journey (intentionally allowing expected `401`, `403`,
- * and `405` authorization/immutability boundary probes).
+ * Tracks uncaught `pageerror` exceptions, unexpected HTTP `5xx` responses, and
+ * Content Security Policy console violations across a live browser journey
+ * (intentionally allowing expected `401`, `403`, and `405` authorization probes).
  */
 export function assertCleanPage(page: Page): CleanPageTracker {
   const pageErrors: string[] = [];
   const serverErrors: string[] = [];
+  const cspViolations: string[] = [];
 
   const handlePageError = (err: Error) => {
     pageErrors.push(err.message || String(err));
@@ -437,8 +444,24 @@ export function assertCleanPage(page: Page): CleanPageTracker {
     }
   };
 
+  const handleConsole = (msg: ConsoleMessage) => {
+    const type = msg.type();
+    if (type !== "error" && type !== "warning") {
+      return;
+    }
+    const text = msg.text();
+    if (
+      /content security policy|violates the following content security policy|refused to (load|execute|connect|frame|apply inline)/i.test(
+        text
+      )
+    ) {
+      cspViolations.push(`[${type}] ${text}`);
+    }
+  };
+
   page.on("pageerror", handlePageError);
   page.on("response", handleResponse);
+  page.on("console", handleConsole);
 
   return {
     assertClean(contextLabel: string) {
@@ -450,16 +473,86 @@ export function assertCleanPage(page: Page): CleanPageTracker {
         serverErrors,
         `Unexpected 5xx response(s) during ${contextLabel}:\n${serverErrors.join("\n")}`
       ).toEqual([]);
+      expect(
+        cspViolations,
+        `Content-Security-Policy violation(s) during ${contextLabel}:\n${cspViolations.join("\n")}`
+      ).toEqual([]);
     },
     reset() {
       pageErrors.length = 0;
       serverErrors.length = 0;
+      cspViolations.length = 0;
     },
     detach() {
       page.off("pageerror", handlePageError);
       page.off("response", handleResponse);
+      page.off("console", handleConsole);
     },
   };
+}
+
+/**
+ * Asserts OWASP ASVS 5.0 L2 global HTTP security headers emitted by `next.config.ts`
+ * on live page and API responses.
+ */
+export function assertSecurityHeaders(
+  headers: Record<string, string>,
+  contextLabel: string
+): void {
+  const csp = headers["content-security-policy"] ?? "";
+  expect(csp, `Missing Content-Security-Policy on ${contextLabel}`).toContain(
+    "default-src 'self'"
+  );
+  expect(csp, `CSP missing frame-ancestors 'none' on ${contextLabel}`).toContain(
+    "frame-ancestors 'none'"
+  );
+  expect(csp, `CSP missing object-src 'none' on ${contextLabel}`).toContain(
+    "object-src 'none'"
+  );
+  expect(csp, `CSP missing frame-src 'self' blob: on ${contextLabel}`).toContain(
+    "frame-src 'self' blob:"
+  );
+  expect(csp, `CSP missing img-src 'self' data: blob: on ${contextLabel}`).toContain(
+    "img-src 'self' data: blob:"
+  );
+  expect(csp, `CSP missing R2 connect-src on ${contextLabel}`).toContain(
+    "https://*.r2.cloudflarestorage.com"
+  );
+  expect(csp, `CSP missing Ably REST connect-src on ${contextLabel}`).toContain(
+    "https://rest.ably.io"
+  );
+  expect(csp, `CSP missing Ably WSS connect-src on ${contextLabel}`).toContain(
+    "wss://realtime.ably.io"
+  );
+
+  expect(
+    headers["x-content-type-options"],
+    `Invalid X-Content-Type-Options on ${contextLabel}`
+  ).toBe("nosniff");
+  expect(
+    headers["referrer-policy"],
+    `Invalid Referrer-Policy on ${contextLabel}`
+  ).toBe("no-referrer");
+  expect(
+    headers["x-frame-options"],
+    `Invalid X-Frame-Options on ${contextLabel}`
+  ).toBe("DENY");
+  expect(
+    headers["permissions-policy"] ?? "",
+    `Invalid Permissions-Policy on ${contextLabel}`
+  ).toContain("camera=()");
+  expect(
+    headers["permissions-policy"] ?? "",
+    `Permissions-Policy missing browsing-topics=() on ${contextLabel}`
+  ).toContain("browsing-topics=()");
+  expect(
+    headers["cross-origin-opener-policy"],
+    `Invalid Cross-Origin-Opener-Policy on ${contextLabel}`
+  ).toBe("same-origin");
+  expect(
+    headers["x-powered-by"],
+    `X-Powered-By header must be disabled on ${contextLabel}`
+  ).toBeUndefined();
 }
 
 /**
