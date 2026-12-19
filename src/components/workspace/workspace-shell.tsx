@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Banknote,
   Building2,
   CalendarDays,
   ClipboardCheck,
@@ -75,6 +76,7 @@ const NAV_ICON_MAP: Record<
   roster: Users,
   operations: Clock,
   leave: CalendarDays,
+  payroll: Banknote,
   team: GitBranch,
   me: UserCheck,
   setup: SlidersHorizontal,

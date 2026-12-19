@@ -58,6 +58,8 @@ export type WorkspaceCapabilityKey =
   | "leave.policies.manage"
   | "leave.balances.adjust"
   | "leave.requests.approve"
+  | "payroll.runs.manage"
+  | "payroll.compensation.manage"
   | "onboarding.desk.manage"
   | "onboarding.readiness.view_reports"
   | "probation.recommendation.submit"
@@ -82,7 +84,8 @@ export type WorkspaceCapabilityKey =
   | "self.dtr.request_correction"
   | "self.vault.view_own"
   | "self.probation.acknowledge"
-  | "self.leave.manage";
+  | "self.leave.manage"
+  | "self.payslips.view";
 
 export interface WorkspaceCapabilityDescriptor {
   readonly key: WorkspaceCapabilityKey;
@@ -103,6 +106,7 @@ export const SELF_SERVICE_CAPABILITIES: readonly WorkspaceCapabilityKey[] = [
   "self.vault.view_own",
   "self.probation.acknowledge",
   "self.leave.manage",
+  "self.payslips.view",
 ] as const;
 
 export const TRIAL_MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -199,6 +203,16 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
       key: "leave.requests.approve",
       label: "Approve & Reject Scoped Leave Requests",
       category: "Attendance",
+    },
+    {
+      key: "payroll.runs.manage",
+      label: "Create, Compute, Approve & Finalize Payroll Runs",
+      category: "Compliance",
+    },
+    {
+      key: "payroll.compensation.manage",
+      label: "View & Edit Scoped Employee Compensation",
+      category: "Compliance",
     },
     {
       key: "onboarding.desk.manage",
@@ -318,6 +332,11 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
     {
       key: "self.leave.manage",
       label: "Request & View Own Leave & Time Off",
+      category: "Self-Service",
+    },
+    {
+      key: "self.payslips.view",
+      label: "View & Download Own Finalized Payslips",
       category: "Self-Service",
     },
   ] as const;
@@ -520,6 +539,8 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "attendance.breaks.monitor",
         "attendance.dtr.resolve_reports",
         "attendance.shortened_meal.authorize",
+        "payroll.runs.manage",
+        "payroll.compensation.manage",
         "onboarding.desk.manage",
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
@@ -564,6 +585,8 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "attendance.breaks.monitor",
         "attendance.dtr.resolve_reports",
         "attendance.shortened_meal.authorize",
+        "payroll.runs.manage",
+        "payroll.compensation.manage",
         "onboarding.desk.manage",
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
@@ -602,6 +625,7 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "attendance.breaks.monitor",
         "attendance.dtr.resolve_reports",
         "attendance.shortened_meal.authorize",
+        "payroll.compensation.manage",
         "onboarding.desk.manage",
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",

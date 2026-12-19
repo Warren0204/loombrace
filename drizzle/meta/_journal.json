@@ -15,6 +15,13 @@
       "when": 1797580103366,
       "tag": "0001_opposite_omega_flight",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797661899291,
+      "tag": "0002_solid_spectrum",
+      "breakpoints": true
     }
   ]
 }

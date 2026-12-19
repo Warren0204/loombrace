@@ -28,6 +28,7 @@ const SELF_SERVICE_CAPS = [
   "self.vault.view_own",
   "self.probation.acknowledge",
   "self.leave.manage",
+  "self.payslips.view",
 ];
 
 const OWNER_CAPS = [
@@ -49,6 +50,8 @@ const OWNER_CAPS = [
   "leave.policies.manage",
   "leave.balances.adjust",
   "leave.requests.approve",
+  "payroll.runs.manage",
+  "payroll.compensation.manage",
   "onboarding.desk.manage",
   "onboarding.readiness.view_reports",
   "probation.recommendation.submit",
@@ -87,6 +90,7 @@ const SCOPED_HRBP_CAPS = [
   "attendance.shortened_meal.authorize",
   "leave.balances.adjust",
   "leave.requests.approve",
+  "payroll.compensation.manage",
   "onboarding.desk.manage",
   "onboarding.readiness.view_reports",
   "probation.recommendation.submit",
@@ -1216,20 +1220,30 @@ export async function teardownSecurityTestFixture(
       ) {
         await tx`ALTER TABLE public.audit_logs DISABLE TRIGGER trg_audit_logs_immutable`;
         await tx`ALTER TABLE public.leave_ledger_entries DISABLE TRIGGER trg_leave_ledger_immutable`;
+        await tx`ALTER TABLE public.payroll_items DISABLE TRIGGER trg_payroll_items_finalized_immutable`;
         if (fixture.createdOrgIds.length > 0) {
+          await tx`DELETE FROM public.payroll_adjustments WHERE pra_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.payroll_items WHERE pri_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.payroll_periods WHERE prp_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.employee_compensation WHERE cmp_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.leave_ledger_entries WHERE lvl_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.audit_logs WHERE aud_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
         }
         if (fixture.createdUserIds.length > 0) {
           await tx`DELETE FROM public.audit_logs WHERE aud_actor_usr_id = ANY(${fixture.createdUserIds}::uuid[])`;
         }
+        await tx`ALTER TABLE public.payroll_items ENABLE TRIGGER trg_payroll_items_finalized_immutable`;
         await tx`ALTER TABLE public.leave_ledger_entries ENABLE TRIGGER trg_leave_ledger_immutable`;
         await tx`ALTER TABLE public.audit_logs ENABLE TRIGGER trg_audit_logs_immutable`;
 
         const triggerRowsInsideTx = await tx`
           SELECT tgname, tgenabled
           FROM pg_trigger
-          WHERE tgname IN ('trg_audit_logs_immutable', 'trg_leave_ledger_immutable')
+          WHERE tgname IN (
+            'trg_audit_logs_immutable',
+            'trg_leave_ledger_immutable',
+            'trg_payroll_items_finalized_immutable'
+          )
         `;
         const triggerMapInsideTx = new Map(
           triggerRowsInsideTx.map((row) => [row.tgname, row.tgenabled])
@@ -1237,6 +1251,7 @@ export async function teardownSecurityTestFixture(
         for (const tgName of [
           "trg_audit_logs_immutable",
           "trg_leave_ledger_immutable",
+          "trg_payroll_items_finalized_immutable",
         ]) {
           if (triggerMapInsideTx.get(tgName) !== "O") {
             throw new Error(
@@ -1283,7 +1298,11 @@ export async function teardownSecurityTestFixture(
     const postTriggers = await rawSql`
       SELECT tgname, tgenabled
       FROM pg_trigger
-      WHERE tgname IN ('trg_audit_logs_immutable', 'trg_leave_ledger_immutable')
+      WHERE tgname IN (
+        'trg_audit_logs_immutable',
+        'trg_leave_ledger_immutable',
+        'trg_payroll_items_finalized_immutable'
+      )
     `;
     const postTriggerMap = new Map(
       postTriggers.map((row) => [row.tgname, row.tgenabled])
@@ -1291,6 +1310,7 @@ export async function teardownSecurityTestFixture(
     for (const tgName of [
       "trg_audit_logs_immutable",
       "trg_leave_ledger_immutable",
+      "trg_payroll_items_finalized_immutable",
     ]) {
       if (postTriggerMap.get(tgName) !== "O") {
         throw new Error(

@@ -279,6 +279,22 @@ export function handleModuleError(error: unknown): NextResponse {
     );
   }
 
+  if (
+    pg.code === "42501" &&
+    (pg.message.includes("405_PAYROLL_FINALIZED_IMMUTABLE") ||
+      pg.message.toLowerCase().includes("payroll_items"))
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "405_PAYROLL_FINALIZED_IMMUTABLE",
+        message:
+          "405 Method Not Allowed (405_PAYROLL_FINALIZED_IMMUTABLE): Finalized payroll items are immutable.",
+      },
+      { status: 405, headers: NO_STORE_HEADERS }
+    );
+  }
+
   if (pg.code === "23505") {
     return NextResponse.json(
       {

@@ -19,6 +19,7 @@ const WCAG_ROUTES = [
 const PROTECTED_WORKSPACE_ROUTES = [
   "/dashboard",
   "/leave",
+  "/payroll",
   "/vault",
   "/team",
   "/me",
@@ -30,6 +31,7 @@ const BLOCKED_INTERNAL_WORKSPACE_PATHS = [
   "/roster",
   "/operations",
   "/leave",
+  "/payroll",
   "/vault",
   "/governance",
   "/compliance",

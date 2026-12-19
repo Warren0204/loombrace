@@ -12,6 +12,7 @@ const BLOCKED_INTERNAL_PREBOARDING_LINKS = [
   "/roster",
   "/operations",
   "/leave",
+  "/payroll",
   "/vault",
   "/governance",
   "/compliance",
@@ -49,6 +50,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       "/roster",
       "/operations",
       "/leave",
+      "/payroll",
       "/onboarding",
       "/probation",
       "/compliance",
@@ -84,6 +86,35 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       })
     ).toBeVisible();
     await assertZeroAxeViolations(page, "ORG_OWNER /leave Policies tab");
+
+    // /payroll — scan all 3 Payroll Administration tabs with axe WCAG 2.2 AA
+    await page.goto("/payroll", { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByRole("heading", { name: /Statutory Payroll & Payslips/i })
+    ).toBeVisible();
+    await expect(page.getByText("Bea Navarro").first()).toBeVisible();
+    await expect(page.getByText("Hannah Ocampo").first()).toBeVisible();
+    await assertZeroAxeViolations(page, "ORG_OWNER /payroll Runs tab");
+
+    await page
+      .getByRole("tab", { name: /Compensation & 13th-Month/i })
+      .click();
+    await expect(
+      page.getByRole("heading", {
+        name: /Scoped Compensation & YTD 13th-Month Ledger/i,
+      })
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, "ORG_OWNER /payroll Compensation tab");
+
+    await page
+      .getByRole("tab", { name: /Bank & Statutory Exports/i })
+      .click();
+    await expect(
+      page.getByRole("heading", {
+        name: /Formula-Safe Bank & Statutory Remittance CSV Exports/i,
+      })
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, "ORG_OWNER /payroll Exports tab");
 
     // /vault — verify live R2 RAM-only inline & full-screen PDF + JPEG preview overlays
     await page.goto("/vault", { waitUntil: "domcontentloaded" });
@@ -280,6 +311,27 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     ).toBeVisible();
     await assertZeroAxeViolations(page, "PEOPLE_ADMIN Scoped /leave Policies");
 
+    // /payroll — Scoped HRBP sees Ops staff, excludes Finance OU (Hannah Ocampo), and sees global lock on remittance exports
+    await page.goto("/payroll", { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByRole("heading", { name: /Statutory Payroll & Payslips/i })
+    ).toBeVisible();
+    await expect(page.getByText("Bea Navarro").first()).toBeVisible();
+    const scopedPayrollText = await page.getByRole("main").innerText();
+    expect(scopedPayrollText).not.toContain("Hannah Ocampo");
+    await assertZeroAxeViolations(page, "PEOPLE_ADMIN Scoped /payroll Runs");
+
+    await page
+      .getByRole("tab", { name: /Bank & Statutory Exports/i })
+      .click();
+    await expect(
+      page.getByText(/403_GLOBAL_PAYROLL_ADMIN_REQUIRED/i).first()
+    ).toBeVisible();
+    await assertZeroAxeViolations(
+      page,
+      "PEOPLE_ADMIN Scoped /payroll Exports"
+    );
+
     // Access guards on /dashboard, /governance, and /superadmin
     for (const blockedRoute of ["/dashboard", "/governance"] as const) {
       await page.goto(blockedRoute, { waitUntil: "domcontentloaded" });
@@ -372,6 +424,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     // Blocked internal & superadmin routes
     for (const blockedRoute of [
       "/leave",
+      "/payroll",
       "/vault",
       "/onboarding",
       "/governance",
@@ -438,6 +491,29 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     await assertZeroAxeViolations(page, "EMPLOYEE /me Request Leave sheet");
     await page.keyboard.press("Escape");
 
+    // Payslips tab — view live R2 %PDF-1.4 payslip inside RAM-only preview overlay
+    await page.getByRole("tab", { name: /^Payslips$/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /My Finalized Payslips/i })
+    ).toBeVisible();
+    await expect(page.getByText("2026-03-B").first()).toBeVisible();
+    await assertZeroAxeViolations(page, "EMPLOYEE /me Payslips tab");
+
+    const viewPayslipBtn = page
+      .getByRole("button", { name: /View Payslip PDF/i })
+      .first();
+    await expect(viewPayslipBtn).toBeVisible();
+    await viewPayslipBtn.click();
+
+    const payslipDialog = page.getByRole("dialog").last();
+    await expect(payslipDialog).toBeVisible();
+    await expect(payslipDialog.locator('iframe[src^="blob:"]')).toBeVisible({
+      timeout: 25_000,
+    });
+    await assertZeroAxeViolations(page, "EMPLOYEE /me Payslip PDF overlay");
+    await page.keyboard.press("Escape");
+    await expect(payslipDialog).toBeHidden();
+
     // Personal 201 Vault + RAM-only R2 preview overlay
     await page.getByRole("tab", { name: /My 201 Files & E-Sign/i }).click();
     await expect(
@@ -478,6 +554,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     // Blocked privileged routes
     for (const blockedRoute of [
       "/leave",
+      "/payroll",
       "/team",
       "/vault",
       "/roster",
@@ -585,6 +662,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       "/api/workspace/state",
       "/api/workspace/presence",
       "/api/workspace/leave/state",
+      "/api/workspace/payroll/state",
     ] as const) {
       const apiRes = await page.request.get(apiPath);
       expect(apiRes.status()).toBe(403);

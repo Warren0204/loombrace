@@ -150,6 +150,10 @@ export interface StorageProvider {
   putFrozenDocumentBuffer(
     input: PutFrozenDocumentInput
   ): Promise<PutFrozenDocumentResult>;
+  getStoredObjectBuffer(objectKey: string): Promise<{
+    readonly buffer: Buffer;
+    readonly mimeType: string | null;
+  }>;
   rehashStoredObject(objectKey: string): Promise<{
     readonly sha256Hex: string;
     readonly byteLength: number;
@@ -807,6 +811,34 @@ class S3StorageProvider implements StorageProvider {
     };
   }
 
+  async getStoredObjectBuffer(objectKey: string): Promise<{
+    readonly buffer: Buffer;
+    readonly mimeType: string | null;
+  }> {
+    try {
+      const response = await this.client().send(
+        new GetObjectCommand({
+          Bucket: this.cfg.bucket,
+          Key: objectKey,
+        })
+      );
+      const buffer = await readStreamToBuffer(response.Body);
+      return {
+        buffer,
+        mimeType:
+          typeof response.ContentType === "string"
+            ? response.ContentType
+            : null,
+      };
+    } catch {
+      throw new ModuleError(
+        404,
+        "404_STORAGE_OBJECT_MISSING",
+        "Stored document binary could not be retrieved from private object storage."
+      );
+    }
+  }
+
   async rehashStoredObject(objectKey: string): Promise<{
     readonly sha256Hex: string;
     readonly byteLength: number;
@@ -993,6 +1025,24 @@ class MemoryStorageProvider implements StorageProvider {
       objectKey: input.objectKey,
       byteLength: copy.byteLength,
       sha256Hex: computeSha256Hex(copy),
+    };
+  }
+
+  async getStoredObjectBuffer(objectKey: string): Promise<{
+    readonly buffer: Buffer;
+    readonly mimeType: string | null;
+  }> {
+    const entry = getMemoryBucketMap().get(objectKey);
+    if (!entry) {
+      throw new ModuleError(
+        404,
+        "404_STORAGE_OBJECT_MISSING",
+        "Stored document binary could not be retrieved from storage."
+      );
+    }
+    return {
+      buffer: Buffer.from(entry.buffer),
+      mimeType: entry.mimeType,
     };
   }
 

@@ -132,6 +132,7 @@ export const docCategoryEnum = pgEnum("enum_doc_category", [
   "NOTARIZED_ENF_DOC",
   "GLOBAL_TAX_ID",
   "GLOBAL_RTW_ID",
+  "PAYSLIP",
   "OTHER",
 ]);
 
@@ -262,4 +263,31 @@ export const leaveLedgerTypeEnum = pgEnum("enum_lvl_entry_type", [
   "REQUEST_DEDUCT",
   "SIL_MONETIZATION",
   "HR_ADJUSTMENT",
+]);
+
+export const payrollPayFrequencyEnum = pgEnum("enum_prp_pay_frequency", [
+  "SEMI_MONTHLY",
+  "MONTHLY",
+]);
+
+export const payrollStatutoryHalfEnum = pgEnum("enum_prp_statutory_half", [
+  "FIRST_HALF",
+  "SECOND_HALF",
+  "FULL_MONTH",
+]);
+
+export const payrollPeriodStatusEnum = pgEnum("enum_prp_status", [
+  "DRAFT",
+  "COMPUTED",
+  "APPROVED",
+  "FINALIZED",
+]);
+
+export const payrollAdjustmentKindEnum = pgEnum("enum_pra_kind", [
+  "TAXABLE_EARNING",
+  "NON_TAXABLE_ALLOWANCE",
+  "SIL_CASH_CONVERSION",
+  "THIRTEENTH_MONTH_PAYOUT",
+  "LOAN_DEDUCTION",
+  "OTHER_DEDUCTION",
 ]);

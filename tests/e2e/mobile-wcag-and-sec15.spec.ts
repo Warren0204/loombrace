@@ -132,6 +132,18 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
     );
     await assertZeroAxeViolations(page, "375px EMPLOYEE /me leave tab");
 
+    // Payslips tab at 375px mobile width (>=44x44px View Payslip PDF CTA, zero overflow, zero axe)
+    await page.getByRole("tab", { name: /^Payslips$/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /My Finalized Payslips/i })
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page, "375px EMPLOYEE /me payslips tab");
+    await assertPrimaryTouchTarget(
+      page.getByRole("button", { name: /View Payslip PDF/i }).first(),
+      "375px /me View Payslip PDF CTA"
+    );
+    await assertZeroAxeViolations(page, "375px EMPLOYEE /me payslips tab");
+
     await assertZeroBrowserStorage(page, "375px EMPLOYEE /me");
 
     // SEC-15 Cache-Control headers on live authenticated workspace endpoints
@@ -140,6 +152,7 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       "/api/workspace/state",
       "/api/workspace/presence",
       "/api/workspace/leave/state",
+      "/api/workspace/payroll/my-payslips",
     ] as const) {
       const res = await page.request.get(endpoint);
       expect(res.status()).toBe(200);

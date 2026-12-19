@@ -203,6 +203,7 @@ const SELF_SERVICE_CAPABILITIES = [
   "self.vault.view_own",
   "self.probation.acknowledge",
   "self.leave.manage",
+  "self.payslips.view",
 ];
 
 const PERMISSION_GROUP_SEEDS = [
@@ -232,6 +233,8 @@ const PERMISSION_GROUP_SEEDS = [
       "leave.policies.manage",
       "leave.balances.adjust",
       "leave.requests.approve",
+      "payroll.runs.manage",
+      "payroll.compensation.manage",
       "onboarding.desk.manage",
       "onboarding.readiness.view_reports",
       "probation.recommendation.submit",
@@ -277,6 +280,8 @@ const PERMISSION_GROUP_SEEDS = [
       "leave.policies.manage",
       "leave.balances.adjust",
       "leave.requests.approve",
+      "payroll.runs.manage",
+      "payroll.compensation.manage",
       "onboarding.desk.manage",
       "onboarding.readiness.view_reports",
       "probation.recommendation.submit",
@@ -315,6 +320,7 @@ const PERMISSION_GROUP_SEEDS = [
       "attendance.shortened_meal.authorize",
       "leave.balances.adjust",
       "leave.requests.approve",
+      "payroll.compensation.manage",
       "onboarding.desk.manage",
       "onboarding.readiness.view_reports",
       "probation.recommendation.submit",
@@ -3867,6 +3873,406 @@ async function main() {
         )
         ON CONFLICT (lvl_id) DO NOTHING
       `;
+
+      // =====================================================================
+      // 11. Idempotent PH Statutory Payroll Seed (2026-03-B FINALIZED + 2026-04-A COMPUTED)
+      // =====================================================================
+      const seedMulDiv = (val, num, den) => {
+        const v = BigInt(Math.trunc(val));
+        const n = BigInt(Math.trunc(num));
+        const d = BigInt(Math.trunc(den));
+        return Number((v * n + d / 2n) / d);
+      };
+      const seedHalfSplit = (monthly, half) => {
+        const first = Math.floor(monthly / 2);
+        return half === "FIRST_HALF" ? first : monthly - first;
+      };
+      const seedFmtPhp = (centavos) => {
+        const whole = Math.floor(Math.abs(centavos) / 100);
+        const frac = String(Math.abs(centavos) % 100).padStart(2, "0");
+        return `PHP ${String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${frac}`;
+      };
+      const computeSeedPayrollRow = (monthlyBasic, deMinimisMonthly, taxableAllowMonthly, half, extraTaxable = 0) => {
+        const totalMsc =
+          monthlyBasic < 525_000
+            ? 500_000
+            : monthlyBasic >= 3_475_000
+              ? 3_500_000
+              : Math.min(3_500_000, 500_000 + (Math.floor((monthlyBasic - 525_000) / 50_000) + 1) * 50_000);
+        const regMsc = Math.min(totalMsc, 2_000_000);
+        const wispMsc = Math.max(0, totalMsc - 2_000_000);
+        const sssEe = seedHalfSplit(seedMulDiv(regMsc, 5, 100), half);
+        const sssEr = seedHalfSplit(seedMulDiv(regMsc, 10, 100), half);
+        const wispEe = seedHalfSplit(seedMulDiv(wispMsc, 5, 100), half);
+        const wispEr = seedHalfSplit(seedMulDiv(wispMsc, 10, 100), half);
+        const ecEr = seedHalfSplit(totalMsc >= 1_500_000 ? 3_000 : 1_000, half);
+        const phTotal = seedMulDiv(Math.min(10_000_000, Math.max(1_000_000, monthlyBasic)), 5, 100);
+        const phEe = seedHalfSplit(Math.floor(phTotal / 2), half);
+        const phEr = seedHalfSplit(phTotal - Math.floor(phTotal / 2), half);
+        const hdmfMfs = Math.min(1_000_000, monthlyBasic);
+        const hdmfEe = seedHalfSplit(Math.min(20_000, seedMulDiv(hdmfMfs, monthlyBasic <= 150_000 ? 1 : 2, 100)), half);
+        const hdmfEr = seedHalfSplit(Math.min(20_000, seedMulDiv(hdmfMfs, 2, 100)), half);
+
+        const periodBasic = seedHalfSplit(monthlyBasic, half);
+        const deMinimis = seedHalfSplit(deMinimisMonthly, half);
+        const taxableAllow = seedHalfSplit(taxableAllowMonthly, half);
+        const totalStatEe = sssEe + wispEe + phEe + hdmfEe;
+        const taxableIncome = Math.max(0, periodBasic + taxableAllow + extraTaxable - totalStatEe);
+        let wtax = 0;
+        if (taxableIncome > 1_041_700 && taxableIncome < 1_666_700) {
+          wtax = seedMulDiv(taxableIncome - 1_041_700, 15, 100);
+        } else if (taxableIncome >= 1_666_700 && taxableIncome < 3_333_300) {
+          wtax = 93_750 + seedMulDiv(taxableIncome - 1_666_700, 20, 100);
+        } else if (taxableIncome >= 3_333_300 && taxableIncome < 8_333_300) {
+          wtax = 427_070 + seedMulDiv(taxableIncome - 3_333_300, 25, 100);
+        } else if (taxableIncome >= 8_333_300 && taxableIncome < 33_333_300) {
+          wtax = 1_677_070 + seedMulDiv(taxableIncome - 8_333_300, 30, 100);
+        } else if (taxableIncome >= 33_333_300) {
+          wtax = 9_177_070 + seedMulDiv(taxableIncome - 33_333_300, 35, 100);
+        }
+        const gross = periodBasic + deMinimis + taxableAllow + extraTaxable;
+        const totalDed = totalStatEe + wtax;
+        const net = Math.max(0, gross - totalDed);
+        const thirteenth = seedMulDiv(periodBasic, 1, 12);
+        return {
+          periodBasic,
+          deMinimis,
+          taxableAllow,
+          extraTaxable,
+          gross,
+          sssEe,
+          sssEr,
+          wispEe,
+          wispEr,
+          ecEr,
+          phEe,
+          phEr,
+          hdmfEe,
+          hdmfEr,
+          taxableIncome,
+          wtax,
+          thirteenth,
+          totalDed,
+          net,
+        };
+      };
+
+      const buildSeedPayslipPdfBuffer = (params) => {
+        const pad = (label, value) => `${label.slice(0, 44).padEnd(44, " ")} ${value.padStart(20, " ")}`;
+        const lines = [
+          "LOOMBRACE PAYSLIP STATEMENT — IMMUTABLE ARCHIVAL COPY (TAX_BIR_5Y)",
+          "======================================================================",
+          `Organization      : CebuWave Operations Inc.`,
+          `Payroll Period    : ${params.periodCode} — ${params.periodLabel}`,
+          `Cutoff Window     : ${params.cutoffStart} to ${params.cutoffEnd} (SEMI_MONTHLY / ${params.half})`,
+          `Pay Date          : ${params.payDate}`,
+          `Employee          : ${params.empName} (${params.empCode})`,
+          `Organization Unit : ${params.ouName}`,
+          `Reference Doc ID  : ${params.docId}`,
+          "----------------------------------------------------------------------",
+          "EARNINGS & ADDITIONS",
+          pad("Basic Pay (Period)", seedFmtPhp(params.row.periodBasic)),
+          pad("De Minimis Benefits (Non-Taxable)", seedFmtPhp(params.row.deMinimis)),
+          pad("Taxable Allowance", seedFmtPhp(params.row.taxableAllow)),
+          "----------------------------------------------------------------------",
+          pad("GROSS PAY", seedFmtPhp(params.row.gross)),
+          "----------------------------------------------------------------------",
+          "STATUTORY CONTRIBUTIONS, TAX & DEDUCTIONS",
+          pad("SSS Regular (EE 5%)", seedFmtPhp(params.row.sssEe)),
+          pad("SSS WISP / MPF (EE 5%)", seedFmtPhp(params.row.wispEe)),
+          pad("PhilHealth (EE 2.5%)", seedFmtPhp(params.row.phEe)),
+          pad("Pag-IBIG / HDMF (EE)", seedFmtPhp(params.row.hdmfEe)),
+          pad("BIR TRAIN Withholding Tax", seedFmtPhp(params.row.wtax)),
+          "----------------------------------------------------------------------",
+          pad("TOTAL DEDUCTIONS", seedFmtPhp(params.row.totalDed)),
+          "======================================================================",
+          pad("NET PAY", seedFmtPhp(params.row.net)),
+          "======================================================================",
+          `13th-Month Accrual (PD 851, Period) : ${seedFmtPhp(params.row.thirteenth)}`,
+          "Synthetic local/dev payroll record stored in private Cloudflare R2.",
+          "Zero real personal data. Served via no-store authenticated preview.",
+        ];
+        const contentLines = ["BT", "/F1 10 Tf", "48 750 Td", "13 TL"];
+        for (let i = 0; i < lines.length; i += 1) {
+          const safe = escapePdfText(lines[i]);
+          contentLines.push(i === 0 ? `(${safe}) Tj` : `T* (${safe}) Tj`);
+        }
+        contentLines.push("ET");
+        const streamData = contentLines.join("\n");
+        const objects = [
+          "<< /Type /Catalog /Pages 2 0 R >>",
+          "<< /Type /Pages /Kids [5 0 R] /Count 1 >>",
+          "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+          `<< /Length ${Buffer.byteLength(streamData, "latin1")} >>\nstream\n${streamData}\nendstream`,
+          "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>",
+        ];
+        const chunks = ["%PDF-1.4\n"];
+        const offsets = [0];
+        let byteOffset = Buffer.byteLength(chunks[0], "latin1");
+        for (let i = 0; i < objects.length; i += 1) {
+          offsets.push(byteOffset);
+          const entry = `${i + 1} 0 obj\n${objects[i]}\nendobj\n`;
+          chunks.push(entry);
+          byteOffset += Buffer.byteLength(entry, "latin1");
+        }
+        const xrefStart = byteOffset;
+        const xrefLines = [`xref\n0 ${objects.length + 1}\n`, "0000000000 65535 f \n"];
+        for (let i = 1; i <= objects.length; i += 1) {
+          xrefLines.push(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+        }
+        const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+        return Buffer.from(chunks.join("") + xrefLines.join("") + trailer, "latin1");
+      };
+
+      const PAYROLL_COMP_SEEDS = [
+        { key: "owner", cmpId: "88888888-8888-4888-8888-000000005001", priMarId: "88888888-8888-4888-8888-000000005301", priAprId: "88888888-8888-4888-8888-000000005501", docId: "88888888-8888-4888-8888-000000005201", empCode: "CW-001", empName: "Elena Reyes", ouPath: "/hq/finance/", ouName: "Finance & Executive", monthlyBasic: 12_000_000, deMinimis: 250_000, taxableAllow: 500_000, bankName: "BPI Corporate (Demo)", bankNumber: "0000-0000-1001", bankMasked: "****1001" },
+        { key: "admin", cmpId: "88888888-8888-4888-8888-000000005002", priMarId: "88888888-8888-4888-8888-000000005302", priAprId: "88888888-8888-4888-8888-000000005502", docId: "88888888-8888-4888-8888-000000005202", empCode: "CW-002", empName: "Camille Soriano", ouPath: "/hq/", ouName: "Headquarters", monthlyBasic: 8_500_000, deMinimis: 200_000, taxableAllow: 300_000, bankName: "BPI Corporate (Demo)", bankNumber: "0000-0000-2002", bankMasked: "****2002" },
+        { key: "hrbp", cmpId: "88888888-8888-4888-8888-000000005003", priMarId: "88888888-8888-4888-8888-000000005303", priAprId: "88888888-8888-4888-8888-000000005503", docId: "88888888-8888-4888-8888-000000005203", empCode: "CW-003", empName: "Marco Villanueva", ouPath: "/hq/operations/", ouName: "Operations Division", monthlyBasic: 5_200_000, deMinimis: 150_000, taxableAllow: 200_000, bankName: "UnionBank Demo", bankNumber: "0000-0000-3003", bankMasked: "****3003" },
+        { key: "manager", cmpId: "88888888-8888-4888-8888-000000005004", priMarId: "88888888-8888-4888-8888-000000005304", priAprId: "88888888-8888-4888-8888-000000005504", docId: "88888888-8888-4888-8888-000000005204", empCode: "CW-004", empName: "Rafael Mendoza", ouPath: "/hq/operations/", ouName: "Operations Division", monthlyBasic: 6_500_000, deMinimis: 150_000, taxableAllow: 250_000, bankName: "UnionBank Demo", bankNumber: "0000-0000-4004", bankMasked: "****4004" },
+        { key: "jeric", cmpId: "88888888-8888-4888-8888-000000005005", priMarId: "88888888-8888-4888-8888-000000005305", priAprId: "88888888-8888-4888-8888-000000005505", docId: "88888888-8888-4888-8888-000000005205", empCode: "CW-006", empName: "Jeric Bautista", ouPath: "/hq/operations/", ouName: "Operations Division", monthlyBasic: 2_800_000, deMinimis: 100_000, taxableAllow: 0, bankName: "BDO Demo", bankNumber: "0000-0000-6006", bankMasked: "****6006" },
+        { key: "employee", cmpId: "88888888-8888-4888-8888-000000005006", priMarId: "88888888-8888-4888-8888-000000005306", priAprId: "88888888-8888-4888-8888-000000005506", docId: "88888888-8888-4888-8888-000000005206", empCode: "CW-007", empName: "Bea Navarro", ouPath: "/hq/operations/", ouName: "Operations Division", monthlyBasic: 2_600_000, deMinimis: 100_000, taxableAllow: 150_000, bankName: "BDO Demo", bankNumber: "0000-0000-4821", bankMasked: "****4821" },
+        { key: "hannah", cmpId: "88888888-8888-4888-8888-000000005007", priMarId: "88888888-8888-4888-8888-000000005307", priAprId: "88888888-8888-4888-8888-000000005507", docId: "88888888-8888-4888-8888-000000005207", empCode: "CW-008", empName: "Hannah Ocampo", ouPath: "/hq/finance/", ouName: "Finance & Executive", monthlyBasic: 3_400_000, deMinimis: 100_000, taxableAllow: 100_000, bankName: "BPI Corporate (Demo)", bankNumber: "0000-0000-8008", bankMasked: "****8008" },
+      ];
+
+      const resolvedCmpIdByKey = new Map();
+      const ownerUsrId = userIdByKey.get("owner");
+      for (const seed of PAYROLL_COMP_SEEDS) {
+        const empId = empIdByKey.get(seed.key);
+        if (!empId) continue;
+        const [existingCur] = await tx`
+          SELECT cmp_id FROM public.employee_compensation
+          WHERE cmp_org_id = ${orgId}::uuid AND cmp_emp_id = ${empId}::uuid AND cmp_is_current = true
+          LIMIT 1
+        `;
+        if (existingCur) {
+          resolvedCmpIdByKey.set(seed.key, existingCur.cmp_id);
+        } else {
+          await tx`
+            INSERT INTO public.employee_compensation (
+              cmp_id, cmp_org_id, cmp_emp_id, cmp_currency, cmp_pay_frequency,
+              cmp_monthly_basic_centavos, cmp_de_minimis_monthly_centavos, cmp_taxable_allowance_monthly_centavos,
+              cmp_work_days_per_year, cmp_is_mwe, cmp_sss_exempt, cmp_philhealth_exempt, cmp_pagibig_exempt,
+              cmp_bank_name, cmp_bank_account_masked, cmp_bank_account_number,
+              cmp_effective_from, cmp_effective_to, cmp_is_current, cmp_created_by_usr_id
+            )
+            VALUES (
+              ${seed.cmpId}::uuid, ${orgId}::uuid, ${empId}::uuid, 'PHP', 'SEMI_MONTHLY',
+              ${seed.monthlyBasic}, ${seed.deMinimis}, ${seed.taxableAllow},
+              261, false, false, false, false,
+              ${seed.bankName}, ${seed.bankMasked}, ${seed.bankNumber},
+              '2026-01-01'::date, NULL, true, ${ownerUsrId}::uuid
+            )
+            ON CONFLICT (cmp_id) DO NOTHING
+          `;
+          resolvedCmpIdByKey.set(seed.key, seed.cmpId);
+        }
+      }
+
+      // Compute deterministic totals for 2026-03-B (FINALIZED) and 2026-04-A (COMPUTED)
+      let marGross = 0;
+      let marDed = 0;
+      let marNet = 0;
+      let aprGross = 0;
+      let aprDed = 0;
+      let aprNet = 0;
+      const marComputed = new Map();
+      const aprComputed = new Map();
+
+      for (const seed of PAYROLL_COMP_SEEDS) {
+        const mRow = computeSeedPayrollRow(seed.monthlyBasic, seed.deMinimis, seed.taxableAllow, "SECOND_HALF", 0);
+        marComputed.set(seed.key, mRow);
+        marGross += mRow.gross;
+        marDed += mRow.totalDed;
+        marNet += mRow.net;
+
+        const extraTax = seed.key === "employee" ? 150_000 : 0;
+        const aRow = computeSeedPayrollRow(seed.monthlyBasic, seed.deMinimis, seed.taxableAllow, "FIRST_HALF", extraTax);
+        aprComputed.set(seed.key, aRow);
+        aprGross += aRow.gross;
+        aprDed += aRow.totalDed;
+        aprNet += aRow.net;
+      }
+
+      const prpMarSeedId = "88888888-8888-4888-8888-000000005101";
+      const prpAprSeedId = "88888888-8888-4888-8888-000000005102";
+
+      await tx`
+        INSERT INTO public.payroll_periods (
+          prp_id, prp_org_id, prp_code, prp_label, prp_jurisdiction, prp_pay_frequency,
+          prp_statutory_half, prp_cutoff_start_date, prp_cutoff_end_date, prp_pay_date,
+          prp_status, prp_employee_count, prp_total_gross_centavos, prp_total_deductions_centavos, prp_total_net_centavos,
+          prp_computed_at, prp_approved_by_usr_id, prp_approved_at, prp_finalized_by_usr_id, prp_finalized_at, prp_created_by_usr_id
+        )
+        VALUES (
+          ${prpMarSeedId}::uuid, ${orgId}::uuid, '2026-03-B', 'March 2026 — 2nd Half Cutoff', 'PH', 'SEMI_MONTHLY',
+          'SECOND_HALF', '2026-03-16'::date, '2026-03-31'::date, '2026-04-05'::date,
+          'FINALIZED', ${PAYROLL_COMP_SEEDS.length}, ${marGross}, ${marDed}, ${marNet},
+          '2026-04-01T08:00:00.000Z'::timestamptz, ${ownerUsrId}::uuid, '2026-04-02T09:00:00.000Z'::timestamptz,
+          ${ownerUsrId}::uuid, '2026-04-03T10:00:00.000Z'::timestamptz, ${ownerUsrId}::uuid
+        )
+        ON CONFLICT (prp_org_id, prp_code) DO NOTHING
+      `;
+      const [prpMarRow] = await tx`SELECT prp_id FROM public.payroll_periods WHERE prp_org_id = ${orgId}::uuid AND prp_code = '2026-03-B' LIMIT 1`;
+
+      await tx`
+        INSERT INTO public.payroll_periods (
+          prp_id, prp_org_id, prp_code, prp_label, prp_jurisdiction, prp_pay_frequency,
+          prp_statutory_half, prp_cutoff_start_date, prp_cutoff_end_date, prp_pay_date,
+          prp_status, prp_employee_count, prp_total_gross_centavos, prp_total_deductions_centavos, prp_total_net_centavos,
+          prp_computed_at, prp_created_by_usr_id
+        )
+        VALUES (
+          ${prpAprSeedId}::uuid, ${orgId}::uuid, '2026-04-A', 'April 2026 — 1st Half Cutoff', 'PH', 'SEMI_MONTHLY',
+          'FIRST_HALF', '2026-04-01'::date, '2026-04-15'::date, '2026-04-20'::date,
+          'COMPUTED', ${PAYROLL_COMP_SEEDS.length}, ${aprGross}, ${aprDed}, ${aprNet},
+          '2026-04-16T08:00:00.000Z'::timestamptz, ${ownerUsrId}::uuid
+        )
+        ON CONFLICT (prp_org_id, prp_code) DO NOTHING
+      `;
+      const [prpAprRow] = await tx`SELECT prp_id FROM public.payroll_periods WHERE prp_org_id = ${orgId}::uuid AND prp_code = '2026-04-A' LIMIT 1`;
+
+      // Seed 1 sample adjustment on 2026-04-A for Bea Navarro
+      if (prpAprRow && empIdByKey.get("employee")) {
+        await tx`
+          INSERT INTO public.payroll_adjustments (
+            pra_id, pra_org_id, pra_prp_id, pra_emp_id, pra_kind, pra_label,
+            pra_amount_centavos, pra_source_ref, pra_created_by_usr_id
+          )
+          VALUES (
+            '88888888-8888-4888-8888-000000005401'::uuid, ${orgId}::uuid, ${prpAprRow.prp_id}::uuid,
+            ${empIdByKey.get("employee")}::uuid, 'TAXABLE_EARNING', 'Weekend Queue Coverage Bonus',
+            150000, 'OPS-ADJ-2026-04', ${ownerUsrId}::uuid
+          )
+          ON CONFLICT (pra_id) DO NOTHING
+        `;
+      }
+
+      // Finalized 2026-03-B payslip PDFs (R2) + employee_documents + payroll_items (DO NOTHING for trigger safety!)
+      for (const seed of PAYROLL_COMP_SEEDS) {
+        const empId = empIdByKey.get(seed.key);
+        const ouId = ouIdByPath.get(seed.ouPath);
+        const cmpId = resolvedCmpIdByKey.get(seed.key);
+        if (!empId || !ouId || !cmpId) continue;
+
+        const mRow = marComputed.get(seed.key);
+        const aRow = aprComputed.get(seed.key);
+        const fileName = `payslip-2026-03-B-${seed.empCode}.pdf`;
+        const storageKey = `tenants/${orgId}/employees/${empId}/docs/${seed.docId}/${fileName}`;
+        const pdfBuffer = buildSeedPayslipPdfBuffer({
+          periodCode: "2026-03-B",
+          periodLabel: "March 2026 — 2nd Half Cutoff",
+          cutoffStart: "2026-03-16",
+          cutoffEnd: "2026-03-31",
+          half: "SECOND_HALF",
+          payDate: "2026-04-05",
+          empCode: seed.empCode,
+          empName: seed.empName,
+          ouName: seed.ouName,
+          docId: seed.docId,
+          row: mRow,
+        });
+        const pdfSha256 = sha256BufferHex(pdfBuffer);
+
+        cleanStorageSeedDocs.push({
+          id: seed.docId,
+          storageKey,
+          buffer: pdfBuffer,
+          mimeType: "application/pdf",
+          byteLength: pdfBuffer.byteLength,
+          sha256: pdfSha256,
+        });
+
+        await tx`
+          INSERT INTO public.employee_documents (
+            doc_id, doc_org_id, doc_emp_id, doc_ou_id, doc_tpl_id,
+            doc_title, doc_category, doc_is_health_spi, doc_status, doc_av_scan_status,
+            doc_retention_class, doc_retention_until, doc_storage_object_key,
+            doc_file_name, doc_mime_type, doc_file_bytes, doc_sha256_hash,
+            doc_submitted_at, doc_verified_by_mem_id, doc_verified_at
+          )
+          VALUES (
+            ${seed.docId}::uuid, ${orgId}::uuid, ${empId}::uuid, ${ouId}::uuid, NULL,
+            ${`Payslip — 2026-03-B (${seed.empCode})`}, 'PAYSLIP', false, 'VERIFIED', 'CLEAN',
+            'TAX_BIR_5Y', '2031-12-31'::date, ${storageKey},
+            ${fileName}, 'application/pdf', ${pdfBuffer.byteLength}, ${pdfSha256},
+            '2026-04-03T10:00:00.000Z'::timestamptz, ${ownerMemId}::uuid, '2026-04-03T10:00:00.000Z'::timestamptz
+          )
+          ON CONFLICT (doc_id) DO NOTHING
+        `;
+
+        // CRITICAL: ON CONFLICT DO NOTHING so re-running pnpm db:seed-dev never fires trg_payroll_items_finalized_immutable!
+        if (prpMarRow) {
+          await tx`
+            INSERT INTO public.payroll_items (
+              pri_id, pri_org_id, pri_prp_id, pri_emp_id, pri_ou_id, pri_cmp_id, pri_currency,
+              pri_monthly_basic_snapshot_centavos, pri_period_basic_centavos,
+              pri_paid_leave_days_x100, pri_unpaid_lwop_days_x100, pri_lwop_deduction_centavos,
+              pri_late_mins, pri_late_deduction_centavos, pri_nsd_mins, pri_nsd_pay_centavos,
+              pri_de_minimis_centavos, pri_taxable_allowance_centavos,
+              pri_adjustments_taxable_centavos, pri_adjustments_nontaxable_centavos, pri_adjustments_deduction_centavos,
+              pri_gross_pay_centavos, pri_sss_ee_centavos, pri_sss_er_centavos,
+              pri_sss_wisp_ee_centavos, pri_sss_wisp_er_centavos, pri_sss_ec_er_centavos,
+              pri_philhealth_ee_centavos, pri_philhealth_er_centavos,
+              pri_pagibig_ee_centavos, pri_pagibig_er_centavos,
+              pri_taxable_income_centavos, pri_withholding_tax_centavos,
+              pri_thirteenth_month_accrual_centavos, pri_total_deductions_centavos, pri_net_pay_centavos,
+              pri_payslip_doc_id, pri_payslip_sha256, pri_is_finalized
+            )
+            VALUES (
+              ${seed.priMarId}::uuid, ${orgId}::uuid, ${prpMarRow.prp_id}::uuid, ${empId}::uuid, ${ouId}::uuid, ${cmpId}::uuid, 'PHP',
+              ${seed.monthlyBasic}, ${mRow.periodBasic},
+              0, 0, 0,
+              0, 0, 0, 0,
+              ${mRow.deMinimis}, ${mRow.taxableAllow},
+              0, 0, 0,
+              ${mRow.gross}, ${mRow.sssEe}, ${mRow.sssEr},
+              ${mRow.wispEe}, ${mRow.wispEr}, ${mRow.ecEr},
+              ${mRow.phEe}, ${mRow.phEr},
+              ${mRow.hdmfEe}, ${mRow.hdmfEr},
+              ${mRow.taxableIncome}, ${mRow.wtax},
+              ${mRow.thirteenth}, ${mRow.totalDed}, ${mRow.net},
+              ${seed.docId}::uuid, ${pdfSha256}, true
+            )
+            ON CONFLICT (pri_org_id, pri_prp_id, pri_emp_id) DO NOTHING
+          `;
+        }
+
+        if (prpAprRow) {
+          await tx`
+            INSERT INTO public.payroll_items (
+              pri_id, pri_org_id, pri_prp_id, pri_emp_id, pri_ou_id, pri_cmp_id, pri_currency,
+              pri_monthly_basic_snapshot_centavos, pri_period_basic_centavos,
+              pri_paid_leave_days_x100, pri_unpaid_lwop_days_x100, pri_lwop_deduction_centavos,
+              pri_late_mins, pri_late_deduction_centavos, pri_nsd_mins, pri_nsd_pay_centavos,
+              pri_de_minimis_centavos, pri_taxable_allowance_centavos,
+              pri_adjustments_taxable_centavos, pri_adjustments_nontaxable_centavos, pri_adjustments_deduction_centavos,
+              pri_gross_pay_centavos, pri_sss_ee_centavos, pri_sss_er_centavos,
+              pri_sss_wisp_ee_centavos, pri_sss_wisp_er_centavos, pri_sss_ec_er_centavos,
+              pri_philhealth_ee_centavos, pri_philhealth_er_centavos,
+              pri_pagibig_ee_centavos, pri_pagibig_er_centavos,
+              pri_taxable_income_centavos, pri_withholding_tax_centavos,
+              pri_thirteenth_month_accrual_centavos, pri_total_deductions_centavos, pri_net_pay_centavos,
+              pri_payslip_doc_id, pri_payslip_sha256, pri_is_finalized
+            )
+            VALUES (
+              ${seed.priAprId}::uuid, ${orgId}::uuid, ${prpAprRow.prp_id}::uuid, ${empId}::uuid, ${ouId}::uuid, ${cmpId}::uuid, 'PHP',
+              ${seed.monthlyBasic}, ${aRow.periodBasic},
+              0, 0, 0,
+              0, 0, 0, 0,
+              ${aRow.deMinimis}, ${aRow.taxableAllow},
+              ${aRow.extraTaxable}, 0, 0,
+              ${aRow.gross}, ${aRow.sssEe}, ${aRow.sssEr},
+              ${aRow.wispEe}, ${aRow.wispEr}, ${aRow.ecEr},
+              ${aRow.phEe}, ${aRow.phEr},
+              ${aRow.hdmfEe}, ${aRow.hdmfEr},
+              ${aRow.taxableIncome}, ${aRow.wtax},
+              ${aRow.thirteenth}, ${aRow.totalDed}, ${aRow.net},
+              NULL, NULL, false
+            )
+            ON CONFLICT (pri_org_id, pri_prp_id, pri_emp_id) DO NOTHING
+          `;
+        }
+      }
 
       return {
         orgId,

@@ -53,6 +53,7 @@ export type WorkspaceShellRoute =
   | "/roster"
   | "/operations"
   | "/leave"
+  | "/payroll"
   | "/team"
   | "/me"
   | "/setup";
@@ -74,6 +75,7 @@ export type WorkspaceNavIconKey =
   | "roster"
   | "operations"
   | "leave"
+  | "payroll"
   | "team"
   | "me"
   | "setup";
@@ -994,6 +996,21 @@ export function getAuthorizedSidebarNav(
     });
   }
 
+  if (
+    actor.capabilities.has("payroll.compensation.manage") ||
+    actor.capabilities.has("vault.documents.verify")
+  ) {
+    items.push({
+      href: "/payroll",
+      label: "Payroll",
+      description: actor.isGlobalScope
+        ? "Runs, statutory tax & R2 payslips"
+        : "OU compensation & register",
+      iconKey: "payroll",
+      badgeText: actor.isOuScopedHr ? "OU" : undefined,
+    });
+  }
+
   if (actor.capabilities.has("team.floor.view")) {
     items.push({
       href: "/team",
@@ -1080,6 +1097,9 @@ function normalizeShellRoute(pathname: string): WorkspaceShellRoute | null {
   }
   if (clean === "/leave" || clean.startsWith("/leave/")) {
     return "/leave";
+  }
+  if (clean === "/payroll" || clean.startsWith("/payroll/")) {
+    return "/payroll";
   }
   if (clean === "/team" || clean.startsWith("/team/")) {
     return "/team";
@@ -1396,6 +1416,26 @@ export function evaluateRouteAccess(
     }
     return deny(
       `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks HR leave administration authority for /leave.`
+    );
+  }
+
+  if (route === "/payroll") {
+    if (
+      actor.capabilities.has("payroll.compensation.manage") ||
+      actor.capabilities.has("vault.documents.verify")
+    ) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/payroll",
+        mode: actor.isGlobalScope ? "STANDARD" : "ASSIGNED_OU_PREVIEW",
+        reason: actor.isGlobalScope
+          ? `${actor.grp_code} authorized for tenant-wide Payroll Administration (/payroll).`
+          : `${actor.grp_code} authorized for OU-scoped Compensation & Payroll Register (/payroll; ${actor.primaryOuPath}).`,
+      };
+    }
+    return deny(
+      `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks HR payroll administration authority for /payroll.`
     );
   }
 

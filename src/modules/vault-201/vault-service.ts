@@ -114,6 +114,7 @@ export function mapTemplateCodeToDocCategory(tplCode: string): DbDocCategory {
   if (code.includes("OSH") || code.includes("HANDBOOK") || code.includes("POLICY")) {
     return "HANDBOOK_POLICY";
   }
+  if (code.includes("PAYSLIP")) return "PAYSLIP";
   if (code.includes("EXT")) return "PROBATION_EXTENSION";
   return "OTHER";
 }
@@ -122,7 +123,11 @@ export function defaultRetentionForCategory(
   category: DbDocCategory
 ): DbRetentionClass {
   if (category === "GOV_SSS") return "SSS_CONTRIBUTION_20Y";
-  if (category === "GOV_BIR2316" || category === "GOV_TIN_BIR1902") {
+  if (
+    category === "GOV_BIR2316" ||
+    category === "GOV_TIN_BIR1902" ||
+    category === "PAYSLIP"
+  ) {
     return "TAX_BIR_5Y";
   }
   if (
@@ -263,7 +268,11 @@ function deriveDocTypeFromCategory(
   if (category === "HEALTH_PEME") return "HEALTH_PEME";
   if (category === "NOTARIZED_ENF_DOC") return "NOTARIZED_ENF";
   if (category === "PROBATION_EXTENSION") return "PROBATION_EXTENSION";
-  if (category === "GOV_BIR2316" || category === "GOV_TIN_BIR1902") {
+  if (
+    category === "GOV_BIR2316" ||
+    category === "GOV_TIN_BIR1902" ||
+    category === "PAYSLIP"
+  ) {
     return "TAX_BIR";
   }
   if (category === "GOV_NBI") return "CLEARANCE";

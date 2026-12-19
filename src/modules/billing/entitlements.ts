@@ -24,6 +24,11 @@ import {
 } from "@/db/schema/06-probation-compliance";
 import { leaveRequests } from "@/db/schema/07-leave";
 import {
+  employeeCompensation,
+  payrollAdjustments,
+  payrollItems,
+} from "@/db/schema/08-payroll";
+import {
   withSuperadminContext,
   withSystemCronContext,
   withTenantContext,
@@ -541,6 +546,45 @@ export async function runExpiredTrialArchivePurge(
 
       // 2. Delete operational child tables strictly in FK-safe leaf-to-parent order
       //    (`trg_probation_criteria_lock` fires BEFORE UPDATE only, so DELETE succeeds cleanly)
+      await tx
+        .delete(payrollAdjustments)
+        .where(eq(payrollAdjustments.praOrgId, orgId));
+      await tx
+        .delete(payrollItems)
+        .where(
+          and(
+            eq(payrollItems.priOrgId, orgId),
+            eq(payrollItems.priIsFinalized, false)
+          )
+        );
+      await tx.execute(sql`
+        DELETE FROM public.payroll_periods p
+        WHERE p.prp_org_id = ${orgId}::uuid
+          AND NOT EXISTS (
+            SELECT 1 FROM public.payroll_items i
+            WHERE i.pri_prp_id = p.prp_id
+          )
+      `);
+      // Scrub bank PII on all compensation rows and delete unreferenced rows
+      await tx
+        .update(employeeCompensation)
+        .set({
+          cmpBankName: null,
+          cmpBankAccountMasked: null,
+          cmpBankAccountNumber: null,
+          cmpIsCurrent: false,
+          cmpEffectiveTo: sql`COALESCE(${employeeCompensation.cmpEffectiveTo}, CURRENT_DATE)`,
+          cmpUpdatedAt: sql`now()`,
+        })
+        .where(eq(employeeCompensation.cmpOrgId, orgId));
+      await tx.execute(sql`
+        DELETE FROM public.employee_compensation c
+        WHERE c.cmp_org_id = ${orgId}::uuid
+          AND NOT EXISTS (
+            SELECT 1 FROM public.payroll_items i
+            WHERE i.pri_cmp_id = c.cmp_id
+          )
+      `);
       await tx
         .delete(employeeEvaluations)
         .where(eq(employeeEvaluations.evlOrgId, orgId));
