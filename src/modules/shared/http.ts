@@ -307,6 +307,20 @@ export function handleModuleError(error: unknown): NextResponse {
     );
   }
 
+  // PostgreSQL 16-17 emits 23503 (foreign_key_violation) for ON DELETE RESTRICT,
+  // whereas PostgreSQL 18+ emits 23001 (restrict_violation); map both identically.
+  if (pg.code === "23503" || pg.code === "23001") {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "409_CONFLICT",
+        message:
+          "This record cannot be created, updated, or deleted because it references or is referenced by another protected record.",
+      },
+      { status: 409, headers: NO_STORE_HEADERS }
+    );
+  }
+
   if (pg.code === "23514") {
     return NextResponse.json(
       {

@@ -792,8 +792,9 @@ describe("Phase E Slice E2 — Live PostgreSQL RLS, Immutability, PH Statutory P
       fkErr = err;
     }
     expect(fkErr).not.toBe(SENTINEL);
-    // PostgreSQL ON DELETE RESTRICT raises SQLSTATE 23001 (restrict_violation)
-    expect(extractPgError(fkErr).code).toBe("23001");
+    // PostgreSQL 16-17 emits 23503 (foreign_key_violation) for ON DELETE RESTRICT,
+    // whereas PostgreSQL 18+ emits 23001 (restrict_violation).
+    expect(["23001", "23503"]).toContain(extractPgError(fkErr).code);
   });
 
   it("enforces Refinement #4 export scoping (Scoped HRBP register-only, Global all 6) and writes audit_logs", async () => {
