@@ -317,6 +317,10 @@ function buildEmailMessageFromOutboxJob(
       "Loombrace Payroll Notice: Payslip Ready for Review",
     PERFORMANCE_REVIEW_READY_NOTICE:
       "Loombrace Performance Notice: Calibrated Review Ready for Acknowledgment",
+    OFFBOARDING_CLEARANCE_INITIATED_NOTICE:
+      "Loombrace Offboarding Notice: Exit Clearance Initiated",
+    COE_ISSUED_NOTICE:
+      "Loombrace Employment Notice: Certificate of Employment Ready",
   };
 
   const subject =

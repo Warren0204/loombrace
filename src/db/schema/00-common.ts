@@ -134,6 +134,7 @@ export const docCategoryEnum = pgEnum("enum_doc_category", [
   "GLOBAL_RTW_ID",
   "PAYSLIP",
   "PERFORMANCE_REVIEW",
+  "CERTIFICATE_OF_EMPLOYMENT",
   "OTHER",
 ]);
 
@@ -336,4 +337,54 @@ export const perfRatingBandEnum = pgEnum("enum_prv_rating_band", [
   "MEETS_EXPECTATIONS",
   "PARTIALLY_MEETS",
   "NEEDS_IMPROVEMENT",
+]);
+
+export const assetCategoryEnum = pgEnum("enum_ast_category", [
+  "LAPTOP",
+  "MONITOR",
+  "ACCESS_BADGE",
+  "HARDWARE_SECURITY_KEY",
+  "MOBILE_DEVICE",
+  "PERIPHERAL",
+  "OTHER",
+]);
+
+export const assetStatusEnum = pgEnum("enum_ast_status", [
+  "AVAILABLE",
+  "ASSIGNED",
+  "RETURN_PENDING",
+  "RETURNED",
+  "LOST_OR_DAMAGED",
+  "RETIRED",
+]);
+
+export const offboardingReasonEnum = pgEnum("enum_ofb_reason", [
+  "VOLUNTARY_RESIGNATION",
+  "INVOLUNTARY_TERMINATION",
+  "END_OF_CONTRACT",
+  "PROBATION_NON_REGULARIZATION",
+  "RETIREMENT",
+  "MUTUAL_SEPARATION",
+]);
+
+export const offboardingCaseStatusEnum = pgEnum("enum_ofb_status", [
+  "INITIATED",
+  "IN_CLEARANCE",
+  "CLEARED_FOR_FINAL_PAY",
+  "COMPLETED",
+  "CANCELLED",
+]);
+
+export const clearanceDepartmentEnum = pgEnum("enum_clr_department", [
+  "IT_ASSETS",
+  "FINANCE",
+  "MANAGER_HANDOVER",
+  "HR_DOCUMENTS",
+]);
+
+export const clearanceItemStatusEnum = pgEnum("enum_clr_status", [
+  "PENDING",
+  "CLEARED",
+  "WAIVED",
+  "BLOCKED",
 ]);

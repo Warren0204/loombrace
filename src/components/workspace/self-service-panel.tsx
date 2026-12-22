@@ -9,12 +9,14 @@ import {
   ClipboardCheck,
   Clock,
   FileSignature,
+  Laptop,
   ShieldCheck,
   Target,
   UserCheck,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { MeAssetsOffboardingTab } from "@/components/workspace/me/me-assets-offboarding-tab";
 import { MeLeaveTab } from "@/components/workspace/me/me-leave-tab";
 import { MePayslipsTab } from "@/components/workspace/me/me-payslips-tab";
 import { MePerformanceTab } from "@/components/workspace/me/me-performance-tab";
@@ -31,7 +33,8 @@ export type SelfServiceTab =
   | "payslips"
   | "vault"
   | "probation"
-  | "performance";
+  | "performance"
+  | "assets";
 
 export interface SelfServiceNoticePayload {
   readonly tone: "success" | "error" | "neutral";
@@ -217,14 +220,15 @@ export function SelfServiceWorkspacePanel() {
             value === "payslips" ||
             value === "vault" ||
             value === "probation" ||
-            value === "performance"
+            value === "performance" ||
+            value === "assets"
           ) {
             setActiveTab(value);
           }
         }}
         className="space-y-6"
       >
-        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
           <TabsTrigger
             value="shift"
             className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
@@ -273,6 +277,13 @@ export function SelfServiceWorkspacePanel() {
             <Target className="size-4 shrink-0" aria-hidden="true" />
             <span>Performance</span>
           </TabsTrigger>
+          <TabsTrigger
+            value="assets"
+            className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
+          >
+            <Laptop className="size-4 shrink-0" aria-hidden="true" />
+            <span>Assets &amp; Exit</span>
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="shift" className="space-y-6">
@@ -300,6 +311,10 @@ export function SelfServiceWorkspacePanel() {
 
         <TabsContent value="performance" className="space-y-6">
           <MePerformanceTab onNotify={setNotice} />
+        </TabsContent>
+
+        <TabsContent value="assets" className="space-y-6">
+          <MeAssetsOffboardingTab onNotify={setNotice} />
         </TabsContent>
       </Tabs>
     </div>

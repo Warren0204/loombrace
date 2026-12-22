@@ -1229,7 +1229,11 @@ export async function teardownSecurityTestFixture(
         await tx`ALTER TABLE public.leave_ledger_entries DISABLE TRIGGER trg_leave_ledger_immutable`;
         await tx`ALTER TABLE public.payroll_items DISABLE TRIGGER trg_payroll_items_finalized_immutable`;
         await tx`ALTER TABLE public.performance_reviews DISABLE TRIGGER trg_performance_reviews_locked_immutable`;
+        await tx`ALTER TABLE public.offboarding_cases DISABLE TRIGGER trg_offboarding_cases_completed_immutable`;
         if (fixture.createdOrgIds.length > 0) {
+          await tx`DELETE FROM public.offboarding_clearances WHERE clr_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.offboarding_cases WHERE ofb_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.it_assets WHERE ast_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.performance_goals WHERE pgl_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.performance_reviews WHERE prv_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.performance_cycles WHERE pcy_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
@@ -1243,6 +1247,7 @@ export async function teardownSecurityTestFixture(
         if (fixture.createdUserIds.length > 0) {
           await tx`DELETE FROM public.audit_logs WHERE aud_actor_usr_id = ANY(${fixture.createdUserIds}::uuid[])`;
         }
+        await tx`ALTER TABLE public.offboarding_cases ENABLE TRIGGER trg_offboarding_cases_completed_immutable`;
         await tx`ALTER TABLE public.performance_reviews ENABLE TRIGGER trg_performance_reviews_locked_immutable`;
         await tx`ALTER TABLE public.payroll_items ENABLE TRIGGER trg_payroll_items_finalized_immutable`;
         await tx`ALTER TABLE public.leave_ledger_entries ENABLE TRIGGER trg_leave_ledger_immutable`;
@@ -1255,7 +1260,8 @@ export async function teardownSecurityTestFixture(
             'trg_audit_logs_immutable',
             'trg_leave_ledger_immutable',
             'trg_payroll_items_finalized_immutable',
-            'trg_performance_reviews_locked_immutable'
+            'trg_performance_reviews_locked_immutable',
+            'trg_offboarding_cases_completed_immutable'
           )
         `;
         const triggerMapInsideTx = new Map(
@@ -1266,6 +1272,7 @@ export async function teardownSecurityTestFixture(
           "trg_leave_ledger_immutable",
           "trg_payroll_items_finalized_immutable",
           "trg_performance_reviews_locked_immutable",
+          "trg_offboarding_cases_completed_immutable",
         ]) {
           if (triggerMapInsideTx.get(tgName) !== "O") {
             throw new Error(
@@ -1316,7 +1323,8 @@ export async function teardownSecurityTestFixture(
         'trg_audit_logs_immutable',
         'trg_leave_ledger_immutable',
         'trg_payroll_items_finalized_immutable',
-        'trg_performance_reviews_locked_immutable'
+        'trg_performance_reviews_locked_immutable',
+        'trg_offboarding_cases_completed_immutable'
       )
     `;
     const postTriggerMap = new Map(
@@ -1327,6 +1335,7 @@ export async function teardownSecurityTestFixture(
       "trg_leave_ledger_immutable",
       "trg_payroll_items_finalized_immutable",
       "trg_performance_reviews_locked_immutable",
+      "trg_offboarding_cases_completed_immutable",
     ]) {
       if (postTriggerMap.get(tgName) !== "O") {
         throw new Error(

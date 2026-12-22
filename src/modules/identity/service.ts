@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { resolveTxt } from "node:dns/promises";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db, type LoombraceTx } from "@/db";
 import { sessions, users } from "@/db/schema/01-auth";
 import {
   organizationDomains,
@@ -1968,6 +1968,329 @@ export async function executeGovernanceAction(
  * Manager Reassignment (cycle-checked), Attendance Tracked Toggle, and Atomic
  * 4-Step Executive/Staff Offboarding Kill Switch.
  */
+export interface AtomicOffboardingKillSwitchResult {
+  readonly empId: string;
+  readonly empCode: string;
+  readonly empLegalFullName: string;
+  readonly empOuId: string;
+  readonly separatedDateIso: string;
+  readonly sessionsRevokedCount: number;
+  readonly reparentedCount: number;
+  readonly retentionRecalculatedCount: number;
+}
+
+/**
+ * Shared atomic 4-step offboarding kill switch executed strictly inside the
+ * caller's active `withTenantContext(orgId, ...)` transaction:
+ * 1. Re-parent active direct reports (`detectReportingCycle` + successor check)
+ * 2. Enforce Multi-Owner Continuity (`canRemoveOrDemoteOwner` + `trg_protect_last_org_owner`)
+ *    and revoke `membership_group_scopes`
+ * 3. Delete 100% of active `sessions` for target user atomically
+ * 4. Soft-deactivate `employees` (`TERMINATED` + `emp_separated_at = now()`)
+ *    and recalculate 4-tier `employee_documents.doc_retention_until`
+ */
+export async function executeAtomicOffboardingKillSwitchInTx(
+  tx: LoombraceTx,
+  params: {
+    readonly ctx: VerifiedSessionContext;
+    readonly orgId: string;
+    readonly memId: string;
+    readonly empId: string;
+    readonly replacementManagerEmpId: string | null;
+    readonly requestMeta: TrustedRequestMeta;
+    readonly selfBlockCode?:
+      | "403_SELF_OFFBOARD_BLOCKED"
+      | "403_SELF_APPROVAL_BLOCKED";
+    readonly skipEntitlementCheck?: boolean;
+  }
+): Promise<AtomicOffboardingKillSwitchResult> {
+  const {
+    ctx,
+    orgId,
+    memId,
+    empId,
+    replacementManagerEmpId,
+    requestMeta,
+    selfBlockCode = "403_SELF_OFFBOARD_BLOCKED",
+    skipEntitlementCheck = false,
+  } = params;
+
+  if (!ctx.capabilities.has("offboarding.revoke.execute")) {
+    throw new AuthzError(
+      403,
+      "403_CAPABILITY_REQUIRED",
+      `403 Forbidden (403_CAPABILITY_REQUIRED): Security group ${ctx.roleCode} lacks offboarding.revoke.execute.`
+    );
+  }
+
+  if (ctx.employee?.empId === empId) {
+    throw new ModuleError(
+      403,
+      selfBlockCode,
+      `403 Forbidden (${selfBlockCode}): You cannot execute offboarding against your own account.`
+    );
+  }
+
+  if (!skipEntitlementCheck) {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+  }
+
+  const [allEmployees, allUnits, allMemberships, allGroups] =
+    await Promise.all([
+      tx.select().from(employees).where(eq(employees.empOrgId, orgId)),
+      tx.select().from(orgUnits).where(eq(orgUnits.ouOrgId, orgId)),
+      tx
+        .select()
+        .from(organizationMemberships)
+        .where(eq(organizationMemberships.memOrgId, orgId)),
+      tx
+        .select()
+        .from(permissionGroups)
+        .where(eq(permissionGroups.grpOrgId, orgId)),
+    ]);
+
+  const targetEmp = allEmployees.find((e) => e.empId === empId);
+  if (!targetEmp) {
+    throw new ModuleError(
+      404,
+      "404_EMPLOYEE_NOT_FOUND",
+      "Target employee could not be found."
+    );
+  }
+  if (targetEmp.empLifecycleStatus === "TERMINATED") {
+    throw new ModuleError(
+      409,
+      "409_ALREADY_TERMINATED",
+      `${targetEmp.empLegalFullName} is already offboarded.`
+    );
+  }
+
+  const targetUnit = allUnits.find((u) => u.ouId === targetEmp.empOuId);
+  if (targetUnit) {
+    assertOuScope(ctx, targetUnit.ouMaterializedPath);
+  }
+
+  const groupById = new Map(allGroups.map((g) => [g.grpId, g]));
+  const targetMembership = targetEmp.empMemId
+    ? allMemberships.find((m) => m.memId === targetEmp.empMemId)
+    : undefined;
+  const targetGroup = targetMembership?.memPrimaryGrpId
+    ? groupById.get(targetMembership.memPrimaryGrpId)
+    : undefined;
+  const targetRank = targetGroup?.grpPrivilegeRank ?? 20;
+
+  if (targetMembership) {
+    assertNotSelfApproval(ctx, targetMembership.memId);
+    assertPrivilegeCeiling(ctx, targetRank);
+
+    const isPrivilegedTarget =
+      targetMembership.memBaseAccessLevel === "ORG_OWNER" ||
+      targetMembership.memBaseAccessLevel === "PEOPLE_ADMIN" ||
+      targetMembership.memBaseAccessLevel === "PEOPLE_MANAGER" ||
+      targetRank >= 50;
+
+    if (isPrivilegedTarget) {
+      requireFreshReauth(ctx);
+    }
+  }
+
+  // STEP 1: Re-parent active direct reports
+  const activeDirectReports = allEmployees.filter(
+    (e) =>
+      e.empReportsToEmpId === targetEmp.empId &&
+      e.empLifecycleStatus !== "TERMINATED"
+  );
+
+  let reparentedCount = 0;
+  if (activeDirectReports.length > 0) {
+    if (!replacementManagerEmpId) {
+      throw new ModuleError(
+        422,
+        "422_REPLACEMENT_MANAGER_REQUIRED",
+        `Select a replacement manager to re-parent ${activeDirectReports.length} active direct report(s) before offboarding ${targetEmp.empLegalFullName}.`
+      );
+    }
+    if (replacementManagerEmpId === targetEmp.empId) {
+      throw new ModuleError(
+        422,
+        "422_REPORTING_CYCLE",
+        "Replacement manager cannot be the departing employee."
+      );
+    }
+
+    const govEmployees = mapDbEmployeesToGovernance(allEmployees);
+    for (const report of activeDirectReports) {
+      const cycleCheck = detectReportingCycle(
+        govEmployees,
+        report.empId,
+        replacementManagerEmpId
+      );
+      if (!cycleCheck.ok) {
+        throw new ModuleError(
+          cycleCheck.httpStatus,
+          cycleCheck.code,
+          cycleCheck.message
+        );
+      }
+    }
+
+    await tx
+      .update(employees)
+      .set({
+        empReportsToEmpId: replacementManagerEmpId,
+        empUpdatedAt: sql`now()`,
+      })
+      .where(
+        inArray(
+          employees.empId,
+          activeDirectReports.map((r) => r.empId)
+        )
+      );
+    reparentedCount = activeDirectReports.length;
+  }
+
+  // STEP 2: Enforce Multi-Owner Continuity & revoke scopes/membership
+  let sessionsRevokedCount = 0;
+  if (targetMembership) {
+    const govMemberships: GovernanceMembershipLike[] = allMemberships.map(
+      (m) => ({
+        mem_id: m.memId,
+        mem_status: m.memStatus === "ACTIVE" ? "ACTIVE" : "TERMINATED",
+        mem_primary_grp_code:
+          (m.memPrimaryGrpId && groupById.get(m.memPrimaryGrpId)?.grpCode) ||
+          m.memBaseAccessLevel,
+        mem_is_org_owner: m.memBaseAccessLevel === "ORG_OWNER",
+      })
+    );
+
+    const ownerGuard = canRemoveOrDemoteOwner(
+      govMemberships,
+      targetMembership.memId
+    );
+    if (!ownerGuard.ok) {
+      throw new ModuleError(
+        ownerGuard.httpStatus,
+        ownerGuard.code,
+        ownerGuard.message
+      );
+    }
+
+    // Also protected at PostgreSQL trigger level (`trg_protect_last_org_owner`)
+    await tx
+      .update(organizationMemberships)
+      .set({
+        memStatus: "TERMINATED",
+        memTerminatedAt: sql`now()`,
+        memUpdatedAt: sql`now()`,
+      })
+      .where(eq(organizationMemberships.memId, targetMembership.memId));
+
+    await tx
+      .delete(membershipGroupScopes)
+      .where(eq(membershipGroupScopes.mgsMemId, targetMembership.memId));
+
+    // STEP 3: Delete 100% of active sessions for target user atomically
+    const deletedSessions = await tx
+      .delete(sessions)
+      .where(eq(sessions.userId, targetMembership.memUsrId))
+      .returning({ id: sessions.id });
+    sessionsRevokedCount = deletedSessions.length;
+  }
+
+  // STEP 4: Set TERMINATED + emp_separated_at = now() & recalculate 4-tier retention clocks
+  const [updatedEmp] = await tx
+    .update(employees)
+    .set({
+      empLifecycleStatus: "TERMINATED",
+      empSeparatedAt: sql`now()`,
+      empIsAttendanceTracked: false,
+      empUpdatedAt: sql`now()`,
+    })
+    .where(eq(employees.empId, targetEmp.empId))
+    .returning({
+      empSeparatedAt: employees.empSeparatedAt,
+    });
+
+  const separatedDateIso = (updatedEmp?.empSeparatedAt ?? new Date())
+    .toISOString()
+    .slice(0, 10);
+
+  const nonDisposedDocs = await tx
+    .select({
+      docId: employeeDocuments.docId,
+      docRetentionClass: employeeDocuments.docRetentionClass,
+    })
+    .from(employeeDocuments)
+    .where(
+      and(
+        eq(employeeDocuments.docOrgId, orgId),
+        eq(employeeDocuments.docEmpId, targetEmp.empId),
+        ne(employeeDocuments.docStatus, "DISPOSED")
+      )
+    );
+
+  for (const doc of nonDisposedDocs) {
+    const recalculatedUntil = computeStatutoryRetentionUntil(
+      doc.docRetentionClass,
+      separatedDateIso
+    );
+    await tx
+      .update(employeeDocuments)
+      .set({
+        docRetentionUntil: recalculatedUntil,
+        docUpdatedAt: sql`now()`,
+      })
+      .where(eq(employeeDocuments.docId, doc.docId));
+  }
+
+  await writeAuditLog(tx, {
+    orgId,
+    actorUsrId: ctx.user.id,
+    actorMemId: memId,
+    actorType: "HUMAN",
+    action: "STAFF_OFFBOARDED_KILL_SWITCH",
+    entityTable: "employees",
+    entityId: targetEmp.empId,
+    ouId: targetEmp.empOuId,
+    outcome: "ALLOWED",
+    requestMeta,
+    beforeJson: {
+      emp_lifecycle_status: targetEmp.empLifecycleStatus,
+      mem_status: targetMembership?.memStatus ?? null,
+    },
+    afterJson: {
+      emp_lifecycle_status: "TERMINATED",
+      emp_separated_at: separatedDateIso,
+      reparented_direct_reports: reparentedCount,
+      sessions_revoked_count: sessionsRevokedCount,
+      retention_clocks_recalculated: nonDisposedDocs.length,
+      summary: `Executed atomic 4-step offboarding for ${targetEmp.empLegalFullName} (${targetEmp.empCode}): re-parented ${reparentedCount} report(s), revoked ${sessionsRevokedCount} session(s), recalculated ${nonDisposedDocs.length} retention clock(s).`,
+    },
+  });
+
+  // Also touch users.updatedAt if membership existed for audit consistency
+  if (targetMembership) {
+    await tx
+      .update(users)
+      .set({ updatedAt: sql`now()` })
+      .where(eq(users.id, targetMembership.memUsrId));
+  }
+
+  return {
+    empId: targetEmp.empId,
+    empCode: targetEmp.empCode,
+    empLegalFullName: targetEmp.empLegalFullName,
+    empOuId: targetEmp.empOuId,
+    separatedDateIso,
+    sessionsRevokedCount,
+    reparentedCount,
+    retentionRecalculatedCount: nonDisposedDocs.length,
+  };
+}
+
 export async function executeRosterAction(
   ctx: VerifiedSessionContext,
   input: z.infer<typeof rosterActionSchema>,
@@ -2532,261 +2855,23 @@ export async function executeRosterAction(
       }
 
       return withTenantContext(orgId, async (tx) => {
-        await assertTenantEntitlementWritable(tx, orgId, {
-          actorUsrId: ctx.user.id,
-          requestMeta,
-        });
-
-        const [allEmployees, allUnits, allMemberships, allGroups] =
-          await Promise.all([
-            tx.select().from(employees).where(eq(employees.empOrgId, orgId)),
-            tx.select().from(orgUnits).where(eq(orgUnits.ouOrgId, orgId)),
-            tx
-              .select()
-              .from(organizationMemberships)
-              .where(eq(organizationMemberships.memOrgId, orgId)),
-            tx
-              .select()
-              .from(permissionGroups)
-              .where(eq(permissionGroups.grpOrgId, orgId)),
-          ]);
-
-        const targetEmp = allEmployees.find((e) => e.empId === input.empId);
-        if (!targetEmp) {
-          throw new ModuleError(
-            404,
-            "404_EMPLOYEE_NOT_FOUND",
-            "Target employee could not be found."
-          );
-        }
-        if (targetEmp.empLifecycleStatus === "TERMINATED") {
-          throw new ModuleError(
-            409,
-            "409_ALREADY_TERMINATED",
-            `${targetEmp.empLegalFullName} is already offboarded.`
-          );
-        }
-
-        const targetUnit = allUnits.find((u) => u.ouId === targetEmp.empOuId);
-        if (targetUnit) {
-          assertOuScope(ctx, targetUnit.ouMaterializedPath);
-        }
-
-        const groupById = new Map(allGroups.map((g) => [g.grpId, g]));
-        const targetMembership = targetEmp.empMemId
-          ? allMemberships.find((m) => m.memId === targetEmp.empMemId)
-          : undefined;
-        const targetGroup = targetMembership?.memPrimaryGrpId
-          ? groupById.get(targetMembership.memPrimaryGrpId)
-          : undefined;
-        const targetRank = targetGroup?.grpPrivilegeRank ?? 20;
-
-        if (targetMembership) {
-          assertNotSelfApproval(ctx, targetMembership.memId);
-          assertPrivilegeCeiling(ctx, targetRank);
-
-          const isPrivilegedTarget =
-            targetMembership.memBaseAccessLevel === "ORG_OWNER" ||
-            targetMembership.memBaseAccessLevel === "PEOPLE_ADMIN" ||
-            targetMembership.memBaseAccessLevel === "PEOPLE_MANAGER" ||
-            targetRank >= 50;
-
-          if (isPrivilegedTarget) {
-            requireFreshReauth(ctx);
-          }
-        }
-
-        // STEP 1: Re-parent active direct reports
-        const activeDirectReports = allEmployees.filter(
-          (e) =>
-            e.empReportsToEmpId === targetEmp.empId &&
-            e.empLifecycleStatus !== "TERMINATED"
-        );
-
-        let reparentedCount = 0;
-        if (activeDirectReports.length > 0) {
-          if (!input.replacementManagerEmpId) {
-            throw new ModuleError(
-              422,
-              "422_REPLACEMENT_MANAGER_REQUIRED",
-              `Select a replacement manager to re-parent ${activeDirectReports.length} active direct report(s) before offboarding ${targetEmp.empLegalFullName}.`
-            );
-          }
-          if (input.replacementManagerEmpId === targetEmp.empId) {
-            throw new ModuleError(
-              422,
-              "422_REPORTING_CYCLE",
-              "Replacement manager cannot be the departing employee."
-            );
-          }
-
-          const govEmployees = mapDbEmployeesToGovernance(allEmployees);
-          for (const report of activeDirectReports) {
-            const cycleCheck = detectReportingCycle(
-              govEmployees,
-              report.empId,
-              input.replacementManagerEmpId
-            );
-            if (!cycleCheck.ok) {
-              throw new ModuleError(
-                cycleCheck.httpStatus,
-                cycleCheck.code,
-                cycleCheck.message
-              );
-            }
-          }
-
-          await tx
-            .update(employees)
-            .set({
-              empReportsToEmpId: input.replacementManagerEmpId,
-              empUpdatedAt: sql`now()`,
-            })
-            .where(
-              inArray(
-                employees.empId,
-                activeDirectReports.map((r) => r.empId)
-              )
-            );
-          reparentedCount = activeDirectReports.length;
-        }
-
-        // STEP 2: Enforce Multi-Owner Continuity & revoke scopes/membership
-        let sessionsRevokedCount = 0;
-        if (targetMembership) {
-          const govMemberships: GovernanceMembershipLike[] = allMemberships.map(
-            (m) => ({
-              mem_id: m.memId,
-              mem_status: m.memStatus === "ACTIVE" ? "ACTIVE" : "TERMINATED",
-              mem_primary_grp_code:
-                (m.memPrimaryGrpId && groupById.get(m.memPrimaryGrpId)?.grpCode) ||
-                m.memBaseAccessLevel,
-              mem_is_org_owner: m.memBaseAccessLevel === "ORG_OWNER",
-            })
-          );
-
-          const ownerGuard = canRemoveOrDemoteOwner(
-            govMemberships,
-            targetMembership.memId
-          );
-          if (!ownerGuard.ok) {
-            throw new ModuleError(
-              ownerGuard.httpStatus,
-              ownerGuard.code,
-              ownerGuard.message
-            );
-          }
-
-          // Also protected at PostgreSQL trigger level (`trg_protect_last_org_owner`)
-          await tx
-            .update(organizationMemberships)
-            .set({
-              memStatus: "TERMINATED",
-              memTerminatedAt: sql`now()`,
-              memUpdatedAt: sql`now()`,
-            })
-            .where(eq(organizationMemberships.memId, targetMembership.memId));
-
-          await tx
-            .delete(membershipGroupScopes)
-            .where(eq(membershipGroupScopes.mgsMemId, targetMembership.memId));
-
-          // STEP 3: Delete 100% of active sessions for target user atomically
-          const deletedSessions = await tx
-            .delete(sessions)
-            .where(eq(sessions.userId, targetMembership.memUsrId))
-            .returning({ id: sessions.id });
-          sessionsRevokedCount = deletedSessions.length;
-        }
-
-        // STEP 4: Set TERMINATED + emp_separated_at = now() & recalculate 4-tier retention clocks
-        const [updatedEmp] = await tx
-          .update(employees)
-          .set({
-            empLifecycleStatus: "TERMINATED",
-            empSeparatedAt: sql`now()`,
-            empIsAttendanceTracked: false,
-            empUpdatedAt: sql`now()`,
-          })
-          .where(eq(employees.empId, targetEmp.empId))
-          .returning({
-            empSeparatedAt: employees.empSeparatedAt,
-          });
-
-        const separatedDateIso = (
-          updatedEmp?.empSeparatedAt ?? new Date()
-        )
-          .toISOString()
-          .slice(0, 10);
-
-        const nonDisposedDocs = await tx
-          .select({
-            docId: employeeDocuments.docId,
-            docRetentionClass: employeeDocuments.docRetentionClass,
-          })
-          .from(employeeDocuments)
-          .where(
-            and(
-              eq(employeeDocuments.docOrgId, orgId),
-              eq(employeeDocuments.docEmpId, targetEmp.empId),
-              ne(employeeDocuments.docStatus, "DISPOSED")
-            )
-          );
-
-        for (const doc of nonDisposedDocs) {
-          const recalculatedUntil = computeStatutoryRetentionUntil(
-            doc.docRetentionClass,
-            separatedDateIso
-          );
-          await tx
-            .update(employeeDocuments)
-            .set({
-              docRetentionUntil: recalculatedUntil,
-              docUpdatedAt: sql`now()`,
-            })
-            .where(eq(employeeDocuments.docId, doc.docId));
-        }
-
-        await writeAuditLog(tx, {
+        const result = await executeAtomicOffboardingKillSwitchInTx(tx, {
+          ctx,
           orgId,
-          actorUsrId: ctx.user.id,
-          actorMemId: memId,
-          actorType: "HUMAN",
-          action: "STAFF_OFFBOARDED_KILL_SWITCH",
-          entityTable: "employees",
-          entityId: targetEmp.empId,
-          ouId: targetEmp.empOuId,
-          outcome: "ALLOWED",
+          memId,
+          empId: input.empId,
+          replacementManagerEmpId: input.replacementManagerEmpId,
           requestMeta,
-          beforeJson: {
-            emp_lifecycle_status: targetEmp.empLifecycleStatus,
-            mem_status: targetMembership?.memStatus ?? null,
-          },
-          afterJson: {
-            emp_lifecycle_status: "TERMINATED",
-            emp_separated_at: separatedDateIso,
-            reparented_direct_reports: reparentedCount,
-            sessions_revoked_count: sessionsRevokedCount,
-            retention_clocks_recalculated: nonDisposedDocs.length,
-            summary: `Executed atomic 4-step offboarding for ${targetEmp.empLegalFullName} (${targetEmp.empCode}): re-parented ${reparentedCount} report(s), revoked ${sessionsRevokedCount} session(s), recalculated ${nonDisposedDocs.length} retention clock(s).`,
-          },
+          selfBlockCode: "403_SELF_OFFBOARD_BLOCKED",
         });
-
-        // Also touch users.updatedAt if membership existed for audit consistency
-        if (targetMembership) {
-          await tx
-            .update(users)
-            .set({ updatedAt: sql`now()` })
-            .where(eq(users.id, targetMembership.memUsrId));
-        }
 
         return {
           ok: true as const,
-          id: targetEmp.empId,
-          sessionsRevokedCount,
-          reparentedCount,
-          retentionRecalculatedCount: nonDisposedDocs.length,
-          message: `Completed atomic 4-step offboarding for ${targetEmp.empLegalFullName} (${targetEmp.empCode}): ${reparentedCount} report(s) re-parented, ${sessionsRevokedCount} active session(s) revoked, ${nonDisposedDocs.length} 4-tier retention clock(s) recalculated.`,
+          id: result.empId,
+          sessionsRevokedCount: result.sessionsRevokedCount,
+          reparentedCount: result.reparentedCount,
+          retentionRecalculatedCount: result.retentionRecalculatedCount,
+          message: `Completed atomic 4-step offboarding for ${result.empLegalFullName} (${result.empCode}): ${result.reparentedCount} report(s) re-parented, ${result.sessionsRevokedCount} active session(s) revoked, ${result.retentionRecalculatedCount} 4-tier retention clock(s) recalculated.`,
         };
       });
     }

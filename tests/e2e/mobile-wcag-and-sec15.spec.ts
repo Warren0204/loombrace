@@ -160,6 +160,14 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
     );
     await assertZeroAxeViolations(page, "375px EMPLOYEE /me performance tab");
 
+    // Assets & Exit tab at 375px mobile width
+    await page.getByRole("tab", { name: /Assets & Exit/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /My Assigned IT Assets/i })
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page, "375px EMPLOYEE /me assets tab");
+    await assertZeroAxeViolations(page, "375px EMPLOYEE /me assets tab");
+
     await assertZeroBrowserStorage(page, "375px EMPLOYEE /me");
 
     // SEC-15 Cache-Control headers on live authenticated workspace endpoints
@@ -170,6 +178,7 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       "/api/workspace/leave/state",
       "/api/workspace/payroll/my-payslips",
       "/api/workspace/performance/state?view=me",
+      "/api/workspace/offboarding/state?view=me",
     ] as const) {
       const res = await page.request.get(endpoint);
       expect(res.status()).toBe(200);
@@ -204,6 +213,14 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       "375px /team mobile drawer toggle"
     );
     await assertZeroAxeViolations(page, "375px PEOPLE_MANAGER /team");
+
+    await page.getByRole("tab", { name: /^Offboarding$/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /Reporting-Tree Offboarding Handovers/i })
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page, "375px PEOPLE_MANAGER /team offboarding");
+    await assertZeroAxeViolations(page, "375px PEOPLE_MANAGER /team offboarding");
+
     await assertZeroBrowserStorage(page, "375px PEOPLE_MANAGER /team");
 
     tracker.assertClean("375px PEOPLE_MANAGER /team");
@@ -292,12 +309,26 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       "375px /vault mobile drawer toggle"
     );
     await assertZeroAxeViolations(page, "375px ORG_OWNER /vault");
+
+    // /offboarding at 375px mobile width (>=44x44px primary buttons, zero overflow, zero axe)
+    await page.goto("/offboarding", { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByRole("heading", { name: /Offboarding & IT Assets/i })
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page, "375px ORG_OWNER /offboarding");
+    await assertPrimaryTouchTarget(
+      page.getByRole("button", { name: /Initiate Offboarding/i }),
+      "375px /offboarding Initiate Offboarding CTA"
+    );
+    await assertZeroAxeViolations(page, "375px ORG_OWNER /offboarding");
+
     await assertZeroBrowserStorage(page, "375px ORG_OWNER /vault");
 
     for (const endpoint of [
       "/api/auth/session-context",
       "/api/workspace/state",
       "/api/workspace/presence",
+      "/api/workspace/offboarding/state?view=hr",
     ] as const) {
       const res = await page.request.get(endpoint);
       expect(res.status()).toBe(200);

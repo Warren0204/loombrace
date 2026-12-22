@@ -33,6 +33,10 @@ import {
   performanceReviews,
 } from "@/db/schema/09-performance";
 import {
+  itAssets,
+  offboardingCases,
+} from "@/db/schema/10-offboarding-assets";
+import {
   withSuperadminContext,
   withSystemCronContext,
   withTenantContext,
@@ -570,6 +574,22 @@ export async function runExpiredTrialArchivePurge(
             WHERE r.prv_pcy_id = p.pcy_id
           )
       `);
+      await tx.execute(sql`
+        DELETE FROM public.offboarding_clearances c
+        USING public.offboarding_cases oc
+        WHERE c.clr_ofb_id = oc.ofb_id
+          AND c.clr_org_id = ${orgId}::uuid
+          AND oc.ofb_status <> 'COMPLETED'
+      `);
+      await tx
+        .delete(offboardingCases)
+        .where(
+          and(
+            eq(offboardingCases.ofbOrgId, orgId),
+            ne(offboardingCases.ofbStatus, "COMPLETED")
+          )
+        );
+      await tx.delete(itAssets).where(eq(itAssets.astOrgId, orgId));
       await tx
         .delete(payrollAdjustments)
         .where(eq(payrollAdjustments.praOrgId, orgId));
@@ -587,6 +607,10 @@ export async function runExpiredTrialArchivePurge(
           AND NOT EXISTS (
             SELECT 1 FROM public.payroll_items i
             WHERE i.pri_prp_id = p.prp_id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM public.offboarding_cases oc
+            WHERE oc.ofb_final_pay_prp_id = p.prp_id
           )
       `);
       // Scrub bank PII on all compensation rows and delete unreferenced rows

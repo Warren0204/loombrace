@@ -116,6 +116,9 @@ export function mapTemplateCodeToDocCategory(tplCode: string): DbDocCategory {
   }
   if (code.includes("PAYSLIP")) return "PAYSLIP";
   if (code.includes("PERF")) return "PERFORMANCE_REVIEW";
+  if (code.includes("COE") || code === "CERTIFICATE_OF_EMPLOYMENT") {
+    return "CERTIFICATE_OF_EMPLOYMENT";
+  }
   if (code.includes("EXT")) return "PROBATION_EXTENSION";
   return "OTHER";
 }
@@ -138,7 +141,8 @@ export function defaultRetentionForCategory(
     category === "PRIVACY_CONSENT" ||
     category === "PROBATION_EXTENSION" ||
     category === "NOTARIZED_ENF_DOC" ||
-    category === "PERFORMANCE_REVIEW"
+    category === "PERFORMANCE_REVIEW" ||
+    category === "CERTIFICATE_OF_EMPLOYMENT"
   ) {
     return "CIVIL_CONTRACT_4Y";
   }
@@ -271,6 +275,9 @@ function deriveDocTypeFromCategory(
   if (category === "NOTARIZED_ENF_DOC") return "NOTARIZED_ENF";
   if (category === "PROBATION_EXTENSION") return "PROBATION_EXTENSION";
   if (category === "PERFORMANCE_REVIEW") return "PERFORMANCE_REVIEW";
+  if (category === "CERTIFICATE_OF_EMPLOYMENT") {
+    return "CERTIFICATE_OF_EMPLOYMENT";
+  }
   if (
     category === "GOV_BIR2316" ||
     category === "GOV_TIN_BIR1902" ||

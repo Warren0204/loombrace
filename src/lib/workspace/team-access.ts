@@ -55,6 +55,7 @@ export type WorkspaceShellRoute =
   | "/leave"
   | "/payroll"
   | "/performance"
+  | "/offboarding"
   | "/team"
   | "/me"
   | "/setup";
@@ -78,6 +79,7 @@ export type WorkspaceNavIconKey =
   | "leave"
   | "payroll"
   | "performance"
+  | "offboarding"
   | "team"
   | "me"
   | "setup";
@@ -1028,6 +1030,21 @@ export function getAuthorizedSidebarNav(
     });
   }
 
+  if (
+    actor.capabilities.has("offboarding.revoke.execute") ||
+    actor.capabilities.has("vault.documents.verify")
+  ) {
+    items.push({
+      href: "/offboarding",
+      label: "Offboarding & Assets",
+      description: actor.isGlobalScope
+        ? "Exit clearance, custody & COE"
+        : "OU exit clearance & custody",
+      iconKey: "offboarding",
+      badgeText: actor.isOuScopedHr ? "OU" : undefined,
+    });
+  }
+
   if (actor.capabilities.has("team.floor.view")) {
     items.push({
       href: "/team",
@@ -1120,6 +1137,9 @@ function normalizeShellRoute(pathname: string): WorkspaceShellRoute | null {
   }
   if (clean === "/performance" || clean.startsWith("/performance/")) {
     return "/performance";
+  }
+  if (clean === "/offboarding" || clean.startsWith("/offboarding/")) {
+    return "/offboarding";
   }
   if (clean === "/team" || clean.startsWith("/team/")) {
     return "/team";
@@ -1476,6 +1496,26 @@ export function evaluateRouteAccess(
     }
     return deny(
       `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks HR performance administration authority for /performance.`
+    );
+  }
+
+  if (route === "/offboarding") {
+    if (
+      actor.capabilities.has("offboarding.revoke.execute") ||
+      actor.capabilities.has("vault.documents.verify")
+    ) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/offboarding",
+        mode: actor.isGlobalScope ? "STANDARD" : "ASSIGNED_OU_PREVIEW",
+        reason: actor.isGlobalScope
+          ? `${actor.grp_code} authorized for tenant-wide Offboarding & IT Assets (/offboarding).`
+          : `${actor.grp_code} authorized for OU-scoped Offboarding & IT Assets (/offboarding; ${actor.primaryOuPath}).`,
+      };
+    }
+    return deny(
+      `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks HR offboarding administration authority for /offboarding.`
     );
   }
 

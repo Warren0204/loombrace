@@ -42,7 +42,8 @@ export type VaultDocumentType =
   | "NOTARIZED_ENF"
   | "GLOBAL_COMPLIANCE"
   | "PROBATION_EXTENSION"
-  | "PERFORMANCE_REVIEW";
+  | "PERFORMANCE_REVIEW"
+  | "CERTIFICATE_OF_EMPLOYMENT";
 
 export const VAULT_DOCUMENT_TYPE_LABELS: Record<VaultDocumentType, string> = {
   CONTRACT: "Employment Contract",
@@ -55,6 +56,7 @@ export const VAULT_DOCUMENT_TYPE_LABELS: Record<VaultDocumentType, string> = {
   GLOBAL_COMPLIANCE: "Global Compliance",
   PROBATION_EXTENSION: "Probation Extension (Bilateral)",
   PERFORMANCE_REVIEW: "Performance Review (RA 8792)",
+  CERTIFICATE_OF_EMPLOYMENT: "Certificate of Employment (COE)",
 };
 
 export type VaultAvScanStatus =

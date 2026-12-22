@@ -27,6 +27,7 @@ export const vaultUploadIntentSchema = z
         "GLOBAL_TAX_ID",
         "GLOBAL_RTW_ID",
         "PERFORMANCE_REVIEW",
+        "CERTIFICATE_OF_EMPLOYMENT",
         "OTHER",
       ])
       .optional(),

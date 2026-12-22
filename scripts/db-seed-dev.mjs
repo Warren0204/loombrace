@@ -4591,6 +4591,328 @@ async function main() {
         }
       }
 
+      // =========================================================================
+      // Structured Offboarding, IT Asset Custody, Exit Clearance & DOLE COE Seed
+      // Uses ON CONFLICT DO NOTHING on completed cases so re-runs stay idempotent
+      // and never fire trg_offboarding_cases_completed_immutable.
+      // Never alters the active login state of any of the 7 E2E login accounts.
+      // =========================================================================
+      const buildSeedCoePdfBuffer = (params) => {
+        const lines = [
+          "CERTIFICATE OF EMPLOYMENT",
+          "Issued pursuant to PH DOLE Labor Advisory No. 06-20",
+          "================================================================================",
+          "",
+          "Employer Legal Name        : CebuWave Operations Inc.",
+          `COE Reference Number       : ${params.coeRef}`,
+          `Vault Document ID          : ${params.docId}`,
+          `Offboarding Case Ref       : ${params.caseId}`,
+          "Issued At (UTC)            : 2022-05-18T08:00:00.000Z",
+          "",
+          "--------------------------------------------------------------------------------",
+          "",
+          "TO WHOM IT MAY CONCERN:",
+          "",
+          "This is to certify that the individual identified below was employed with",
+          "CebuWave Operations Inc. under the following official service record:",
+          "",
+          `Employee Full Name         : ${params.empName}`,
+          `Employee Code              : ${params.empCode}`,
+          `Position / Job Title       : ${params.jobTitle}`,
+          `Organization Unit          : ${params.ouName}`,
+          `Employment Start Date      : ${params.startDate}`,
+          `Last Working / End Date    : ${params.endDate}`,
+          "",
+          "This certification is issued solely as an official record of employment",
+          "duration and designation in compliance with statutory labor guidance.",
+          "It is issued upon request for lawful employment or verification purposes.",
+          "",
+          "--------------------------------------------------------------------------------",
+          "",
+          "Authorized Signatory       : Elena Reyes",
+          "Signatory Role             : Organization Owner",
+          "Issuing Organization       : CebuWave Operations Inc.",
+          "",
+          "--------------------------------------------------------------------------------",
+          "ARCHIVAL & INTEGRITY METADATA",
+          "Retention Class            : CIVIL_CONTRACT_4Y (Civil Code Art. 1146)",
+          `Verification Scope         : ${params.coeRef}:CIVIL_CONTRACT_4Y`,
+          "Synthetic local/dev archived COE stored in private Cloudflare R2.",
+        ];
+        const contentLines = ["BT", "/F1 10 Tf", "48 750 Td", "13 TL"];
+        for (let i = 0; i < lines.length; i += 1) {
+          const safe = escapePdfText(lines[i]);
+          contentLines.push(i === 0 ? `(${safe}) Tj` : `T* (${safe}) Tj`);
+        }
+        contentLines.push("ET");
+        const streamData = contentLines.join("\n");
+        const objects = [
+          "<< /Type /Catalog /Pages 2 0 R >>",
+          "<< /Type /Pages /Kids [5 0 R] /Count 1 >>",
+          "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+          `<< /Length ${Buffer.byteLength(streamData, "latin1")} >>\nstream\n${streamData}\nendstream`,
+          "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>",
+        ];
+        const chunks = ["%PDF-1.4\n"];
+        const offsets = [0];
+        let byteOffset = Buffer.byteLength(chunks[0], "latin1");
+        for (let i = 0; i < objects.length; i += 1) {
+          offsets.push(byteOffset);
+          const entry = `${i + 1} 0 obj\n${objects[i]}\nendobj\n`;
+          chunks.push(entry);
+          byteOffset += Buffer.byteLength(entry, "latin1");
+        }
+        const xrefStart = byteOffset;
+        const xrefLines = [`xref\n0 ${objects.length + 1}\n`, "0000000000 65535 f \n"];
+        for (let i = 1; i <= objects.length; i += 1) {
+          xrefLines.push(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+        }
+        const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+        return Buffer.from(chunks.join("") + xrefLines.join("") + trailer, "latin1");
+      };
+
+      const e4OpsOuId = ouIdByPath.get("/hq/operations/");
+      const e4FinOuId = ouIdByPath.get("/hq/finance/");
+      const e4BeaEmpId = empIdByKey.get("employee");
+      const e4HannahEmpId = empIdByKey.get("hannah");
+      const e4JericEmpId = empIdByKey.get("jeric");
+      const e4LourdesEmpId = empIdByKey.get("lourdes");
+      const e4RafaelEmpId = empIdByKey.get("manager");
+
+      // 5 IT assets across Operations & Finance OUs
+      const assetSeeds = [
+        {
+          id: "88888888-8888-4888-8888-000000007001",
+          tag: "AST-CW-001",
+          category: "LAPTOP",
+          model: "ThinkPad T14 Gen 5 (16GB / 512GB)",
+          serial: "CW-SN-T14-001",
+          status: "ASSIGNED",
+          empId: e4BeaEmpId,
+          ouId: e4OpsOuId,
+          assignedAt: "2026-07-10T01:00:00.000Z",
+          returnedAt: null,
+          condition: null,
+          valueCentavos: 6800000,
+          notes: "Assigned at Day-1 Operations onboarding.",
+        },
+        {
+          id: "88888888-8888-4888-8888-000000007002",
+          tag: "AST-CW-002",
+          category: "HARDWARE_SECURITY_KEY",
+          model: "YubiKey 5C NFC Enterprise Key",
+          serial: "CW-SN-YK-002",
+          status: "ASSIGNED",
+          empId: e4HannahEmpId,
+          ouId: e4FinOuId,
+          assignedAt: "2026-07-26T02:00:00.000Z",
+          returnedAt: null,
+          condition: null,
+          valueCentavos: 450000,
+          notes: "Finance & Treasury custody item.",
+        },
+        {
+          id: "88888888-8888-4888-8888-000000007003",
+          tag: "AST-CW-003",
+          category: "ACCESS_BADGE",
+          model: "CebuWave HQ RFID Facility Badge",
+          serial: "CW-SN-BDG-003",
+          status: "RETURNED",
+          empId: null,
+          ouId: e4OpsOuId,
+          assignedAt: "2020-02-01T01:00:00.000Z",
+          returnedAt: "2022-05-15T08:00:00.000Z",
+          condition: "Good condition — returned by Lourdes Pascual (CW-010)",
+          valueCentavos: 85000,
+          notes: "Returned during completed exit clearance.",
+        },
+        {
+          id: "88888888-8888-4888-8888-000000007004",
+          tag: "AST-CW-004",
+          category: "LAPTOP",
+          model: "Latitude 5450 (16GB / 512GB)",
+          serial: "CW-SN-L54-004",
+          status: "RETURN_PENDING",
+          empId: e4JericEmpId,
+          ouId: e4OpsOuId,
+          assignedAt: "2025-03-01T01:00:00.000Z",
+          returnedAt: null,
+          condition: null,
+          valueCentavos: 6200000,
+          notes: "Awaiting physical check-in for active exit clearance.",
+        },
+        {
+          id: "88888888-8888-4888-8888-000000007005",
+          tag: "AST-CW-005",
+          category: "MONITOR",
+          model: "Dell UltraSharp U2424H 24-inch",
+          serial: "CW-SN-MON-005",
+          status: "AVAILABLE",
+          empId: null,
+          ouId: e4OpsOuId,
+          assignedAt: null,
+          returnedAt: null,
+          condition: null,
+          valueCentavos: 1850000,
+          notes: "Spare monitor in Operations stockroom.",
+        },
+      ];
+
+      for (const a of assetSeeds) {
+        if (!a.ouId) continue;
+        await tx`
+          INSERT INTO public.it_assets (
+            ast_id, ast_org_id, ast_asset_tag, ast_category, ast_model_name,
+            ast_serial_number, ast_status, ast_assigned_emp_id, ast_assigned_ou_id,
+            ast_assigned_at, ast_returned_at, ast_return_condition,
+            ast_replacement_value_centavos, ast_notes, ast_created_by_usr_id
+          )
+          VALUES (
+            ${a.id}::uuid, ${orgId}::uuid, ${a.tag}, ${a.category}, ${a.model},
+            ${a.serial}, ${a.status}, ${a.empId ? a.empId : null}::uuid, ${a.ouId}::uuid,
+            ${a.assignedAt}::timestamptz, ${a.returnedAt}::timestamptz, ${a.condition},
+            ${a.valueCentavos}, ${a.notes}, ${ownerUsrId}::uuid
+          )
+          ON CONFLICT (ast_org_id, ast_asset_tag) DO NOTHING
+        `;
+      }
+
+      // COMPLETED offboarding case for already-terminated Lourdes Pascual (CW-010) + real R2 COE PDF
+      if (e4LourdesEmpId && e4OpsOuId) {
+        const lourdesCaseId = "88888888-8888-4888-8888-000000007101";
+        const lourdesCoeDocId = "88888888-8888-4888-8888-000000007301";
+        const coeRef = "COE-2022-CW-010-SEED01";
+        const coeFileName = "coe-CW-010-2022-05-15.pdf";
+        const coeStorageKey = `tenants/${orgId}/employees/${e4LourdesEmpId}/docs/${lourdesCoeDocId}/${coeFileName}`;
+        const coePdfBuffer = buildSeedCoePdfBuffer({
+          coeRef,
+          docId: lourdesCoeDocId,
+          caseId: lourdesCaseId,
+          empName: "Lourdes Pascual",
+          empCode: "CW-010",
+          jobTitle: "Support Analyst",
+          ouName: "Operations Division",
+          startDate: "2020-02-01",
+          endDate: "2022-05-15",
+        });
+        const coeSha256 = sha256BufferHex(coePdfBuffer);
+
+        cleanStorageSeedDocs.push({
+          id: lourdesCoeDocId,
+          storageKey: coeStorageKey,
+          buffer: coePdfBuffer,
+          mimeType: "application/pdf",
+          byteLength: coePdfBuffer.byteLength,
+          sha256: coeSha256,
+        });
+
+        await tx`
+          INSERT INTO public.employee_documents (
+            doc_id, doc_org_id, doc_emp_id, doc_ou_id, doc_tpl_id,
+            doc_title, doc_category, doc_is_health_spi, doc_status, doc_av_scan_status,
+            doc_retention_class, doc_retention_until, doc_storage_object_key,
+            doc_file_name, doc_mime_type, doc_file_bytes, doc_sha256_hash,
+            doc_submitted_at, doc_verified_by_mem_id, doc_verified_at
+          )
+          VALUES (
+            ${lourdesCoeDocId}::uuid, ${orgId}::uuid, ${e4LourdesEmpId}::uuid, ${e4OpsOuId}::uuid, NULL,
+            'Certificate of Employment — Lourdes Pascual (CW-010)', 'CERTIFICATE_OF_EMPLOYMENT', false, 'VERIFIED', 'CLEAN',
+            'CIVIL_CONTRACT_4Y', '2026-05-15'::date, ${coeStorageKey},
+            ${coeFileName}, 'application/pdf', ${coePdfBuffer.byteLength}, ${coeSha256},
+            '2022-05-18T08:00:00.000Z'::timestamptz, ${ownerMemId}::uuid, '2022-05-18T08:00:00.000Z'::timestamptz
+          )
+          ON CONFLICT (doc_id) DO NOTHING
+        `;
+
+        // ON CONFLICT DO NOTHING prevents re-runs from firing trg_offboarding_cases_completed_immutable
+        await tx`
+          INSERT INTO public.offboarding_cases (
+            ofb_id, ofb_org_id, ofb_emp_id, ofb_ou_id, ofb_manager_emp_id, ofb_successor_emp_id,
+            ofb_reason, ofb_notice_date, ofb_last_working_date, ofb_final_pay_due_date,
+            ofb_status, ofb_kill_switch_executed_at, ofb_kill_switch_by_usr_id,
+            ofb_final_pay_cleared_at, ofb_final_pay_cleared_by_usr_id,
+            ofb_final_pay_prp_id, ofb_unreturned_asset_deduction_centavos,
+            ofb_coe_doc_id, ofb_coe_pdf_sha256, ofb_coe_issued_at,
+            ofb_exit_notes, ofb_created_by_usr_id, ofb_completed_at
+          )
+          VALUES (
+            ${lourdesCaseId}::uuid, ${orgId}::uuid, ${e4LourdesEmpId}::uuid, ${e4OpsOuId}::uuid,
+            ${e4RafaelEmpId ? e4RafaelEmpId : null}::uuid, NULL,
+            'VOLUNTARY_RESIGNATION', '2022-04-15'::date, '2022-05-15'::date, '2022-06-14'::date,
+            'COMPLETED', '2022-05-15T09:00:00.000Z'::timestamptz, ${ownerUsrId}::uuid,
+            '2022-05-17T06:00:00.000Z'::timestamptz, ${ownerUsrId}::uuid,
+            NULL, 0,
+            ${lourdesCoeDocId}::uuid, ${coeSha256}, '2022-05-18T08:00:00.000Z'::timestamptz,
+            'All operational queues handed over and HQ badge returned.', ${ownerUsrId}::uuid, '2022-05-18T07:30:00.000Z'::timestamptz
+          )
+          ON CONFLICT (ofb_id) DO NOTHING
+        `;
+
+        const lourdesClearances = [
+          { id: "88888888-8888-4888-8888-000000007201", dept: "IT_ASSETS", note: "HQ access badge returned in good condition." },
+          { id: "88888888-8888-4888-8888-000000007202", dept: "FINANCE", note: "Zero outstanding cash advances or loans." },
+          { id: "88888888-8888-4888-8888-000000007203", dept: "MANAGER_HANDOVER", note: "Queue documentation transitioned cleanly." },
+          { id: "88888888-8888-4888-8888-000000007204", dept: "HR_DOCUMENTS", note: "Exit interview and 201 retention clocks updated." },
+        ];
+        for (const clr of lourdesClearances) {
+          await tx`
+            INSERT INTO public.offboarding_clearances (
+              clr_id, clr_org_id, clr_ofb_id, clr_emp_id, clr_ou_id,
+              clr_department, clr_status, clr_signoff_notes,
+              clr_signed_off_by_usr_id, clr_signed_off_at
+            )
+            VALUES (
+              ${clr.id}::uuid, ${orgId}::uuid, ${lourdesCaseId}::uuid, ${e4LourdesEmpId}::uuid, ${e4OpsOuId}::uuid,
+              ${clr.dept}, 'CLEARED', ${clr.note},
+              ${ownerUsrId}::uuid, '2022-05-17T05:00:00.000Z'::timestamptz
+            )
+            ON CONFLICT (clr_org_id, clr_ofb_id, clr_department) DO NOTHING
+          `;
+        }
+      }
+
+      // Active IN_CLEARANCE case for non-login Ops employee Jeric Bautista (CW-006)
+      // Leaves Jeric ACTIVE and kill-switch unexecuted so existing roster/payroll/perf fixtures remain valid.
+      if (e4JericEmpId && e4OpsOuId) {
+        const jericCaseId = "88888888-8888-4888-8888-000000007102";
+        await tx`
+          INSERT INTO public.offboarding_cases (
+            ofb_id, ofb_org_id, ofb_emp_id, ofb_ou_id, ofb_manager_emp_id, ofb_successor_emp_id,
+            ofb_reason, ofb_notice_date, ofb_last_working_date, ofb_final_pay_due_date,
+            ofb_status, ofb_exit_notes, ofb_created_by_usr_id
+          )
+          VALUES (
+            ${jericCaseId}::uuid, ${orgId}::uuid, ${e4JericEmpId}::uuid, ${e4OpsOuId}::uuid,
+            ${e4RafaelEmpId ? e4RafaelEmpId : null}::uuid, NULL,
+            'VOLUNTARY_RESIGNATION', '2026-12-01'::date, '2026-12-31'::date, '2027-01-30'::date,
+            'IN_CLEARANCE', 'Scheduled handover for Operations queue coverage prior to last working day.', ${ownerUsrId}::uuid
+          )
+          ON CONFLICT (ofb_id) DO NOTHING
+        `;
+
+        const jericClearances = [
+          { id: "88888888-8888-4888-8888-000000007211", dept: "IT_ASSETS", status: "PENDING", note: "Awaiting return of Latitude 5450 (AST-CW-004).", signedBy: null, signedAt: null },
+          { id: "88888888-8888-4888-8888-000000007212", dept: "FINANCE", status: "PENDING", note: "Pending final expense reconciliation.", signedBy: null, signedAt: null },
+          { id: "88888888-8888-4888-8888-000000007213", dept: "MANAGER_HANDOVER", status: "PENDING", note: "Pending knowledge transfer sign-off.", signedBy: null, signedAt: null },
+          { id: "88888888-8888-4888-8888-000000007214", dept: "HR_DOCUMENTS", status: "CLEARED", note: "Exit documentation checklist acknowledged.", signedBy: ownerUsrId, signedAt: "2026-12-10T04:00:00.000Z" },
+        ];
+        for (const clr of jericClearances) {
+          await tx`
+            INSERT INTO public.offboarding_clearances (
+              clr_id, clr_org_id, clr_ofb_id, clr_emp_id, clr_ou_id,
+              clr_department, clr_status, clr_signoff_notes,
+              clr_signed_off_by_usr_id, clr_signed_off_at
+            )
+            VALUES (
+              ${clr.id}::uuid, ${orgId}::uuid, ${jericCaseId}::uuid, ${e4JericEmpId}::uuid, ${e4OpsOuId}::uuid,
+              ${clr.dept}, ${clr.status}, ${clr.note},
+              ${clr.signedBy ? clr.signedBy : null}::uuid, ${clr.signedAt}::timestamptz
+            )
+            ON CONFLICT (clr_org_id, clr_ofb_id, clr_department) DO NOTHING
+          `;
+        }
+      }
+
       return {
         orgId,
         orgUnitCount: ouIdByPath.size,

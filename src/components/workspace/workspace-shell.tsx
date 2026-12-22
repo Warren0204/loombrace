@@ -22,6 +22,7 @@ import {
   Target,
   UserCheck,
   UserCog,
+  UserMinus,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -79,6 +80,7 @@ const NAV_ICON_MAP: Record<
   leave: CalendarDays,
   payroll: Banknote,
   performance: Target,
+  offboarding: UserMinus,
   team: GitBranch,
   me: UserCheck,
   setup: SlidersHorizontal,

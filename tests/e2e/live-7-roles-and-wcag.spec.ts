@@ -14,6 +14,7 @@ const BLOCKED_INTERNAL_PREBOARDING_LINKS = [
   "/leave",
   "/payroll",
   "/performance",
+  "/offboarding",
   "/vault",
   "/governance",
   "/compliance",
@@ -53,6 +54,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       "/leave",
       "/payroll",
       "/performance",
+      "/offboarding",
       "/onboarding",
       "/probation",
       "/compliance",
@@ -143,6 +145,43 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       page,
       "ORG_OWNER /performance Distribution tab"
     );
+
+    // /offboarding — scan all 3 tabs + live R2 COE PDF preview overlay for Lourdes Pascual
+    await page.goto("/offboarding", { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByRole("heading", { name: /Offboarding & IT Assets/i })
+    ).toBeVisible();
+    await expect(page.getByText("Lourdes Pascual").first()).toBeVisible();
+    await expect(page.getByText("Jeric Bautista").first()).toBeVisible();
+    await assertZeroAxeViolations(page, "ORG_OWNER /offboarding Cases tab");
+
+    const previewCoeBtn = page
+      .getByRole("button", { name: /Preview COE/i })
+      .first();
+    await expect(previewCoeBtn).toBeVisible();
+    await previewCoeBtn.click();
+    const coeDialog = page.getByRole("dialog").last();
+    await expect(coeDialog).toBeVisible();
+    await expect(coeDialog.locator('iframe[src^="blob:"]')).toBeVisible({
+      timeout: 25_000,
+    });
+    await assertZeroAxeViolations(
+      page,
+      "ORG_OWNER /offboarding COE PDF preview overlay"
+    );
+    await coeDialog.getByRole("button", { name: /^Close$/i }).first().click();
+    await expect(coeDialog).toBeHidden();
+
+    await page.getByRole("tab", { name: /IT Asset Custody/i }).click();
+    await expect(page.getByText("AST-CW-001").first()).toBeVisible();
+    await expect(page.getByText("AST-CW-002").first()).toBeVisible();
+    await assertZeroAxeViolations(page, "ORG_OWNER /offboarding Assets tab");
+
+    await page.getByRole("tab", { name: /Final-Pay Gate & Exports/i }).click();
+    await expect(
+      page.getByRole("button", { name: /Export Clearances CSV/i })
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, "ORG_OWNER /offboarding Exports tab");
 
     // /vault — verify live R2 RAM-only inline & full-screen PDF + JPEG preview overlays
     await page.goto("/vault", { waitUntil: "domcontentloaded" });
@@ -376,6 +415,21 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       "PEOPLE_ADMIN Scoped /performance Cycles"
     );
 
+    // /offboarding — Scoped HRBP sees Ops items, strictly excludes Finance AST-CW-002 / Hannah Ocampo
+    await page.goto("/offboarding", { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByRole("heading", { name: /Offboarding & IT Assets/i })
+    ).toBeVisible();
+    await expect(page.getByText("Jeric Bautista").first()).toBeVisible();
+    await assertZeroAxeViolations(page, "PEOPLE_ADMIN Scoped /offboarding Cases");
+
+    await page.getByRole("tab", { name: /IT Asset Custody/i }).click();
+    await expect(page.getByText("AST-CW-001").first()).toBeVisible();
+    const scopedAssetsText = await page.getByRole("main").innerText();
+    expect(scopedAssetsText).not.toContain("AST-CW-002");
+    expect(scopedAssetsText).not.toContain("Hannah Ocampo");
+    await assertZeroAxeViolations(page, "PEOPLE_ADMIN Scoped /offboarding Assets");
+
     // Access guards on /dashboard, /governance, and /superadmin
     for (const blockedRoute of ["/dashboard", "/governance"] as const) {
       await page.goto(blockedRoute, { waitUntil: "domcontentloaded" });
@@ -447,6 +501,16 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     expect(teamPerfText).not.toContain("Hannah Ocampo");
     await assertZeroAxeViolations(page, "PEOPLE_MANAGER /team Performance");
 
+    // Offboarding tab (reporting-tree scoped — Jeric Bautista visible, Finance excluded)
+    await page.getByRole("tab", { name: /^Offboarding$/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /Reporting-Tree Offboarding Handovers/i })
+    ).toBeVisible();
+    await expect(page.getByText("Jeric Bautista").first()).toBeVisible();
+    const teamOfbText = await page.getByRole("main").innerText();
+    expect(teamOfbText).not.toContain("Hannah Ocampo");
+    await assertZeroAxeViolations(page, "PEOPLE_MANAGER /team Offboarding");
+
     // Non-SPI onboarding readiness + PEME Health Wall (403)
     await page.getByRole("tab", { name: /Readiness & PEME Wall/i }).click();
     await expect(
@@ -480,6 +544,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       "/leave",
       "/payroll",
       "/performance",
+      "/offboarding",
       "/vault",
       "/onboarding",
       "/governance",
@@ -645,11 +710,22 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     ).toBeVisible();
     await assertZeroAxeViolations(page, "EMPLOYEE /me probation tab");
 
+    // Assets & Exit tab (shows Bea's assigned laptop AST-CW-001, excludes Finance AST-CW-002)
+    await page.getByRole("tab", { name: /Assets & Exit/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /My Assigned IT Assets/i })
+    ).toBeVisible();
+    await expect(page.getByText("AST-CW-001").first()).toBeVisible();
+    const empAssetsText = await page.getByRole("main").innerText();
+    expect(empAssetsText).not.toContain("AST-CW-002");
+    await assertZeroAxeViolations(page, "EMPLOYEE /me Assets & Exit tab");
+
     // Blocked privileged routes
     for (const blockedRoute of [
       "/leave",
       "/payroll",
       "/performance",
+      "/offboarding",
       "/team",
       "/vault",
       "/roster",
@@ -759,6 +835,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       "/api/workspace/leave/state",
       "/api/workspace/payroll/state",
       "/api/workspace/performance/state?view=me",
+      "/api/workspace/offboarding/state?view=me",
     ] as const) {
       const apiRes = await page.request.get(apiPath);
       expect(apiRes.status()).toBe(403);

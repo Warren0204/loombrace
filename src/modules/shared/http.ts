@@ -311,6 +311,22 @@ export function handleModuleError(error: unknown): NextResponse {
     );
   }
 
+  if (
+    pg.code === "42501" &&
+    (pg.message.includes("405_OFFBOARDING_COMPLETED_IMMUTABLE") ||
+      pg.message.toLowerCase().includes("offboarding_cases"))
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "405_OFFBOARDING_COMPLETED_IMMUTABLE",
+        message:
+          "405 Method Not Allowed (405_OFFBOARDING_COMPLETED_IMMUTABLE): Completed offboarding cases are immutable.",
+      },
+      { status: 405, headers: NO_STORE_HEADERS }
+    );
+  }
+
   if (pg.code === "23505") {
     return NextResponse.json(
       {
