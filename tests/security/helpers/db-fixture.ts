@@ -29,6 +29,7 @@ const SELF_SERVICE_CAPS = [
   "self.probation.acknowledge",
   "self.leave.manage",
   "self.payslips.view",
+  "self.performance.manage",
 ];
 
 const OWNER_CAPS = [
@@ -52,6 +53,9 @@ const OWNER_CAPS = [
   "leave.requests.approve",
   "payroll.runs.manage",
   "payroll.compensation.manage",
+  "performance.cycles.manage",
+  "performance.calibrate.manage",
+  "performance.reviews.manage_reports",
   "onboarding.desk.manage",
   "onboarding.readiness.view_reports",
   "probation.recommendation.submit",
@@ -91,6 +95,8 @@ const SCOPED_HRBP_CAPS = [
   "leave.balances.adjust",
   "leave.requests.approve",
   "payroll.compensation.manage",
+  "performance.calibrate.manage",
+  "performance.reviews.manage_reports",
   "onboarding.desk.manage",
   "onboarding.readiness.view_reports",
   "probation.recommendation.submit",
@@ -114,6 +120,7 @@ const MANAGER_CAPS = [
   "leave.requests.approve",
   "onboarding.readiness.view_reports",
   "probation.recommendation.submit",
+  "performance.reviews.manage_reports",
   ...SELF_SERVICE_CAPS,
 ];
 
@@ -1221,7 +1228,11 @@ export async function teardownSecurityTestFixture(
         await tx`ALTER TABLE public.audit_logs DISABLE TRIGGER trg_audit_logs_immutable`;
         await tx`ALTER TABLE public.leave_ledger_entries DISABLE TRIGGER trg_leave_ledger_immutable`;
         await tx`ALTER TABLE public.payroll_items DISABLE TRIGGER trg_payroll_items_finalized_immutable`;
+        await tx`ALTER TABLE public.performance_reviews DISABLE TRIGGER trg_performance_reviews_locked_immutable`;
         if (fixture.createdOrgIds.length > 0) {
+          await tx`DELETE FROM public.performance_goals WHERE pgl_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.performance_reviews WHERE prv_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.performance_cycles WHERE pcy_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.payroll_adjustments WHERE pra_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.payroll_items WHERE pri_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.payroll_periods WHERE prp_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
@@ -1232,6 +1243,7 @@ export async function teardownSecurityTestFixture(
         if (fixture.createdUserIds.length > 0) {
           await tx`DELETE FROM public.audit_logs WHERE aud_actor_usr_id = ANY(${fixture.createdUserIds}::uuid[])`;
         }
+        await tx`ALTER TABLE public.performance_reviews ENABLE TRIGGER trg_performance_reviews_locked_immutable`;
         await tx`ALTER TABLE public.payroll_items ENABLE TRIGGER trg_payroll_items_finalized_immutable`;
         await tx`ALTER TABLE public.leave_ledger_entries ENABLE TRIGGER trg_leave_ledger_immutable`;
         await tx`ALTER TABLE public.audit_logs ENABLE TRIGGER trg_audit_logs_immutable`;
@@ -1242,7 +1254,8 @@ export async function teardownSecurityTestFixture(
           WHERE tgname IN (
             'trg_audit_logs_immutable',
             'trg_leave_ledger_immutable',
-            'trg_payroll_items_finalized_immutable'
+            'trg_payroll_items_finalized_immutable',
+            'trg_performance_reviews_locked_immutable'
           )
         `;
         const triggerMapInsideTx = new Map(
@@ -1252,6 +1265,7 @@ export async function teardownSecurityTestFixture(
           "trg_audit_logs_immutable",
           "trg_leave_ledger_immutable",
           "trg_payroll_items_finalized_immutable",
+          "trg_performance_reviews_locked_immutable",
         ]) {
           if (triggerMapInsideTx.get(tgName) !== "O") {
             throw new Error(
@@ -1301,7 +1315,8 @@ export async function teardownSecurityTestFixture(
       WHERE tgname IN (
         'trg_audit_logs_immutable',
         'trg_leave_ledger_immutable',
-        'trg_payroll_items_finalized_immutable'
+        'trg_payroll_items_finalized_immutable',
+        'trg_performance_reviews_locked_immutable'
       )
     `;
     const postTriggerMap = new Map(
@@ -1311,6 +1326,7 @@ export async function teardownSecurityTestFixture(
       "trg_audit_logs_immutable",
       "trg_leave_ledger_immutable",
       "trg_payroll_items_finalized_immutable",
+      "trg_performance_reviews_locked_immutable",
     ]) {
       if (postTriggerMap.get(tgName) !== "O") {
         throw new Error(

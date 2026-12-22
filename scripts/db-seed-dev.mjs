@@ -204,6 +204,7 @@ const SELF_SERVICE_CAPABILITIES = [
   "self.probation.acknowledge",
   "self.leave.manage",
   "self.payslips.view",
+  "self.performance.manage",
 ];
 
 const PERMISSION_GROUP_SEEDS = [
@@ -235,6 +236,9 @@ const PERMISSION_GROUP_SEEDS = [
       "leave.requests.approve",
       "payroll.runs.manage",
       "payroll.compensation.manage",
+      "performance.cycles.manage",
+      "performance.calibrate.manage",
+      "performance.reviews.manage_reports",
       "onboarding.desk.manage",
       "onboarding.readiness.view_reports",
       "probation.recommendation.submit",
@@ -282,6 +286,9 @@ const PERMISSION_GROUP_SEEDS = [
       "leave.requests.approve",
       "payroll.runs.manage",
       "payroll.compensation.manage",
+      "performance.cycles.manage",
+      "performance.calibrate.manage",
+      "performance.reviews.manage_reports",
       "onboarding.desk.manage",
       "onboarding.readiness.view_reports",
       "probation.recommendation.submit",
@@ -321,6 +328,8 @@ const PERMISSION_GROUP_SEEDS = [
       "leave.balances.adjust",
       "leave.requests.approve",
       "payroll.compensation.manage",
+      "performance.calibrate.manage",
+      "performance.reviews.manage_reports",
       "onboarding.desk.manage",
       "onboarding.readiness.view_reports",
       "probation.recommendation.submit",
@@ -351,6 +360,7 @@ const PERMISSION_GROUP_SEEDS = [
       "leave.requests.approve",
       "onboarding.readiness.view_reports",
       "probation.recommendation.submit",
+      "performance.reviews.manage_reports",
       ...SELF_SERVICE_CAPABILITIES,
     ],
   },
@@ -4270,6 +4280,313 @@ async function main() {
               NULL, NULL, false
             )
             ON CONFLICT (pri_org_id, pri_prp_id, pri_emp_id) DO NOTHING
+          `;
+        }
+      }
+
+      // =========================================================================
+      // Annual Performance & OKR Cycles, Weighted Goals & RA 8792 Review PDF Seed
+      // Uses ON CONFLICT DO NOTHING on locked reviews so re-runs stay idempotent.
+      // =========================================================================
+      const buildSeedPerfPdfBuffer = (params) => {
+        const bodyLines = [
+          "LOOMBRACE PERFORMANCE REVIEW RECORD - ARCHIVAL COPY (CIVIL_CONTRACT_4Y)",
+          "================================================================================",
+          `Organization        : CebuWave Operations Inc.`,
+          `Cycle               : ${params.cycleCode} - ${params.cycleTitle} (ANNUAL)`,
+          `Period Window       : 2025-01-01 to 2025-12-31`,
+          `Rating Scale        : 1.00 to 5.00`,
+          `Employee            : ${params.empName} (${params.empCode})`,
+          `Organization Unit   : ${params.ouName}`,
+          `Reviewing Manager   : Rafael Mendoza`,
+          `Review Record ID    : ${params.reviewId}`,
+          `Vault Document ID   : ${params.docId}`,
+          "--------------------------------------------------------------------------------",
+          "WEIGHTED OKRS, KPIS & COMPETENCIES",
+          "1. [OKR] Maintain Queue SLA Attainment Above 97% (Weight: 60%, Progress: 100%)",
+          "   Self Score: 4.50 / 5.00 | Manager Score: 4.40 / 5.00",
+          "2. [KPI] Zero Unresolved Compliance Audit Exceptions (Weight: 40%, Progress: 100%)",
+          "   Self Score: 4.25 / 5.00 | Manager Score: 4.25 / 5.00",
+          "--------------------------------------------------------------------------------",
+          "Self Weighted Score     : 4.40 / 5.00",
+          "Manager Weighted Score  : 4.34 / 5.00 (MEETS_EXPECTATIONS)",
+          "Locked Calibrated Score : 4.35 / 5.00 (MEETS_EXPECTATIONS)",
+          "Calibration Notes       : Consistent SLA reliability and clean compliance logs.",
+        ];
+        const certLines = [
+          "CERTIFICATE OF ELECTRONIC ACKNOWLEDGMENT - REPUBLIC ACT NO. 8792",
+          "================================================================================",
+          `Organization            : CebuWave Operations Inc.`,
+          `Performance Cycle       : ${params.cycleCode} - ${params.cycleTitle}`,
+          `Review Record ID        : ${params.reviewId}`,
+          `Vault Document ID       : ${params.docId}`,
+          `Signer Account Email    : ${params.signerEmail}`,
+          `Typed Legal Name        : ${params.empName}`,
+          `Explicit Consent        : AFFIRMATIVELY RECORDED (NPC Advisory 2025-02 / RA 10173)`,
+          `Acknowledged At (UTC)   : 2026-01-19T06:30:00.000Z`,
+          `Trusted Client IP       : 198.51.100.40`,
+          `Statutory Retention     : CIVIL_CONTRACT_4Y (Civil Code Art. 1146 / RA 8792)`,
+          "Synthetic local/dev archived record stored in private Cloudflare R2.",
+        ];
+        const pages = [bodyLines, certLines];
+        const objects = [
+          "<< /Type /Catalog /Pages 2 0 R >>",
+          "",
+          "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ];
+        const pageNums = [];
+        for (const lines of pages) {
+          const contentLines = ["BT", "/F1 10 Tf", "48 750 Td", "13 TL"];
+          for (let i = 0; i < lines.length; i += 1) {
+            const safe = escapePdfText(lines[i]);
+            contentLines.push(i === 0 ? `(${safe}) Tj` : `T* (${safe}) Tj`);
+          }
+          contentLines.push("ET");
+          const streamData = contentLines.join("\n");
+          const contentObj = objects.length + 1;
+          objects.push(`<< /Length ${Buffer.byteLength(streamData, "latin1")} >>\nstream\n${streamData}\nendstream`);
+          const pageObj = objects.length + 1;
+          pageNums.push(pageObj);
+          objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentObj} 0 R >>`);
+        }
+        objects[1] = `<< /Type /Pages /Kids [${pageNums.map((n) => `${n} 0 R`).join(" ")}] /Count ${pageNums.length} >>`;
+        const chunks = ["%PDF-1.4\n"];
+        const offsets = [0];
+        let byteOffset = Buffer.byteLength(chunks[0], "latin1");
+        for (let i = 0; i < objects.length; i += 1) {
+          offsets.push(byteOffset);
+          const entry = `${i + 1} 0 obj\n${objects[i]}\nendobj\n`;
+          chunks.push(entry);
+          byteOffset += Buffer.byteLength(entry, "latin1");
+        }
+        const xrefStart = byteOffset;
+        const xrefLines = [`xref\n0 ${objects.length + 1}\n`, "0000000000 65535 f \n"];
+        for (let i = 1; i <= objects.length; i += 1) {
+          xrefLines.push(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+        }
+        const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+        return Buffer.from(chunks.join("") + xrefLines.join("") + trailer, "latin1");
+      };
+
+      const pcy2025Id = "88888888-8888-4888-8888-000000006001";
+      const pcy2026Id = "88888888-8888-4888-8888-000000006002";
+
+      await tx`
+        INSERT INTO public.performance_cycles (
+          pcy_id, pcy_org_id, pcy_code, pcy_title, pcy_kind,
+          pcy_period_start_date, pcy_period_end_date,
+          pcy_self_review_due_date, pcy_manager_review_due_date, pcy_calibration_due_date,
+          pcy_status, pcy_rating_scale_max, pcy_require_weight_sum_100,
+          pcy_created_by_usr_id, pcy_closed_by_usr_id, pcy_closed_at
+        )
+        VALUES (
+          ${pcy2025Id}::uuid, ${orgId}::uuid, '2025-ANNUAL', '2025 Annual Performance & OKR Review', 'ANNUAL',
+          '2025-01-01'::date, '2025-12-31'::date,
+          '2026-01-05'::date, '2026-01-10'::date, '2026-01-15'::date,
+          'CLOSED', 5, true,
+          ${ownerUsrId}::uuid, ${ownerUsrId}::uuid, '2026-01-20T09:00:00.000Z'::timestamptz
+        )
+        ON CONFLICT (pcy_org_id, pcy_code) DO NOTHING
+      `;
+      const [pcy2025Row] = await tx`SELECT pcy_id FROM public.performance_cycles WHERE pcy_org_id = ${orgId}::uuid AND pcy_code = '2025-ANNUAL' LIMIT 1`;
+
+      await tx`
+        INSERT INTO public.performance_cycles (
+          pcy_id, pcy_org_id, pcy_code, pcy_title, pcy_kind,
+          pcy_period_start_date, pcy_period_end_date,
+          pcy_self_review_due_date, pcy_manager_review_due_date, pcy_calibration_due_date,
+          pcy_status, pcy_rating_scale_max, pcy_require_weight_sum_100,
+          pcy_created_by_usr_id
+        )
+        VALUES (
+          ${pcy2026Id}::uuid, ${orgId}::uuid, '2026-H1', '2026 H1 Mid-Year OKR & Calibration Cycle', 'SEMI_ANNUAL',
+          '2026-01-01'::date, '2026-06-30'::date,
+          '2026-06-10'::date, '2026-06-18'::date, '2026-06-28'::date,
+          'CALIBRATION', 5, true,
+          ${ownerUsrId}::uuid
+        )
+        ON CONFLICT (pcy_org_id, pcy_code) DO NOTHING
+      `;
+      const [pcy2026Row] = await tx`SELECT pcy_id FROM public.performance_cycles WHERE pcy_org_id = ${orgId}::uuid AND pcy_code = '2026-H1' LIMIT 1`;
+
+      const perfOpsOuId = ouIdByPath.get("/hq/operations/");
+      const perfFinOuId = ouIdByPath.get("/hq/finance/");
+      const perfBeaEmpId = empIdByKey.get("employee");
+      const perfJericEmpId = empIdByKey.get("jeric");
+      const perfHannahEmpId = empIdByKey.get("hannah");
+      const perfRafaelEmpId = empIdByKey.get("manager");
+      const perfMarcoEmpId = empIdByKey.get("hrbp");
+      const perfElenaEmpId = empIdByKey.get("owner");
+      const perfCamilleEmpId = empIdByKey.get("admin");
+      const perfManagerUsrId = userIdByKey.get("manager");
+
+      if (pcy2025Row && perfBeaEmpId && perfOpsOuId) {
+        const prv2025BeaId = "88888888-8888-4888-8888-000000006201";
+        const doc2025BeaId = "88888888-8888-4888-8888-000000006301";
+        const fileName = "performance-review-2025-ANNUAL-CW-007.pdf";
+        const storageKey = `tenants/${orgId}/employees/${perfBeaEmpId}/docs/${doc2025BeaId}/${fileName}`;
+        const pdfBuffer = buildSeedPerfPdfBuffer({
+          cycleCode: "2025-ANNUAL",
+          cycleTitle: "2025 Annual Performance & OKR Review",
+          empName: "Bea Navarro",
+          empCode: "CW-007",
+          ouName: "Operations Division",
+          reviewId: prv2025BeaId,
+          docId: doc2025BeaId,
+          signerEmail: "bea.navarro@cebuwave.example",
+        });
+        const pdfSha256 = sha256BufferHex(pdfBuffer);
+
+        cleanStorageSeedDocs.push({
+          id: doc2025BeaId,
+          storageKey,
+          buffer: pdfBuffer,
+          mimeType: "application/pdf",
+          byteLength: pdfBuffer.byteLength,
+          sha256: pdfSha256,
+        });
+
+        await tx`
+          INSERT INTO public.employee_documents (
+            doc_id, doc_org_id, doc_emp_id, doc_ou_id, doc_tpl_id,
+            doc_title, doc_category, doc_is_health_spi, doc_status, doc_av_scan_status,
+            doc_retention_class, doc_retention_until, doc_storage_object_key,
+            doc_file_name, doc_mime_type, doc_file_bytes, doc_sha256_hash,
+            doc_submitted_at, doc_verified_by_mem_id, doc_verified_at
+          )
+          VALUES (
+            ${doc2025BeaId}::uuid, ${orgId}::uuid, ${perfBeaEmpId}::uuid, ${perfOpsOuId}::uuid, NULL,
+            'Performance Review — 2025-ANNUAL (CW-007)', 'PERFORMANCE_REVIEW', false, 'VERIFIED', 'CLEAN',
+            'CIVIL_CONTRACT_4Y', '2030-01-19'::date, ${storageKey},
+            ${fileName}, 'application/pdf', ${pdfBuffer.byteLength}, ${pdfSha256},
+            '2026-01-19T06:30:00.000Z'::timestamptz, ${ownerMemId}::uuid, '2026-01-19T06:30:00.000Z'::timestamptz
+          )
+          ON CONFLICT (doc_id) DO NOTHING
+        `;
+
+        await tx`
+          INSERT INTO public.performance_goals (
+            pgl_id, pgl_org_id, pgl_pcy_id, pgl_emp_id, pgl_ou_id, pgl_kind,
+            pgl_title, pgl_description, pgl_key_results_json,
+            pgl_weight_pct, pgl_progress_pct, pgl_self_score_x100, pgl_manager_score_x100,
+            pgl_status, pgl_created_by_usr_id
+          )
+          VALUES
+            (
+              '88888888-8888-4888-8888-000000006101'::uuid, ${orgId}::uuid, ${pcy2025Row.pcy_id}::uuid, ${perfBeaEmpId}::uuid, ${perfOpsOuId}::uuid, 'OKR',
+              'Maintain Queue SLA Attainment Above 97%', 'Deliver consistent shift coverage and ticket accuracy across peak queues.',
+              ${JSON.stringify([{ id: "kr-2025-1", metric: "Weekly SLA attainment", target: ">= 97%", progressPct: 100 }])}::jsonb,
+              60, 100, 450, 440, 'COMPLETED', ${perfManagerUsrId}::uuid
+            ),
+            (
+              '88888888-8888-4888-8888-000000006102'::uuid, ${orgId}::uuid, ${pcy2025Row.pcy_id}::uuid, ${perfBeaEmpId}::uuid, ${perfOpsOuId}::uuid, 'KPI',
+              'Zero Unresolved Compliance Audit Exceptions', 'Keep daily shift logs and 201 submissions clean and timely.',
+              ${JSON.stringify([{ id: "kr-2025-2", metric: "Open DTR exceptions", target: "0 overdue", progressPct: 100 }])}::jsonb,
+              40, 100, 425, 425, 'COMPLETED', ${perfManagerUsrId}::uuid
+            )
+          ON CONFLICT (pgl_id) DO NOTHING
+        `;
+
+        // CRITICAL: ON CONFLICT DO NOTHING so re-running never hits trg_performance_reviews_locked_immutable
+        await tx`
+          INSERT INTO public.performance_reviews (
+            prv_id, prv_org_id, prv_pcy_id, prv_emp_id, prv_ou_id, prv_manager_emp_id,
+            prv_status, prv_self_summary, prv_self_weighted_score_x100, prv_self_submitted_at,
+            prv_manager_summary, prv_manager_strengths, prv_manager_growth_areas,
+            prv_manager_weighted_score_x100, prv_manager_rating_band, prv_manager_submitted_by_usr_id, prv_manager_submitted_at,
+            prv_calibrated_score_x100, prv_calibrated_rating_band, prv_calibration_notes,
+            prv_calibrated_by_usr_id, prv_calibrated_at, prv_is_calibration_locked,
+            prv_ack_consent_checked, prv_ack_typed_name, prv_ack_employee_comment,
+            prv_ack_ip, prv_ack_user_agent, prv_acknowledged_at,
+            prv_archived_doc_id, prv_archived_pdf_sha256
+          )
+          VALUES (
+            ${prv2025BeaId}::uuid, ${orgId}::uuid, ${pcy2025Row.pcy_id}::uuid, ${perfBeaEmpId}::uuid, ${perfOpsOuId}::uuid, ${perfRafaelEmpId}::uuid,
+            'ACKNOWLEDGED',
+            'Met every SLA target across night-shift operations and closed all compliance tasks on schedule.', 440, '2026-01-04T08:00:00.000Z'::timestamptz,
+            'Reliable teammate who consistently exceeded ticket response targets with zero compliance findings.',
+            'Strong shift discipline and escalation judgment.', 'Lead peer onboarding shadowing in 2026.',
+            434, 'MEETS_EXPECTATIONS', ${perfManagerUsrId}::uuid, '2026-01-09T09:00:00.000Z'::timestamptz,
+            435, 'MEETS_EXPECTATIONS', 'Aligned with Operations Division benchmark cohort.',
+            ${ownerUsrId}::uuid, '2026-01-14T10:00:00.000Z'::timestamptz, true,
+            true, 'Bea Navarro', 'Acknowledged and grateful for the 2026 shadowing goal.',
+            '198.51.100.40', 'Loombrace Web Client (Seed)', '2026-01-19T06:30:00.000Z'::timestamptz,
+            ${doc2025BeaId}::uuid, ${pdfSha256}
+          )
+          ON CONFLICT (prv_org_id, prv_pcy_id, prv_emp_id) DO NOTHING
+        `;
+      }
+
+      if (pcy2026Row && perfOpsOuId && perfFinOuId) {
+        const seed2026Goals = [
+          // Bea Navarro (Ops, 100% weight -> CALIBRATED ready for RA 8792 ack)
+          { id: "88888888-8888-4888-8888-000000006111", empId: perfBeaEmpId, ouId: perfOpsOuId, kind: "OKR", title: "Reduce First-Response Escalation Latency", desc: "Shorten night-shift escalation triage below 12 minutes.", kr: [{ id: "kr-b1", metric: "Median triage time", target: "< 12 min", progressPct: 92 }], weight: 60, progress: 92, selfScore: 450, mgrScore: 460, status: "LOCKED" },
+          { id: "88888888-8888-4888-8888-000000006112", empId: perfBeaEmpId, ouId: perfOpsOuId, kind: "COMPETENCY", title: "Mentor Two Newly Promoted Support Associates", desc: "Run structured weekly shadowing check-ins.", kr: [{ id: "kr-b2", metric: "Associates ramped", target: "2 staff", progressPct: 100 }], weight: 40, progress: 100, selfScore: 440, mgrScore: 450, status: "LOCKED" },
+          // Jeric Bautista (Ops, 100% weight -> MANAGER_SUBMITTED ready for HR calibration)
+          { id: "88888888-8888-4888-8888-000000006113", empId: perfJericEmpId, ouId: perfOpsOuId, kind: "OKR", title: "Maintain 98.5% Schedule Adherence", desc: "Sustained shift compliance on rotating operations coverage.", kr: [{ id: "kr-j1", metric: "Adherence ratio", target: ">= 98.5%", progressPct: 88 }], weight: 50, progress: 88, selfScore: 410, mgrScore: 400, status: "ACTIVE" },
+          { id: "88888888-8888-4888-8888-000000006114", empId: perfJericEmpId, ouId: perfOpsOuId, kind: "KPI", title: "Resolve Customer Follow-Ups Within 24 Hours", desc: "Zero aged unresolved tickets beyond SLA window.", kr: [{ id: "kr-j2", metric: "24h resolution", target: ">= 96%", progressPct: 90 }], weight: 50, progress: 90, selfScore: 420, mgrScore: 410, status: "ACTIVE" },
+          // Hannah Ocampo (Finance, 100% weight -> MANAGER_SUBMITTED for Finance OU isolation test)
+          { id: "88888888-8888-4888-8888-000000006115", empId: perfHannahEmpId, ouId: perfFinOuId, kind: "OKR", title: "Close Monthly BIR & Statutory Reconciliations Early", desc: "Complete SSS/PhilHealth/Pag-IBIG/BIR reconciliations 2 days before deadline.", kr: [{ id: "kr-h1", metric: "On-time monthly closes", target: "6 / 6 months", progressPct: 100 }], weight: 70, progress: 100, selfScore: 470, mgrScore: 465, status: "ACTIVE" },
+          { id: "88888888-8888-4888-8888-000000006116", empId: perfHannahEmpId, ouId: perfFinOuId, kind: "KPI", title: "Zero Payroll Variance Corrections Post-Finalize", desc: "Validate statutory tables before approval lock.", kr: [{ id: "kr-h2", metric: "Post-close adjustments", target: "0", progressPct: 100 }], weight: 30, progress: 100, selfScore: 450, mgrScore: 450, status: "ACTIVE" },
+          // Rafael Mendoza (Ops, 100% weight -> SELF_SUBMITTED)
+          { id: "88888888-8888-4888-8888-000000006117", empId: perfRafaelEmpId, ouId: perfOpsOuId, kind: "OKR", title: "Keep Team Overbreak Rate Below 2%", desc: "Proactive shift planning and break handoffs across direct reports.", kr: [{ id: "kr-r1", metric: "Team overbreak rate", target: "< 2%", progressPct: 85 }], weight: 60, progress: 85, selfScore: 430, mgrScore: null, status: "ACTIVE" },
+          { id: "88888888-8888-4888-8888-000000006118", empId: perfRafaelEmpId, ouId: perfOpsOuId, kind: "COMPETENCY", title: "Complete All Day-150 Probation Evaluations On Time", desc: "Submit objective coaching notes ahead of statutory deadlines.", kr: [{ id: "kr-r2", metric: "On-time evaluations", target: "100%", progressPct: 100 }], weight: 40, progress: 100, selfScore: 440, mgrScore: null, status: "ACTIVE" },
+          // Marco Villanueva (Ops, 100% weight -> NOT_STARTED, anti-self-approval calibration check)
+          { id: "88888888-8888-4888-8888-000000006119", empId: perfMarcoEmpId, ouId: perfOpsOuId, kind: "OKR", title: "Keep Ops 201 Vault Verification Turnaround Under 48h", desc: "Ensure clean pre-boarding document clearance inside Operations.", kr: [{ id: "kr-m1", metric: "Median SLA turnaround", target: "< 48h", progressPct: 75 }], weight: 100, progress: 75, selfScore: null, mgrScore: null, status: "ACTIVE" },
+        ];
+
+        for (const g of seed2026Goals) {
+          if (!g.empId) continue;
+          await tx`
+            INSERT INTO public.performance_goals (
+              pgl_id, pgl_org_id, pgl_pcy_id, pgl_emp_id, pgl_ou_id, pgl_kind,
+              pgl_title, pgl_description, pgl_key_results_json,
+              pgl_weight_pct, pgl_progress_pct, pgl_self_score_x100, pgl_manager_score_x100,
+              pgl_status, pgl_created_by_usr_id
+            )
+            VALUES (
+              ${g.id}::uuid, ${orgId}::uuid, ${pcy2026Row.pcy_id}::uuid, ${g.empId}::uuid, ${g.ouId}::uuid, ${g.kind},
+              ${g.title}, ${g.desc}, ${JSON.stringify(g.kr)}::jsonb,
+              ${g.weight}, ${g.progress}, ${g.selfScore}, ${g.mgrScore},
+              ${g.status}, ${ownerUsrId}::uuid
+            )
+            ON CONFLICT (pgl_id) DO NOTHING
+          `;
+        }
+
+        const seed2026Reviews = [
+          { id: "88888888-8888-4888-8888-000000006211", empId: perfBeaEmpId, ouId: perfOpsOuId, mgrEmpId: perfRafaelEmpId, status: "CALIBRATED", selfSummary: "Delivered faster night-shift escalation triage and mentored two associates.", selfScore: 446, mgrSummary: "Strong leadership progression across peer mentoring and escalation speed.", mgrStrengths: "Clear escalation ownership and calm shift handoffs.", mgrGrowth: "Document runbooks for future cross-team handoffs.", mgrScore: 456, mgrBand: "EXCEEDS_EXPECTATIONS", calScore: 455, calBand: "EXCEEDS_EXPECTATIONS", calNotes: "Confirmed exceeds cohort benchmark for H1 2026.", locked: true },
+          { id: "88888888-8888-4888-8888-000000006212", empId: perfJericEmpId, ouId: perfOpsOuId, mgrEmpId: perfRafaelEmpId, status: "MANAGER_SUBMITTED", selfSummary: "Kept schedule adherence and customer follow-ups above target.", selfScore: 415, mgrSummary: "Consistent delivery and reliable ticket hygiene.", mgrStrengths: "High accuracy on customer follow-up records.", mgrGrowth: "Build confidence handling peak-hour escalations.", mgrScore: 405, mgrBand: "MEETS_EXPECTATIONS", calScore: null, calBand: null, calNotes: null, locked: false },
+          { id: "88888888-8888-4888-8888-000000006213", empId: perfHannahEmpId, ouId: perfFinOuId, mgrEmpId: perfElenaEmpId, status: "MANAGER_SUBMITTED", selfSummary: "Closed all statutory reconciliations early with zero rework.", selfScore: 464, mgrSummary: "Flawless statutory accuracy and early filing cadence.", mgrStrengths: "Deep mastery of PH statutory reporting.", mgrGrowth: "Cross-train backup reviewer for peak year-end filings.", mgrScore: 461, mgrBand: "EXCEEDS_EXPECTATIONS", calScore: null, calBand: null, calNotes: null, locked: false },
+          { id: "88888888-8888-4888-8888-000000006214", empId: perfRafaelEmpId, ouId: perfOpsOuId, mgrEmpId: perfElenaEmpId, status: "SELF_SUBMITTED", selfSummary: "Kept team overbreak low and delivered all probation evaluations ahead of deadlines.", selfScore: 434, mgrSummary: null, mgrStrengths: null, mgrGrowth: null, mgrScore: null, mgrBand: null, calScore: null, calBand: null, calNotes: null, locked: false },
+          { id: "88888888-8888-4888-8888-000000006215", empId: perfMarcoEmpId, ouId: perfOpsOuId, mgrEmpId: perfCamilleEmpId, status: "NOT_STARTED", selfSummary: null, selfScore: null, mgrSummary: null, mgrStrengths: null, mgrGrowth: null, mgrScore: null, mgrBand: null, calScore: null, calBand: null, calNotes: null, locked: false },
+        ];
+
+        for (const r of seed2026Reviews) {
+          if (!r.empId) continue;
+          await tx`
+            INSERT INTO public.performance_reviews (
+              prv_id, prv_org_id, prv_pcy_id, prv_emp_id, prv_ou_id, prv_manager_emp_id,
+              prv_status, prv_self_summary, prv_self_weighted_score_x100, prv_self_submitted_at,
+              prv_manager_summary, prv_manager_strengths, prv_manager_growth_areas,
+              prv_manager_weighted_score_x100, prv_manager_rating_band, prv_manager_submitted_by_usr_id, prv_manager_submitted_at,
+              prv_calibrated_score_x100, prv_calibrated_rating_band, prv_calibration_notes,
+              prv_calibrated_by_usr_id, prv_calibrated_at, prv_is_calibration_locked
+            )
+            VALUES (
+              ${r.id}::uuid, ${orgId}::uuid, ${pcy2026Row.pcy_id}::uuid, ${r.empId}::uuid, ${r.ouId}::uuid, ${r.mgrEmpId}::uuid,
+              ${r.status}, ${r.selfSummary}, ${r.selfScore},
+              ${r.selfScore !== null ? "2026-06-08T08:00:00.000Z" : null}::timestamptz,
+              ${r.mgrSummary}, ${r.mgrStrengths}, ${r.mgrGrowth},
+              ${r.mgrScore}, ${r.mgrBand},
+              ${r.mgrScore !== null ? perfManagerUsrId : null}::uuid,
+              ${r.mgrScore !== null ? "2026-06-15T09:00:00.000Z" : null}::timestamptz,
+              ${r.calScore}, ${r.calBand}, ${r.calNotes},
+              ${r.locked ? ownerUsrId : null}::uuid,
+              ${r.locked ? "2026-06-20T10:00:00.000Z" : null}::timestamptz,
+              ${r.locked}
+            )
+            ON CONFLICT (prv_org_id, prv_pcy_id, prv_emp_id) DO NOTHING
           `;
         }
       }

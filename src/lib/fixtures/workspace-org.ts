@@ -60,6 +60,9 @@ export type WorkspaceCapabilityKey =
   | "leave.requests.approve"
   | "payroll.runs.manage"
   | "payroll.compensation.manage"
+  | "performance.cycles.manage"
+  | "performance.calibrate.manage"
+  | "performance.reviews.manage_reports"
   | "onboarding.desk.manage"
   | "onboarding.readiness.view_reports"
   | "probation.recommendation.submit"
@@ -85,7 +88,8 @@ export type WorkspaceCapabilityKey =
   | "self.vault.view_own"
   | "self.probation.acknowledge"
   | "self.leave.manage"
-  | "self.payslips.view";
+  | "self.payslips.view"
+  | "self.performance.manage";
 
 export interface WorkspaceCapabilityDescriptor {
   readonly key: WorkspaceCapabilityKey;
@@ -107,6 +111,7 @@ export const SELF_SERVICE_CAPABILITIES: readonly WorkspaceCapabilityKey[] = [
   "self.probation.acknowledge",
   "self.leave.manage",
   "self.payslips.view",
+  "self.performance.manage",
 ] as const;
 
 export const TRIAL_MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -212,6 +217,21 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
     {
       key: "payroll.compensation.manage",
       label: "View & Edit Scoped Employee Compensation",
+      category: "Compliance",
+    },
+    {
+      key: "performance.cycles.manage",
+      label: "Create, Advance & Close Performance Cycles",
+      category: "Compliance",
+    },
+    {
+      key: "performance.calibrate.manage",
+      label: "Calibrate & Lock Scoped Performance Reviews",
+      category: "Compliance",
+    },
+    {
+      key: "performance.reviews.manage_reports",
+      label: "Co-Manage Goals & Submit Subordinate Reviews",
       category: "Compliance",
     },
     {
@@ -337,6 +357,11 @@ export const WORKSPACE_CAPABILITY_CATALOG: readonly WorkspaceCapabilityDescripto
     {
       key: "self.payslips.view",
       label: "View & Download Own Finalized Payslips",
+      category: "Self-Service",
+    },
+    {
+      key: "self.performance.manage",
+      label: "Manage Own OKRs, Self-Reviews & E-Acknowledgments",
       category: "Self-Service",
     },
   ] as const;
@@ -541,6 +566,9 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "attendance.shortened_meal.authorize",
         "payroll.runs.manage",
         "payroll.compensation.manage",
+        "performance.cycles.manage",
+        "performance.calibrate.manage",
+        "performance.reviews.manage_reports",
         "onboarding.desk.manage",
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
@@ -587,6 +615,9 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "attendance.shortened_meal.authorize",
         "payroll.runs.manage",
         "payroll.compensation.manage",
+        "performance.cycles.manage",
+        "performance.calibrate.manage",
+        "performance.reviews.manage_reports",
         "onboarding.desk.manage",
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
@@ -626,6 +657,8 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "attendance.dtr.resolve_reports",
         "attendance.shortened_meal.authorize",
         "payroll.compensation.manage",
+        "performance.calibrate.manage",
+        "performance.reviews.manage_reports",
         "onboarding.desk.manage",
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
@@ -657,6 +690,7 @@ export function createInitialPermissionGroups(): WorkspacePermissionGroup[] {
         "attendance.dtr.resolve_reports",
         "onboarding.readiness.view_reports",
         "probation.recommendation.submit",
+        "performance.reviews.manage_reports",
         ...SELF_SERVICE_CAPABILITIES,
       ],
     },

@@ -659,6 +659,62 @@ export async function downloadPayrollExportCsv(
   }
 }
 
+export async function downloadPerformanceExportCsv(
+  pcyId: string
+): Promise<
+  | { readonly ok: true; readonly filename: string; readonly message: string }
+  | { readonly ok: false; readonly code?: string; readonly message: string }
+> {
+  const url = `/api/workspace/performance/cycles/${encodeURIComponent(pcyId)}/export`;
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+
+    if (!response.ok) {
+      const err = (await response.json().catch(() => ({}))) as LiveErrorPayload;
+      return {
+        ok: false,
+        code: err.code ?? `HTTP_${response.status}`,
+        message:
+          err.message ?? "Unable to export performance calibration summary CSV.",
+      };
+    }
+
+    const csvText = await response.text();
+    const disposition = response.headers.get("content-disposition") ?? "";
+    const match = /filename="([^"]+)"/.exec(disposition);
+    const filename = match?.[1] ?? "loombrace-performance-calibration.csv";
+
+    const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    window.setTimeout(() => {
+      URL.revokeObjectURL(objectUrl);
+    }, 0);
+
+    return {
+      ok: true,
+      filename,
+      message: `Downloaded ${filename} and recorded audit entry.`,
+    };
+  } catch {
+    return {
+      ok: false,
+      code: "503_NETWORK_ERROR",
+      message: "Unable to download calibration summary CSV from server.",
+    };
+  }
+}
+
 /**
  * Fetches a same-origin authenticated `%PDF-1.4` preview stream (e.g., frozen
  * payslip) into a RAM-only `Blob`, verifies `application/pdf` and `%PDF-` magic
@@ -735,7 +791,9 @@ export async function fetchSameOriginPdfPreviewBlob(
     const disposition = response.headers.get("content-disposition") ?? "";
     const match = /filename="([^"]+)"/.exec(disposition);
     const fileName = match?.[1] ?? "payslip.pdf";
-    const sha256Hex = response.headers.get("x-payslip-sha256");
+    const sha256Hex =
+      response.headers.get("x-review-sha256") ??
+      response.headers.get("x-payslip-sha256");
 
     const blob = new Blob([arrayBuffer], { type: "application/pdf" });
     const blobUrl = URL.createObjectURL(blob);

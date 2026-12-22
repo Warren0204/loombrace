@@ -7,3 +7,4 @@ export * from "./05-attendance";
 export * from "./06-probation-compliance";
 export * from "./07-leave";
 export * from "./08-payroll";
+export * from "./09-performance";

@@ -10,12 +10,14 @@ import {
   Clock,
   FileSignature,
   ShieldCheck,
+  Target,
   UserCheck,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MeLeaveTab } from "@/components/workspace/me/me-leave-tab";
 import { MePayslipsTab } from "@/components/workspace/me/me-payslips-tab";
+import { MePerformanceTab } from "@/components/workspace/me/me-performance-tab";
 import { MeProbationTab } from "@/components/workspace/me/me-probation-tab";
 import { MeShiftPresenceTab } from "@/components/workspace/me/me-shift-presence-tab";
 import { MeVaultEsignTab } from "@/components/workspace/me/me-vault-esign-tab";
@@ -28,7 +30,8 @@ export type SelfServiceTab =
   | "leave"
   | "payslips"
   | "vault"
-  | "probation";
+  | "probation"
+  | "performance";
 
 export interface SelfServiceNoticePayload {
   readonly tone: "success" | "error" | "neutral";
@@ -213,14 +216,15 @@ export function SelfServiceWorkspacePanel() {
             value === "leave" ||
             value === "payslips" ||
             value === "vault" ||
-            value === "probation"
+            value === "probation" ||
+            value === "performance"
           ) {
             setActiveTab(value);
           }
         }}
         className="space-y-6"
       >
-        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 lg:grid-cols-5">
+        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <TabsTrigger
             value="shift"
             className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
@@ -262,6 +266,13 @@ export function SelfServiceWorkspacePanel() {
               {ownProbationPlan ? ` (Day ${ownProbationPlan.ppl_current_day})` : ""}
             </span>
           </TabsTrigger>
+          <TabsTrigger
+            value="performance"
+            className="min-h-11 min-w-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
+          >
+            <Target className="size-4 shrink-0" aria-hidden="true" />
+            <span>Performance</span>
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="shift" className="space-y-6">
@@ -285,6 +296,10 @@ export function SelfServiceWorkspacePanel() {
             onNotify={setNotice}
             onOpenVaultTab={() => setActiveTab("vault")}
           />
+        </TabsContent>
+
+        <TabsContent value="performance" className="space-y-6">
+          <MePerformanceTab onNotify={setNotice} />
         </TabsContent>
       </Tabs>
     </div>

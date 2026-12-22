@@ -29,6 +29,10 @@ import {
   payrollItems,
 } from "@/db/schema/08-payroll";
 import {
+  performanceGoals,
+  performanceReviews,
+} from "@/db/schema/09-performance";
+import {
   withSuperadminContext,
   withSystemCronContext,
   withTenantContext,
@@ -546,6 +550,26 @@ export async function runExpiredTrialArchivePurge(
 
       // 2. Delete operational child tables strictly in FK-safe leaf-to-parent order
       //    (`trg_probation_criteria_lock` fires BEFORE UPDATE only, so DELETE succeeds cleanly)
+      await tx
+        .delete(performanceGoals)
+        .where(eq(performanceGoals.pglOrgId, orgId));
+      await tx
+        .delete(performanceReviews)
+        .where(
+          and(
+            eq(performanceReviews.prvOrgId, orgId),
+            eq(performanceReviews.prvIsCalibrationLocked, false),
+            ne(performanceReviews.prvStatus, "ACKNOWLEDGED")
+          )
+        );
+      await tx.execute(sql`
+        DELETE FROM public.performance_cycles p
+        WHERE p.pcy_org_id = ${orgId}::uuid
+          AND NOT EXISTS (
+            SELECT 1 FROM public.performance_reviews r
+            WHERE r.prv_pcy_id = p.pcy_id
+          )
+      `);
       await tx
         .delete(payrollAdjustments)
         .where(eq(payrollAdjustments.praOrgId, orgId));

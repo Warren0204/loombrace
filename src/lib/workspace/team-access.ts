@@ -54,6 +54,7 @@ export type WorkspaceShellRoute =
   | "/operations"
   | "/leave"
   | "/payroll"
+  | "/performance"
   | "/team"
   | "/me"
   | "/setup";
@@ -76,6 +77,7 @@ export type WorkspaceNavIconKey =
   | "operations"
   | "leave"
   | "payroll"
+  | "performance"
   | "team"
   | "me"
   | "setup";
@@ -1011,6 +1013,21 @@ export function getAuthorizedSidebarNav(
     });
   }
 
+  if (
+    actor.capabilities.has("performance.calibrate.manage") ||
+    actor.capabilities.has("vault.documents.verify")
+  ) {
+    items.push({
+      href: "/performance",
+      label: "Performance",
+      description: actor.isGlobalScope
+        ? "OKR cycles, calibration & exports"
+        : "OU OKRs & calibration lock",
+      iconKey: "performance",
+      badgeText: actor.isOuScopedHr ? "OU" : undefined,
+    });
+  }
+
   if (actor.capabilities.has("team.floor.view")) {
     items.push({
       href: "/team",
@@ -1100,6 +1117,9 @@ function normalizeShellRoute(pathname: string): WorkspaceShellRoute | null {
   }
   if (clean === "/payroll" || clean.startsWith("/payroll/")) {
     return "/payroll";
+  }
+  if (clean === "/performance" || clean.startsWith("/performance/")) {
+    return "/performance";
   }
   if (clean === "/team" || clean.startsWith("/team/")) {
     return "/team";
@@ -1436,6 +1456,26 @@ export function evaluateRouteAccess(
     }
     return deny(
       `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks HR payroll administration authority for /payroll.`
+    );
+  }
+
+  if (route === "/performance") {
+    if (
+      actor.capabilities.has("performance.calibrate.manage") ||
+      actor.capabilities.has("vault.documents.verify")
+    ) {
+      return {
+        allowed: true,
+        httpStatus: 200,
+        route: "/performance",
+        mode: actor.isGlobalScope ? "STANDARD" : "ASSIGNED_OU_PREVIEW",
+        reason: actor.isGlobalScope
+          ? `${actor.grp_code} authorized for tenant-wide Performance & Calibration (/performance).`
+          : `${actor.grp_code} authorized for OU-scoped Performance & Calibration (/performance; ${actor.primaryOuPath}).`,
+      };
+    }
+    return deny(
+      `403 Forbidden: Security group ${actor.grp_code} (rank ${actor.grp_privilege_rank}) lacks HR performance administration authority for /performance.`
     );
   }
 

@@ -26,6 +26,7 @@ export const vaultUploadIntentSchema = z
         "NOTARIZED_ENF_DOC",
         "GLOBAL_TAX_ID",
         "GLOBAL_RTW_ID",
+        "PERFORMANCE_REVIEW",
         "OTHER",
       ])
       .optional(),

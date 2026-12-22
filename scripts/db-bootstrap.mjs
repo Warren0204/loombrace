@@ -58,6 +58,9 @@ const TENANT_RLS_TABLES = [
   "payroll_periods",
   "payroll_items",
   "payroll_adjustments",
+  "performance_cycles",
+  "performance_goals",
+  "performance_reviews",
 ];
 
 const ALL_EXPECTED_TABLES = [...GLOBAL_AUTH_TABLES, ...TENANT_RLS_TABLES];
@@ -68,6 +71,7 @@ const EXPECTED_TRIGGERS = [
   "trg_protect_last_org_owner",
   "trg_leave_ledger_immutable",
   "trg_payroll_items_finalized_immutable",
+  "trg_performance_reviews_locked_immutable",
 ];
 
 function redactConnectionStrings(text) {
@@ -228,6 +232,7 @@ async function verifyDatabase(sql) {
   let observedOrgRows = -1;
   let observedLeaveRows = -1;
   let observedPayrollRows = -1;
+  let observedPerformanceRows = -1;
   try {
     await sql.begin(async (tx) => {
       await tx.unsafe("SET LOCAL ROLE loombrace_app");
@@ -256,6 +261,14 @@ async function verifyDatabase(sql) {
           (SELECT count(*)::int FROM public.payroll_adjustments) AS cnt
       `;
       observedPayrollRows = Number(payrollCountRows[0]?.cnt ?? -1);
+
+      const performanceCountRows = await tx`
+        SELECT
+          (SELECT count(*)::int FROM public.performance_cycles) +
+          (SELECT count(*)::int FROM public.performance_goals) +
+          (SELECT count(*)::int FROM public.performance_reviews) AS cnt
+      `;
+      observedPerformanceRows = Number(performanceCountRows[0]?.cnt ?? -1);
       throw ROLLBACK_SENTINEL;
     });
   } catch (err) {
@@ -281,6 +294,11 @@ async function verifyDatabase(sql) {
       `Default-deny RLS probe on public.payroll_* / employee_compensation tables returned ${observedPayrollRows} rows (expected 0).`
     );
   }
+  if (observedPerformanceRows !== 0) {
+    failures.push(
+      `Default-deny RLS probe on public.performance_* tables returned ${observedPerformanceRows} rows (expected 0).`
+    );
+  }
 
   if (failures.length > 0) {
     process.stderr.write("RLS verification FAILED:\n");
@@ -299,7 +317,7 @@ async function verifyDatabase(sql) {
       `  - Tenant FORCE RLS verified: ${TENANT_RLS_TABLES.length}/${TENANT_RLS_TABLES.length} enabled+forced (${GLOBAL_AUTH_TABLES.length}/${GLOBAL_AUTH_TABLES.length} global auth tables excluded)`,
       `  - Triggers verified: ${EXPECTED_TRIGGERS.join(", ")}`,
       "  - Append-only audit_logs & leave_ledger_entries privileges: SELECT=true, INSERT=true, UPDATE=false, DELETE=false",
-      "  - Default-deny probe (SET LOCAL ROLE loombrace_app + nil org UUID): 0 rows from public.organizations, public.leave_*, & payroll tables",
+      "  - Default-deny probe (SET LOCAL ROLE loombrace_app + nil org UUID): 0 rows from public.organizations, public.leave_*, payroll, & performance tables",
     ].join("\n") + "\n"
   );
   return true;
@@ -353,36 +371,43 @@ async function main() {
       const rlsTriggersPath = path.resolve("drizzle/0001_rls_force_and_triggers.sql");
       const leaveRlsForcePath = path.resolve("drizzle/0003_leave_rls_force.sql");
       const payrollRlsForcePath = path.resolve("drizzle/0004_payroll_rls_force.sql");
+      const performanceRlsForcePath = path.resolve("drizzle/0005_performance_rls_force.sql");
       const migrationsFolder = path.resolve("drizzle");
 
-      process.stdout.write("1/6 Applying docker/postgres/init-roles.sql...\n");
+      process.stdout.write("1/7 Applying docker/postgres/init-roles.sql...\n");
       const initRolesSql = readFileSync(initRolesPath, "utf8");
       await sql.unsafe(initRolesSql);
 
-      process.stdout.write("2/6 Running Drizzle migrations from ./drizzle...\n");
+      process.stdout.write("2/7 Running Drizzle migrations from ./drizzle...\n");
       const migrationDb = drizzle(sql);
       await migrate(migrationDb, { migrationsFolder });
 
       process.stdout.write(
-        "3/6 Applying drizzle/0001_rls_force_and_triggers.sql...\n"
+        "3/7 Applying drizzle/0001_rls_force_and_triggers.sql...\n"
       );
       const rlsTriggersSql = readFileSync(rlsTriggersPath, "utf8");
       await sql.unsafe(rlsTriggersSql);
 
       process.stdout.write(
-        "4/6 Applying drizzle/0003_leave_rls_force.sql...\n"
+        "4/7 Applying drizzle/0003_leave_rls_force.sql...\n"
       );
       const leaveRlsForceSql = readFileSync(leaveRlsForcePath, "utf8");
       await sql.unsafe(leaveRlsForceSql);
 
       process.stdout.write(
-        "5/6 Applying drizzle/0004_payroll_rls_force.sql...\n"
+        "5/7 Applying drizzle/0004_payroll_rls_force.sql...\n"
       );
       const payrollRlsForceSql = readFileSync(payrollRlsForcePath, "utf8");
       await sql.unsafe(payrollRlsForceSql);
 
       process.stdout.write(
-        `6/6 Verifying roles, ${ALL_EXPECTED_TABLES.length} tables, ${TENANT_RLS_TABLES.length} FORCE RLS flags, ${EXPECTED_TRIGGERS.length} triggers, and default-deny probes...\n`
+        "6/7 Applying drizzle/0005_performance_rls_force.sql...\n"
+      );
+      const performanceRlsForceSql = readFileSync(performanceRlsForcePath, "utf8");
+      await sql.unsafe(performanceRlsForceSql);
+
+      process.stdout.write(
+        `7/7 Verifying roles, ${ALL_EXPECTED_TABLES.length} tables, ${TENANT_RLS_TABLES.length} FORCE RLS flags, ${EXPECTED_TRIGGERS.length} triggers, and default-deny probes...\n`
       );
     }
 

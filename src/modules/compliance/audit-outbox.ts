@@ -315,6 +315,8 @@ function buildEmailMessageFromOutboxJob(
       "Loombrace Leave Notice: Leave Request Status Updated",
     PAYSLIP_PUBLISHED_NOTICE:
       "Loombrace Payroll Notice: Payslip Ready for Review",
+    PERFORMANCE_REVIEW_READY_NOTICE:
+      "Loombrace Performance Notice: Calibrated Review Ready for Acknowledgment",
   };
 
   const subject =

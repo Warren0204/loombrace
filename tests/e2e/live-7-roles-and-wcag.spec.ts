@@ -13,6 +13,7 @@ const BLOCKED_INTERNAL_PREBOARDING_LINKS = [
   "/operations",
   "/leave",
   "/payroll",
+  "/performance",
   "/vault",
   "/governance",
   "/compliance",
@@ -51,6 +52,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       "/operations",
       "/leave",
       "/payroll",
+      "/performance",
       "/onboarding",
       "/probation",
       "/compliance",
@@ -115,6 +117,32 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       })
     ).toBeVisible();
     await assertZeroAxeViolations(page, "ORG_OWNER /payroll Exports tab");
+
+    // /performance — scan all 3 Performance & Calibration tabs with axe WCAG 2.2 AA
+    await page.goto("/performance", { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByRole("heading", { name: /Performance & OKR Calibration/i })
+    ).toBeVisible();
+    await expect(page.getByText("Bea Navarro").first()).toBeVisible();
+    await expect(page.getByText("Hannah Ocampo").first()).toBeVisible();
+    await assertZeroAxeViolations(page, "ORG_OWNER /performance Cycles tab");
+
+    await page.getByRole("tab", { name: /OKRs & KPIs/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /Scoped OKR & KPI Directory/i })
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, "ORG_OWNER /performance Goals tab");
+
+    await page.getByRole("tab", { name: /Distribution & Export/i }).click();
+    await expect(
+      page.getByRole("heading", {
+        name: /Rating Band Distribution & Calibration Export/i,
+      })
+    ).toBeVisible();
+    await assertZeroAxeViolations(
+      page,
+      "ORG_OWNER /performance Distribution tab"
+    );
 
     // /vault — verify live R2 RAM-only inline & full-screen PDF + JPEG preview overlays
     await page.goto("/vault", { waitUntil: "domcontentloaded" });
@@ -332,6 +360,22 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       "PEOPLE_ADMIN Scoped /payroll Exports"
     );
 
+    // /performance — Scoped HRBP sees Ops staff, excludes Finance OU (Hannah Ocampo), and sees global cycle lock
+    await page.goto("/performance", { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByRole("heading", { name: /Performance & OKR Calibration/i })
+    ).toBeVisible();
+    await expect(page.getByText("Bea Navarro").first()).toBeVisible();
+    await expect(
+      page.getByText(/403_GLOBAL_PERFORMANCE_ADMIN_REQUIRED/i).first()
+    ).toBeVisible();
+    const scopedPerfText = await page.getByRole("main").innerText();
+    expect(scopedPerfText).not.toContain("Hannah Ocampo");
+    await assertZeroAxeViolations(
+      page,
+      "PEOPLE_ADMIN Scoped /performance Cycles"
+    );
+
     // Access guards on /dashboard, /governance, and /superadmin
     for (const blockedRoute of ["/dashboard", "/governance"] as const) {
       await page.goto(blockedRoute, { waitUntil: "domcontentloaded" });
@@ -393,6 +437,16 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     expect(teamLeaveText).not.toContain("jeric-sick-leave-medcert.pdf");
     await assertZeroAxeViolations(page, "PEOPLE_MANAGER /team Leave Approvals");
 
+    // Performance tab (reporting-tree scoped, excludes Finance OU Hannah Ocampo)
+    await page.getByRole("tab", { name: /^Performance$/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /Reporting-Tree Performance & OKRs/i })
+    ).toBeVisible();
+    await expect(page.getByText("Bea Navarro").first()).toBeVisible();
+    const teamPerfText = await page.getByRole("main").innerText();
+    expect(teamPerfText).not.toContain("Hannah Ocampo");
+    await assertZeroAxeViolations(page, "PEOPLE_MANAGER /team Performance");
+
     // Non-SPI onboarding readiness + PEME Health Wall (403)
     await page.getByRole("tab", { name: /Readiness & PEME Wall/i }).click();
     await expect(
@@ -425,6 +479,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     for (const blockedRoute of [
       "/leave",
       "/payroll",
+      "/performance",
       "/vault",
       "/onboarding",
       "/governance",
@@ -539,6 +594,45 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     await page.keyboard.press("Escape");
     await expect(selfPreviewDialog).toBeHidden();
 
+    // Performance tab — RA 8792 unchecked consent dialog (2026-H1) & live R2 PDF preview (2025-ANNUAL)
+    await page.getByRole("tab", { name: /^Performance$/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /My Performance Reviews/i })
+    ).toBeVisible();
+    await expect(page.getByText("2025-ANNUAL").first()).toBeVisible();
+    await expect(page.getByText("2026-H1").first()).toBeVisible();
+    await assertZeroAxeViolations(page, "EMPLOYEE /me Performance tab");
+
+    await page
+      .getByRole("button", { name: /Acknowledge \(RA 8792\)/i })
+      .first()
+      .click();
+    const perfConsent = page.locator("#perf-ack-consent-checkbox");
+    await expect(perfConsent).toBeVisible();
+    await expect(perfConsent).not.toBeChecked();
+    await assertZeroAxeViolations(
+      page,
+      "EMPLOYEE /me Performance RA 8792 Ack dialog"
+    );
+    await page.getByRole("button", { name: /^Cancel$/i }).click();
+    await expect(perfConsent).toBeHidden();
+
+    await page
+      .getByRole("button", { name: /View Review PDF/i })
+      .first()
+      .click();
+    const perfPdfDialog = page.getByRole("dialog").last();
+    await expect(perfPdfDialog).toBeVisible();
+    await expect(perfPdfDialog.locator('iframe[src^="blob:"]')).toBeVisible({
+      timeout: 25_000,
+    });
+    await assertZeroAxeViolations(
+      page,
+      "EMPLOYEE /me Performance PDF overlay"
+    );
+    await page.keyboard.press("Escape");
+    await expect(perfPdfDialog).toBeHidden();
+
     // Locked Day-1 Probation Standards
     await page.getByRole("tab", { name: /My Probation Standards/i }).click();
     await expect(
@@ -555,6 +649,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     for (const blockedRoute of [
       "/leave",
       "/payroll",
+      "/performance",
       "/team",
       "/vault",
       "/roster",
@@ -663,6 +758,7 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       "/api/workspace/presence",
       "/api/workspace/leave/state",
       "/api/workspace/payroll/state",
+      "/api/workspace/performance/state?view=me",
     ] as const) {
       const apiRes = await page.request.get(apiPath);
       expect(apiRes.status()).toBe(403);

@@ -115,6 +115,7 @@ export function mapTemplateCodeToDocCategory(tplCode: string): DbDocCategory {
     return "HANDBOOK_POLICY";
   }
   if (code.includes("PAYSLIP")) return "PAYSLIP";
+  if (code.includes("PERF")) return "PERFORMANCE_REVIEW";
   if (code.includes("EXT")) return "PROBATION_EXTENSION";
   return "OTHER";
 }
@@ -136,7 +137,8 @@ export function defaultRetentionForCategory(
     category === "NDA_IP" ||
     category === "PRIVACY_CONSENT" ||
     category === "PROBATION_EXTENSION" ||
-    category === "NOTARIZED_ENF_DOC"
+    category === "NOTARIZED_ENF_DOC" ||
+    category === "PERFORMANCE_REVIEW"
   ) {
     return "CIVIL_CONTRACT_4Y";
   }
@@ -268,6 +270,7 @@ function deriveDocTypeFromCategory(
   if (category === "HEALTH_PEME") return "HEALTH_PEME";
   if (category === "NOTARIZED_ENF_DOC") return "NOTARIZED_ENF";
   if (category === "PROBATION_EXTENSION") return "PROBATION_EXTENSION";
+  if (category === "PERFORMANCE_REVIEW") return "PERFORMANCE_REVIEW";
   if (
     category === "GOV_BIR2316" ||
     category === "GOV_TIN_BIR1902" ||

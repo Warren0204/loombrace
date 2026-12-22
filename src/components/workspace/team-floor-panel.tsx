@@ -11,10 +11,12 @@ import {
   GitBranch,
   HeartPulse,
   ShieldCheck,
+  Target,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TeamLeaveApprovalsTab } from "@/components/workspace/team/team-leave-approvals-tab";
+import { TeamPerformanceTab } from "@/components/workspace/team/team-performance-tab";
 import {
   TeamPresenceDtrTab,
   type TeamFloorNoticePayload,
@@ -26,7 +28,13 @@ import { useWorkspaceState } from "@/components/workspace/workspace-state-provid
 import { cn } from "@/lib/utils";
 import { isEmployeeInActorTeamScope } from "@/lib/workspace/team-access";
 
-type TeamFloorTab = "presence" | "leave" | "scheduler" | "readiness" | "probation";
+type TeamFloorTab =
+  | "presence"
+  | "leave"
+  | "scheduler"
+  | "readiness"
+  | "probation"
+  | "performance";
 
 function TeamFeedbackBanner({
   notice,
@@ -201,14 +209,15 @@ export function TeamFloorPanel() {
             value === "leave" ||
             value === "scheduler" ||
             value === "readiness" ||
-            value === "probation"
+            value === "probation" ||
+            value === "performance"
           ) {
             setActiveTab(value);
           }
         }}
         className="space-y-6"
       >
-        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 xl:grid-cols-5">
+        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <TabsTrigger
             value="presence"
             className="min-h-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
@@ -244,6 +253,13 @@ export function TeamFloorPanel() {
             <ClipboardCheck className="size-4" aria-hidden="true" />
             <span>Probation ({scopedProbationCount})</span>
           </TabsTrigger>
+          <TabsTrigger
+            value="performance"
+            className="min-h-11 scroll-mt-24 gap-2 rounded-lg px-3.5 text-xs font-semibold sm:text-sm"
+          >
+            <Target className="size-4" aria-hidden="true" />
+            <span>Performance</span>
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="presence" className="space-y-6">
@@ -264,6 +280,10 @@ export function TeamFloorPanel() {
 
         <TabsContent value="probation" className="space-y-6">
           <TeamProbationTab onNotify={setNotice} />
+        </TabsContent>
+
+        <TabsContent value="performance" className="space-y-6">
+          <TeamPerformanceTab onNotify={setNotice} />
         </TabsContent>
       </Tabs>
     </div>

@@ -133,6 +133,7 @@ export const docCategoryEnum = pgEnum("enum_doc_category", [
   "GLOBAL_TAX_ID",
   "GLOBAL_RTW_ID",
   "PAYSLIP",
+  "PERFORMANCE_REVIEW",
   "OTHER",
 ]);
 
@@ -290,4 +291,49 @@ export const payrollAdjustmentKindEnum = pgEnum("enum_pra_kind", [
   "THIRTEENTH_MONTH_PAYOUT",
   "LOAN_DEDUCTION",
   "OTHER_DEDUCTION",
+]);
+
+export const perfCycleKindEnum = pgEnum("enum_pcy_kind", [
+  "ANNUAL",
+  "SEMI_ANNUAL",
+  "QUARTERLY",
+  "CUSTOM",
+]);
+
+export const perfCycleStatusEnum = pgEnum("enum_pcy_status", [
+  "DRAFT",
+  "GOAL_SETTING",
+  "SELF_REVIEW",
+  "MANAGER_REVIEW",
+  "CALIBRATION",
+  "CLOSED",
+]);
+
+export const perfGoalKindEnum = pgEnum("enum_pgl_kind", [
+  "OKR",
+  "KPI",
+  "COMPETENCY",
+]);
+
+export const perfGoalStatusEnum = pgEnum("enum_pgl_status", [
+  "DRAFT",
+  "ACTIVE",
+  "LOCKED",
+  "COMPLETED",
+  "CANCELLED",
+]);
+
+export const perfReviewStatusEnum = pgEnum("enum_prv_status", [
+  "NOT_STARTED",
+  "SELF_SUBMITTED",
+  "MANAGER_SUBMITTED",
+  "CALIBRATED",
+  "ACKNOWLEDGED",
+]);
+
+export const perfRatingBandEnum = pgEnum("enum_prv_rating_band", [
+  "EXCEEDS_EXPECTATIONS",
+  "MEETS_EXPECTATIONS",
+  "PARTIALLY_MEETS",
+  "NEEDS_IMPROVEMENT",
 ]);
