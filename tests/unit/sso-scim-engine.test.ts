@@ -77,6 +77,22 @@ describe("Pure Enterprise SSO & SCIM 2.0 Engine", () => {
     expect(() => decryptSecretAtRest(envelope, "different-master-secret-32-bytes-ok")).toThrow();
   });
 
+  it("rejects AES-256-GCM envelopes with a truncated authentication tag", () => {
+    const master = "unit-test-master-secret-at-least-32-bytes";
+    const plaintext = "synthetic-oidc-client-value-0002";
+    const envelope = encryptSecretAtRest(plaintext, master);
+    const [version, ivB64, tagB64, ctB64] = envelope.split(":");
+    const fullTag = Buffer.from(tagB64!, "base64url");
+    expect(fullTag.length).toBe(16);
+
+    const truncatedTagB64 = fullTag.subarray(0, 12).toString("base64url");
+    const truncatedEnvelope = `${version}:${ivB64}:${truncatedTagB64}:${ctB64}`;
+
+    expect(() => decryptSecretAtRest(truncatedEnvelope, master)).toThrow(
+      /authentication tag length/i
+    );
+  });
+
   it("generates CSPRNG SCIM bearer tokens with constant-time SHA-256 verification", () => {
     const generated = generateScimBearerToken();
     expect(generated.rawToken.startsWith("lb_scim_")).toBe(true);

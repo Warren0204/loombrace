@@ -316,6 +316,8 @@ export function validateIdpEndpointUrl(
 // 2. HKDF-SHA256 + AES-256-GCM Secret Encryption At Rest
 // =============================================================================
 
+const AES_GCM_AUTH_TAG_LENGTH = 16;
+
 function deriveKeyBytes(masterSecret: string, info: string): Buffer {
   const normalized = masterSecret.trim();
   if (Buffer.byteLength(normalized, "utf8") < 16) {
@@ -337,13 +339,15 @@ export function encryptSecretAtRest(
 ): string {
   const key = deriveKeyBytes(masterSecret, OIDC_SECRET_HKDF_INFO);
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const cipher = createCipheriv("aes-256-gcm", key, iv, {
+    authTagLength: AES_GCM_AUTH_TAG_LENGTH,
+  });
   const ciphertext = Buffer.concat([
     cipher.update(plaintext, "utf8"),
     cipher.final(),
   ]);
-  const tag = cipher.getAuthTag();
-  return `v1:${iv.toString("base64url")}:${tag.toString("base64url")}:${ciphertext.toString("base64url")}`;
+  const authTag = cipher.getAuthTag();
+  return `v1:${iv.toString("base64url")}:${authTag.toString("base64url")}:${ciphertext.toString("base64url")}`;
 }
 
 export function decryptSecretAtRest(
@@ -357,16 +361,24 @@ export function decryptSecretAtRest(
 
   const [, ivB64, tagB64, ctB64] = parts;
   const iv = Buffer.from(ivB64, "base64url");
-  const tag = Buffer.from(tagB64, "base64url");
+  const authTag = Buffer.from(tagB64, "base64url");
   const ciphertext = Buffer.from(ctB64, "base64url");
 
-  if (iv.byteLength !== 12 || tag.byteLength !== 16) {
-    throw new Error("Invalid AES-256-GCM IV or authentication tag length.");
+  if (iv.byteLength !== 12) {
+    throw new Error("Invalid AES-256-GCM IV length.");
+  }
+
+  if (authTag.length !== AES_GCM_AUTH_TAG_LENGTH) {
+    throw new Error(
+      `Invalid AES-256-GCM authentication tag length: expected ${AES_GCM_AUTH_TAG_LENGTH} bytes.`
+    );
   }
 
   const key = deriveKeyBytes(masterSecret, OIDC_SECRET_HKDF_INFO);
-  const decipher = createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(tag);
+  const decipher = createDecipheriv("aes-256-gcm", key, iv, {
+    authTagLength: AES_GCM_AUTH_TAG_LENGTH,
+  });
+  decipher.setAuthTag(authTag);
   const decrypted = Buffer.concat([
     decipher.update(ciphertext),
     decipher.final(),
