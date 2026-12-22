@@ -33,6 +33,7 @@ import {
   POST as postComplianceIncidents,
 } from "@/app/api/workspace/compliance/incidents/route";
 import { GET as getComplianceAsir } from "@/app/api/workspace/compliance/asir/route";
+import { POST as postAiPia } from "@/app/api/workspace/ai/pia/route";
 import { POST as postAiGovernance } from "@/app/api/workspace/compliance/ai-governance/route";
 import { db } from "@/db";
 import { sessions } from "@/db/schema/01-auth";
@@ -1368,6 +1369,7 @@ describe("Phase B Pass 4A — Live Persistence Modules (identity, attendance, pr
       expect(asir2025.packet.isZeroIncidentDeclaration).toBe(true);
 
       // Owner-only AI governance flag (`org_ai_features_enabled`, default false)
+      // Reconciled to enforce the NPC Circ. 2026-01 PIA ledger invariant (no bypass).
       const adminAiRes = await postAiGovernance(
         makeRequest("/api/workspace/compliance/ai-governance", {
           method: "POST",
@@ -1392,14 +1394,35 @@ describe("Phase B Pass 4A — Live Persistence Modules (identity, attendance, pr
         "422_PIA_ATTESTATION_REQUIRED"
       );
 
-      const enableAiRes = await postAiGovernance(
+      // Attempting to bypass ai_pia_attestations without an ACTIVE PIA must fail 422
+      const bypassAiRes = await postAiGovernance(
         makeRequest("/api/workspace/compliance/ai-governance", {
           method: "POST",
           cookie: fixture.tenantA.orgOwner.cookieHeader,
           body: { nextEnabled: true, piaAttested: true },
         })
       );
-      expect(enableAiRes.status).toBe(200);
+      expect(bypassAiRes.status).toBe(422);
+      expect(((await bypassAiRes.json()) as { code: string }).code).toBe(
+        "422_PIA_ATTESTATION_REQUIRED"
+      );
+
+      // Activate properly via NPC Circular No. 2026-01 PIA ledger
+      const activatePiaRes = await postAiPia(
+        makeRequest("/api/workspace/ai/pia", {
+          method: "POST",
+          cookie: fixture.tenantA.orgOwner.cookieHeader,
+          body: {
+            piaReferenceCode: "PIA-PASS4A-001",
+            piaDpoName: "Test Global Admin A",
+            enabledScopes: ["DOC_OCR_BLUR"],
+            zeroTrainingAttested: true,
+            healthSpiExcludedAttested: true,
+            humanGateAttested: true,
+          },
+        })
+      );
+      expect(activatePiaRes.status).toBe(201);
 
       await withTenantContext(fixture.tenantA.orgId, async (tx) => {
         const [orgRow] = await tx
@@ -1410,6 +1433,7 @@ describe("Phase B Pass 4A — Live Persistence Modules (identity, attendance, pr
         expect(orgRow?.aiEnabled).toBe(true);
       });
 
+      // Disabling revokes the active PIA and is idempotent on repeat disable
       const disableAiRes = await postAiGovernance(
         makeRequest("/api/workspace/compliance/ai-governance", {
           method: "POST",
@@ -1418,6 +1442,15 @@ describe("Phase B Pass 4A — Live Persistence Modules (identity, attendance, pr
         })
       );
       expect(disableAiRes.status).toBe(200);
+
+      const repeatDisableRes = await postAiGovernance(
+        makeRequest("/api/workspace/compliance/ai-governance", {
+          method: "POST",
+          cookie: fixture.tenantA.orgOwner.cookieHeader,
+          body: { nextEnabled: false, piaAttested: false },
+        })
+      );
+      expect(repeatDisableRes.status).toBe(200);
     });
   });
 });

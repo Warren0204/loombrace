@@ -16,6 +16,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -60,12 +61,18 @@ import {
 } from "@/components/ui/table";
 import type { HrVaultNoticePayload } from "@/components/workspace/hr-vault-panel";
 import {
+  AiPrecheckSummary,
+  AiQualityGradePill,
+} from "@/components/workspace/ai/ai-precheck-summary";
+import {
   getVaultFileTypeBadge,
   toVaultPresignedPreviewInput,
   useVaultDocumentPreview,
   VaultDocumentPreview,
 } from "@/components/workspace/vault/vault-document-preview";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
+import { callWorkspaceApi } from "@/lib/workspace/live-api-client";
+import type { AiDocumentPrecheckDto } from "@/modules/ai-governance/service";
 import {
   VAULT_DOCUMENT_TYPE_LABELS,
   type SelfDocumentStatus,
@@ -176,6 +183,7 @@ const AV_BADGE_META: Record<
 export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
   const {
     isLiveMode,
+    organization,
     activeMember,
     orgUnits,
     employees,
@@ -187,12 +195,78 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     verifyVaultDocument,
     verifyDocumentIntegrity,
     applyEmployeeChecklistSwap,
+    refreshWorkspaceState,
   } = useWorkspaceState();
 
   const [searchQuery, setSearchQuery] = React.useState("");
   const [statusFilter, setStatusFilter] =
     React.useState<QueueStatusFilter>("ALL");
   const [pemeOnly, setPemeOnly] = React.useState(false);
+
+  // Governed AI Document Pre-Check state (loaded strictly when org_ai_features_enabled = true)
+  const [prechecksByDocId, setPrechecksByDocId] = React.useState<
+    Record<string, AiDocumentPrecheckDto>
+  >({});
+  const [runningPrecheckDocId, setRunningPrecheckDocId] = React.useState<
+    string | null
+  >(null);
+  const [aiDecisionSubmitting, setAiDecisionSubmitting] = React.useState(false);
+  const [aiReviewNote, setAiReviewNote] = React.useState("");
+
+  const aiEnabled = organization.org_ai_features_enabled;
+
+  const loadAiPrechecks = React.useCallback(async () => {
+    if (!isLiveMode || !aiEnabled) {
+      setPrechecksByDocId({});
+      return;
+    }
+    const response = await fetch("/api/workspace/ai/prechecks?limit=100", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return;
+    const data = (await response.json()) as {
+      readonly prechecks?: readonly AiDocumentPrecheckDto[];
+    };
+    const nextMap: Record<string, AiDocumentPrecheckDto> = {};
+    for (const item of data.prechecks ?? []) {
+      if (!nextMap[item.docId]) {
+        nextMap[item.docId] = item;
+      }
+    }
+    setPrechecksByDocId(nextMap);
+  }, [aiEnabled, isLiveMode]);
+
+  React.useEffect(() => {
+    if (!isLiveMode || !aiEnabled) return;
+    let cancelled = false;
+    void fetch("/api/workspace/ai/prechecks?limit=100", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    })
+      .then(async (response) => {
+        if (cancelled || !response.ok) return;
+        const data = (await response.json()) as {
+          readonly prechecks?: readonly AiDocumentPrecheckDto[];
+        };
+        if (cancelled) return;
+        const nextMap: Record<string, AiDocumentPrecheckDto> = {};
+        for (const item of data.prechecks ?? []) {
+          if (!nextMap[item.docId]) {
+            nextMap[item.docId] = item;
+          }
+        }
+        setPrechecksByDocId(nextMap);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [aiEnabled, isLiveMode]);
 
   // Security probe alerts (initialized/updated solely in event handlers)
   const [ouWallAlert, setOuWallAlert] = React.useState<{
@@ -434,6 +508,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
     setPresignedPreview(null);
     setSheetAlert(null);
     setResubmitReason(doc.doc_rejection_reason ?? "");
+    setAiReviewNote("");
 
     if (isAutoPreviewEligible(doc)) {
       void handleIssuePresignedGet(doc, 1, {
@@ -451,6 +526,99 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
       setPresignedPreview(null);
       setSheetAlert(null);
       setResubmitReason("");
+      setAiReviewNote("");
+    }
+  };
+
+  const isAiPrecheckEligible = (doc: WorkspaceSelfDocument): boolean =>
+    aiEnabled &&
+    !doc.doc_is_health_spi &&
+    doc.doc_type !== "HEALTH_PEME" &&
+    doc.doc_status !== "DISPOSED" &&
+    Boolean(doc.doc_file_name) &&
+    (doc.doc_av_scan_status ?? "NOT_APPLICABLE") === "CLEAN";
+
+  const handleRunAiPrecheck = async (
+    doc: WorkspaceSelfDocument,
+    openInspectorAfter = false
+  ) => {
+    if (!isLiveMode) return;
+    setRunningPrecheckDocId(doc.doc_id);
+    try {
+      const res = await callWorkspaceApi<{
+        readonly ok: boolean;
+        readonly precheck?: AiDocumentPrecheckDto;
+        readonly message?: string;
+      }>(`/api/workspace/ai/documents/${doc.doc_id}/precheck`, "POST", {});
+
+      if (!res.ok || !res.data.precheck) {
+        const msg = res.data.message ?? "Document quality pre-check failed.";
+        setSheetAlert({ tone: "error", code: res.data.code, message: msg });
+        onNotify({ tone: "error", code: res.data.code, message: msg });
+        return;
+      }
+
+      const precheck = res.data.precheck;
+      setPrechecksByDocId((prev) => ({
+        ...prev,
+        [doc.doc_id]: precheck,
+      }));
+      if (openInspectorAfter) {
+        handleOpenInspector(doc);
+      }
+      const msg =
+        res.data.message ??
+        `Quality pre-check completed (${precheck.qualityGrade}).`;
+      setSheetAlert({ tone: "success", message: msg });
+      onNotify({ tone: "success", message: msg });
+    } finally {
+      setRunningPrecheckDocId(null);
+    }
+  };
+
+  const handleDecideAiPrecheck = async (
+    precheck: AiDocumentPrecheckDto,
+    decision: "HUMAN_ACCEPTED" | "HUMAN_DISMISSED",
+    applySuggestedStatus: boolean
+  ) => {
+    if (!isLiveMode) return;
+    setAiDecisionSubmitting(true);
+    try {
+      const res = await callWorkspaceApi<{
+        readonly ok: boolean;
+        readonly precheck?: AiDocumentPrecheckDto;
+        readonly appliedToDocument?: boolean;
+        readonly message?: string;
+      }>(`/api/workspace/ai/prechecks/${precheck.aipId}/decision`, "POST", {
+        decision,
+        applySuggestedStatus,
+        ...(aiReviewNote.trim().length > 0
+          ? { reviewNote: aiReviewNote.trim() }
+          : {}),
+      });
+
+      if (!res.ok) {
+        const msg =
+          res.data.message ?? "Unable to record human pre-check decision.";
+        setSheetAlert({ tone: "error", code: res.data.code, message: msg });
+        onNotify({ tone: "error", code: res.data.code, message: msg });
+        return;
+      }
+
+      if (res.data.precheck) {
+        const updated = res.data.precheck;
+        setPrechecksByDocId((prev) => ({
+          ...prev,
+          [updated.docId]: updated,
+        }));
+      }
+      setAiReviewNote("");
+      await Promise.all([loadAiPrechecks(), refreshWorkspaceState()]);
+      const msg = res.data.message ?? "Recorded human pre-check decision.";
+      setSheetAlert({ tone: "success", message: msg });
+      onNotify({ tone: "success", message: msg });
+    } finally {
+      setAiDecisionSubmitting(false);
     }
   };
 
@@ -875,6 +1043,26 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                 resubmission decisions sync back in real time.
               </CardDescription>
             </div>
+            {!aiEnabled ? (
+              <Badge
+                variant="outline"
+                className="gap-1.5 rounded-md border-border bg-surface-subtle px-2.5 py-1 font-mono text-[11px] font-medium text-muted-foreground"
+              >
+                <ShieldCheck
+                  className="size-3.5 text-brand-teal"
+                  aria-hidden="true"
+                />
+                <span>Document Pre-Check: Off by Organization Policy</span>
+              </Badge>
+            ) : (
+              <Badge
+                variant="secondary"
+                className="gap-1.5 rounded-md border border-primary/30 bg-primary-subtle px-2.5 py-1 font-mono text-[11px] font-semibold text-primary"
+              >
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                <span>Document Pre-Check Active (Advisory · Human Gate)</span>
+              </Badge>
+            )}
           </div>
         </CardHeader>
 
@@ -1049,6 +1237,25 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                           >
                             {avMeta.label}
                           </Badge>
+                          {aiEnabled && doc.doc_is_health_spi && (
+                            <Badge
+                              variant="outline"
+                              className="gap-1 rounded-full border-border bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground"
+                            >
+                              <Lock className="size-3" aria-hidden="true" />
+                              <span>Health SPI Excluded</span>
+                            </Badge>
+                          )}
+                          {aiEnabled &&
+                            !doc.doc_is_health_spi &&
+                            prechecksByDocId[doc.doc_id] && (
+                              <AiQualityGradePill
+                                grade={prechecksByDocId[doc.doc_id].qualityGrade}
+                                blurScoreBps={
+                                  prechecksByDocId[doc.doc_id].blurScoreBps
+                                }
+                              />
+                            )}
                         </div>
                       </TableCell>
 
@@ -1074,22 +1281,44 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                       </TableCell>
 
                       <TableCell className="px-5 py-3.5 text-right align-top">
-                        <Button
-                          type="button"
-                          variant={
-                            doc.doc_status === "SUBMITTED"
-                              ? "default"
-                              : "outline"
-                          }
-                          onClick={() => handleOpenInspector(doc)}
-                          className={cn(
-                            "min-h-11 min-w-28 scroll-mt-24 rounded-lg px-3.5 text-xs font-semibold",
-                            doc.doc_status !== "SUBMITTED" &&
-                              "border-border-strong bg-card text-foreground"
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {isAiPrecheckEligible(doc) && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={runningPrecheckDocId === doc.doc_id}
+                              aria-label={`Run Quality Pre-Check for ${doc.doc_title}`}
+                              onClick={() => void handleRunAiPrecheck(doc, true)}
+                              className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-primary/40 bg-card px-3 text-xs font-semibold text-primary hover:bg-primary-subtle"
+                            >
+                              <Sparkles
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                              <span>
+                                {runningPrecheckDocId === doc.doc_id
+                                  ? "Checking..."
+                                  : "Run Quality Pre-Check"}
+                              </span>
+                            </Button>
                           )}
-                        >
-                          Inspect &amp; Review
-                        </Button>
+                          <Button
+                            type="button"
+                            variant={
+                              doc.doc_status === "SUBMITTED"
+                                ? "default"
+                                : "outline"
+                            }
+                            onClick={() => handleOpenInspector(doc)}
+                            className={cn(
+                              "min-h-11 min-w-28 scroll-mt-24 rounded-lg px-3.5 text-xs font-semibold",
+                              doc.doc_status !== "SUBMITTED" &&
+                                "border-border-strong bg-card text-foreground"
+                            )}
+                          >
+                            Inspect &amp; Review
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   );
@@ -1249,6 +1478,186 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                   />
 
                   <Separator className="bg-border/60" />
+
+                  {/* Governed AI Pre-Check Suggestion & Human-in-the-Loop Gate */}
+                  {aiEnabled && (
+                    <>
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="space-y-0.5">
+                            <h3 className="text-sm font-semibold text-foreground">
+                              AI Pre-Check Suggestion (Advisory Only)
+                            </h3>
+                            <p className="text-xs text-muted-foreground">
+                              Never auto-applies. Every suggestion requires
+                              explicit human acceptance or dismissal.
+                            </p>
+                          </div>
+
+                          {inspectedDoc.doc_is_health_spi ? (
+                            <Badge
+                              variant="outline"
+                              className="gap-1 rounded-full border-border bg-muted px-2.5 py-1 font-mono text-[10px] font-semibold text-muted-foreground"
+                            >
+                              <Lock className="size-3" aria-hidden="true" />
+                              <span>Health SPI Excluded</span>
+                            </Badge>
+                          ) : (
+                            isAiPrecheckEligible(inspectedDoc) && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                disabled={
+                                  runningPrecheckDocId === inspectedDoc.doc_id
+                                }
+                                onClick={() =>
+                                  void handleRunAiPrecheck(inspectedDoc, false)
+                                }
+                                className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-primary/40 bg-card px-3.5 text-xs font-semibold text-primary hover:bg-primary-subtle"
+                              >
+                                <Sparkles
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {runningPrecheckDocId === inspectedDoc.doc_id
+                                    ? "Running Pre-Check..."
+                                    : "Run Quality Pre-Check"}
+                                </span>
+                              </Button>
+                            )
+                          )}
+                        </div>
+
+                        {inspectedDoc.doc_is_health_spi ? (
+                          <div
+                            role="note"
+                            className="flex items-start gap-2 rounded-xl border border-border bg-surface-subtle/60 p-3 text-xs text-muted-foreground"
+                          >
+                            <Lock
+                              className="mt-0.5 size-4 shrink-0 text-primary"
+                              aria-hidden="true"
+                            />
+                            <p className="leading-relaxed">
+                              <strong>RA 10173 Sec. 26(b) Guardrail:</strong>{" "}
+                              HEALTH_PEME clinical documents are permanently
+                              excluded from AI processing.
+                            </p>
+                          </div>
+                        ) : prechecksByDocId[inspectedDoc.doc_id] ? (
+                          (() => {
+                            const activePrecheck =
+                              prechecksByDocId[inspectedDoc.doc_id];
+                            const canApplySuggested =
+                              activePrecheck.decision === "PENDING_REVIEW" &&
+                              activePrecheck.suggestedDocStatus !== null &&
+                              !activePrecheck.isStale;
+
+                            return (
+                              <div className="space-y-3">
+                                <AiPrecheckSummary
+                                  precheck={activePrecheck}
+                                  showReviewerMeta={true}
+                                />
+
+                                {activePrecheck.decision ===
+                                  "PENDING_REVIEW" && (
+                                  <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+                                    <div className="space-y-1.5">
+                                      <label
+                                        htmlFor="vault-ai-review-note"
+                                        className="block text-xs font-semibold text-foreground"
+                                      >
+                                        Human Reviewer Note (required, at least
+                                        8 characters, when applying Needs
+                                        Resubmission)
+                                      </label>
+                                      <textarea
+                                        id="vault-ai-review-note"
+                                        rows={2}
+                                        value={aiReviewNote}
+                                        onChange={(e) =>
+                                          setAiReviewNote(e.target.value)
+                                        }
+                                        placeholder="Record verification remarks or exact resubmission guidance..."
+                                        className={cn(INPUT_CLASS, "min-h-16")}
+                                      />
+                                    </div>
+
+                                    <div className="flex flex-wrap gap-2">
+                                      {canApplySuggested && (
+                                        <Button
+                                          type="button"
+                                          disabled={aiDecisionSubmitting}
+                                          onClick={() =>
+                                            void handleDecideAiPrecheck(
+                                              activePrecheck,
+                                              "HUMAN_ACCEPTED",
+                                              true
+                                            )
+                                          }
+                                          className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg px-3.5 text-xs font-semibold"
+                                        >
+                                          <FileCheck2
+                                            className="size-3.5"
+                                            aria-hidden="true"
+                                          />
+                                          <span>
+                                            Accept &amp; Apply (
+                                            {activePrecheck.suggestedDocStatus})
+                                          </span>
+                                        </Button>
+                                      )}
+
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        disabled={aiDecisionSubmitting}
+                                        onClick={() =>
+                                          void handleDecideAiPrecheck(
+                                            activePrecheck,
+                                            "HUMAN_ACCEPTED",
+                                            false
+                                          )
+                                        }
+                                        className="min-h-11 min-w-11 scroll-mt-24 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+                                      >
+                                        Accept Note Only
+                                      </Button>
+
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        disabled={aiDecisionSubmitting}
+                                        onClick={() =>
+                                          void handleDecideAiPrecheck(
+                                            activePrecheck,
+                                            "HUMAN_DISMISSED",
+                                            false
+                                          )
+                                        }
+                                        className="min-h-11 min-w-11 scroll-mt-24 rounded-lg border-status-overbreak-border bg-card px-3.5 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
+                                      >
+                                        Dismiss
+                                      </Button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()
+                        ) : (
+                          <p className="rounded-xl border border-dashed border-border p-3.5 text-xs text-muted-foreground">
+                            No quality pre-check has been run for this document
+                            yet. Click <strong>Run Quality Pre-Check</strong>{" "}
+                            for an advisory blur and category report.
+                          </p>
+                        )}
+                      </div>
+
+                      <Separator className="bg-border/60" />
+                    </>
+                  )}
 
                   {/* HR Verification Decision Section */}
                   <div className="space-y-4">

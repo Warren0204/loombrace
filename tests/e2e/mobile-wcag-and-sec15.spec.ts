@@ -369,6 +369,33 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
     );
     await assertZeroAxeViolations(page, "375px ORG_OWNER /offboarding");
 
+    // /compliance AI Governance PIA tab at 375px mobile width (>=44x44px primary CTA, zero overflow, zero axe)
+    await page.goto("/compliance", { waitUntil: "domcontentloaded" });
+    const aiGovTab = page.getByRole("tab", {
+      name: /DBNMS \/ ASIR & AI Governance/i,
+    });
+    await assertPrimaryTouchTarget(aiGovTab, "375px /compliance AI Governance tab");
+    await aiGovTab.click();
+    await expect(
+      page.getByRole("heading", {
+        name: /Optional AI Features & NPC Circular No\. 2026-01 PIA Governance/i,
+      })
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(
+      page,
+      "375px ORG_OWNER /compliance AI Governance"
+    );
+    await assertPrimaryTouchTarget(
+      page.getByRole("button", {
+        name: /Record PIA & Enable Document Pre-Check/i,
+      }),
+      "375px /compliance Record PIA CTA"
+    );
+    await assertZeroAxeViolations(
+      page,
+      "375px ORG_OWNER /compliance AI Governance"
+    );
+
     await assertZeroBrowserStorage(page, "375px ORG_OWNER /vault");
 
     for (const endpoint of [
@@ -376,6 +403,8 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       "/api/workspace/state",
       "/api/workspace/presence",
       "/api/workspace/offboarding/state?view=hr",
+      "/api/workspace/ai/governance",
+      "/api/workspace/ai/prechecks",
     ] as const) {
       const res = await page.request.get(endpoint);
       expect(res.status()).toBe(200);

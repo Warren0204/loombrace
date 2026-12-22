@@ -18,6 +18,7 @@ import {
   Printer,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -55,6 +56,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { SelfServiceNoticePayload } from "@/components/workspace/self-service-panel";
+import { AiPrecheckSummary } from "@/components/workspace/ai/ai-precheck-summary";
 import {
   getVaultFileTypeBadge,
   toVaultPresignedPreviewInput,
@@ -62,6 +64,8 @@ import {
   VaultDocumentPreview,
 } from "@/components/workspace/vault/vault-document-preview";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
+import { callWorkspaceApi } from "@/lib/workspace/live-api-client";
+import type { AiDocumentPrecheckDto } from "@/modules/ai-governance/service";
 import { PAID_MAX_FILE_BYTES } from "@/lib/fixtures/workspace-org";
 import {
   SELF_RETENTION_META,
@@ -216,6 +220,11 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
     readonly code: string;
     readonly message: string;
   } | null>(null);
+  const [clarityLoadingDocId, setClarityLoadingDocId] = React.useState<
+    string | null
+  >(null);
+  const [clarityResult, setClarityResult] =
+    React.useState<AiDocumentPrecheckDto | null>(null);
 
   const activeEmployee = React.useMemo(
     () => employees.find((emp) => emp.emp_id === activeMember.emp_id) ?? null,
@@ -467,6 +476,51 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
     }
   };
 
+  const canCheckOwnClarity = (doc: WorkspaceSelfDocument): boolean =>
+    isLiveMode &&
+    organization.org_ai_features_enabled &&
+    doc.doc_emp_id === activeMember.emp_id &&
+    !doc.doc_is_health_spi &&
+    doc.doc_type !== "HEALTH_PEME" &&
+    doc.doc_status !== "DISPOSED" &&
+    doc.doc_status !== "PENDING" &&
+    Boolean(doc.doc_storage_object_key) &&
+    Boolean(doc.doc_file_name) &&
+    (doc.doc_av_scan_status ?? "NOT_APPLICABLE") === "CLEAN";
+
+  const handleCheckOwnClarity = async (doc: WorkspaceSelfDocument) => {
+    if (!canCheckOwnClarity(doc)) return;
+    setClarityLoadingDocId(doc.doc_id);
+    try {
+      const res = await callWorkspaceApi<{
+        readonly ok: boolean;
+        readonly precheck?: AiDocumentPrecheckDto;
+        readonly message?: string;
+      }>(`/api/workspace/ai/documents/${doc.doc_id}/precheck`, "POST", {});
+
+      if (!res.ok || !res.data.precheck) {
+        onNotify({
+          tone: "error",
+          code: res.data.code,
+          message:
+            res.data.message ??
+            "Unable to run advisory clarity and legibility check.",
+        });
+        return;
+      }
+
+      setClarityResult(res.data.precheck);
+      onNotify({
+        tone: "success",
+        message:
+          res.data.message ??
+          `Advisory clarity check completed (${res.data.precheck.qualityGrade}).`,
+      });
+    } finally {
+      setClarityLoadingDocId(null);
+    }
+  };
+
   const activeMaxFileLabel = formatBytesReadable(
     entitlements.ent_max_file_bytes
   );
@@ -698,6 +752,26 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
 
                       <TableCell className="px-5 py-4 text-right sm:px-6">
                         <div className="flex flex-wrap items-center justify-end gap-2">
+                          {canCheckOwnClarity(doc) && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={clarityLoadingDocId === doc.doc_id}
+                              aria-label={`Check Clarity & Legibility for ${doc.doc_title}`}
+                              onClick={() => void handleCheckOwnClarity(doc)}
+                              className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-primary/40 bg-card px-3 text-xs font-semibold text-primary hover:bg-primary-subtle"
+                            >
+                              <Sparkles
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                              <span>
+                                {clarityLoadingDocId === doc.doc_id
+                                  ? "Checking..."
+                                  : "Check Clarity & Legibility"}
+                              </span>
+                            </Button>
+                          )}
                           {showPreviewButton && (
                             <Button
                               type="button"
@@ -1660,6 +1734,42 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
                   variant="outline"
                   onClick={() => handleCloseSelfPreview(false)}
                   className="min-h-11 min-w-11 scroll-mt-24 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
+                >
+                  Close
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Advisory Clarity & Legibility Dialog (Optional, Non-PEME, Never Auto-Verifies) */}
+      <Dialog
+        open={clarityResult !== null}
+        onOpenChange={(open) => {
+          if (!open) setClarityResult(null);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          {clarityResult && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="font-heading text-base font-semibold text-foreground">
+                  Clarity &amp; Legibility Feedback — {clarityResult.docTitle}
+                </DialogTitle>
+                <DialogDescription className="text-xs leading-relaxed">
+                  Advisory feedback only. HR verification remains required
+                  before your 201 document is marked Verified.
+                </DialogDescription>
+              </DialogHeader>
+
+              <AiPrecheckSummary precheck={clarityResult} />
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  onClick={() => setClarityResult(null)}
+                  className="min-h-11 min-w-11 scroll-mt-24 rounded-lg px-4 text-xs font-semibold"
                 >
                   Close
                 </Button>

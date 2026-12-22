@@ -10,3 +10,4 @@ export * from "./08-payroll";
 export * from "./09-performance";
 export * from "./10-offboarding-assets";
 export * from "./11-enterprise-sso-scim";
+export * from "./12-ai-governance";

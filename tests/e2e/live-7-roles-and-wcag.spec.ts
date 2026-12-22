@@ -213,10 +213,41 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     ).toBeVisible();
     await assertZeroAxeViolations(page, "ORG_OWNER /offboarding Exports tab");
 
+    // /compliance — verify upgraded NPC Circular No. 2026-01 AI Governance PIA panel (default off, 3 unchecked checkboxes)
+    await page.goto("/compliance", { waitUntil: "domcontentloaded" });
+    await page
+      .getByRole("tab", { name: /DBNMS \/ ASIR & AI Governance/i })
+      .click();
+    await expect(
+      page.getByRole("heading", {
+        name: /Optional AI Features & NPC Circular No\. 2026-01 PIA Governance/i,
+      })
+    ).toBeVisible();
+    await expect(
+      page
+        .getByText(/Disabled by Default — Deterministic Mode Active/i)
+        .first()
+    ).toBeVisible();
+    await expect(
+      page.getByText(/201 Document OCR & Blur Pre-Check/i).first()
+    ).toBeVisible();
+    await expect(page.locator("#ai-pia-zero-training")).not.toBeChecked();
+    await expect(page.locator("#ai-pia-health-spi")).not.toBeChecked();
+    await expect(page.locator("#ai-pia-human-gate")).not.toBeChecked();
+    await assertZeroAxeViolations(
+      page,
+      "ORG_OWNER /compliance DBNMS ASIR & AI Governance tab"
+    );
+
     // /vault — verify live R2 RAM-only inline & full-screen PDF + JPEG preview overlays
     await page.goto("/vault", { waitUntil: "domcontentloaded" });
     await expect(
       page.getByRole("heading", { name: /Government 201 Vault/i })
+    ).toBeVisible();
+    await expect(
+      page
+        .getByText(/Document Pre-Check: Off by Organization Policy/i)
+        .first()
     ).toBeVisible();
     await assertTopRightHelpSheet(page, "ORG_OWNER /vault");
     await assertZeroAxeViolations(page, "ORG_OWNER /vault");
@@ -353,6 +384,24 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       await assertTopRightHelpSheet(page, `PEOPLE_ADMIN Global ${route}`);
       await assertZeroAxeViolations(page, `PEOPLE_ADMIN Global ${route}`);
     }
+
+    // /compliance — Global PEOPLE_ADMIN (DPO) read-only AI Governance PIA view
+    await page.goto("/compliance", { waitUntil: "domcontentloaded" });
+    await page
+      .getByRole("tab", { name: /DBNMS \/ ASIR & AI Governance/i })
+      .click();
+    await expect(
+      page.getByRole("heading", {
+        name: /Optional AI Features & NPC Circular No\. 2026-01 PIA Governance/i,
+      })
+    ).toBeVisible();
+    await expect(
+      page.getByText(/403_OWNER_ONLY_CONTROL/i).first()
+    ).toBeVisible();
+    await assertZeroAxeViolations(
+      page,
+      "PEOPLE_ADMIN Global /compliance AI Governance read-only tab"
+    );
 
     // /governance — Enterprise SSO & SCIM read-only lock for Global PEOPLE_ADMIN
     await page.goto("/governance", { waitUntil: "domcontentloaded" });

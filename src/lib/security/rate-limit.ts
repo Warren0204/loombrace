@@ -8,6 +8,8 @@ export type AuthRateLimitBucket =
   | "auth:totp"
   | "auth:sso-discover";
 
+export type WorkspaceRateLimitBucket = "ai:precheck";
+
 export interface RateLimitPolicy {
   readonly limit: number;
   readonly windowMs: number;
@@ -50,6 +52,11 @@ export const AUTH_RATE_LIMIT_POLICIES: Readonly<
     limit: 30,
     windowMs: 5 * 60 * 1000, // 5 minutes
   },
+};
+
+export const AI_PRECHECK_RATE_LIMIT_POLICY: RateLimitPolicy = {
+  limit: 30,
+  windowMs: 60 * 1000, // 30 pre-checks per minute per org+user
 };
 
 function sanitizeIpToken(raw: string | null | undefined): string | null {
@@ -241,7 +248,8 @@ export function checkAuthPostRateLimit(
 }
 
 export function buildRateLimitExceededResponse(
-  decision: RateLimitDecision
+  decision: RateLimitDecision,
+  customMessage?: string
 ): NextResponse {
   const retryAfterSeconds = Math.max(1, decision.retryAfterSeconds);
   return NextResponse.json(
@@ -249,6 +257,7 @@ export function buildRateLimitExceededResponse(
       ok: false,
       code: "429_RATE_LIMIT_EXCEEDED",
       message:
+        customMessage ??
         "Too many authentication attempts from this network. Wait before retrying.",
       retryAfterSeconds,
     },
@@ -262,4 +271,17 @@ export function buildRateLimitExceededResponse(
       },
     }
   );
+}
+
+export function checkAiPrecheckRateLimit(
+  actorScopeKey: string,
+  nowMs: number = Date.now()
+): { readonly bucket: WorkspaceRateLimitBucket; readonly decision: RateLimitDecision } {
+  const bucket: WorkspaceRateLimitBucket = "ai:precheck";
+  const decision = getAuthRateLimiter().consume(
+    `${bucket}:${actorScopeKey}`,
+    AI_PRECHECK_RATE_LIMIT_POLICY,
+    nowMs
+  );
+  return { bucket, decision };
 }

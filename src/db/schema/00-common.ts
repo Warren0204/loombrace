@@ -410,3 +410,29 @@ export const scimResourceTypeEnum = pgEnum("enum_scl_resource_type", [
   "USER",
   "GROUP",
 ]);
+
+export const aiPiaStatusEnum = pgEnum("enum_pia_status", [
+  "ACTIVE",
+  "REVOKED",
+]);
+
+export const aiFeatureScopeEnum = pgEnum("enum_aig_feature_scope", [
+  "DOC_OCR_BLUR",
+  "COMPLIANCE_EXPLAINER",
+  "ANOMALY_DIGEST",
+  "HANDBOOK_RAG",
+]);
+
+export const aiQualityGradeEnum = pgEnum("enum_aip_quality_grade", [
+  "CLEAR",
+  "BORDERLINE",
+  "BLURRY",
+  "UNREADABLE",
+]);
+
+export const aiPrecheckDecisionEnum = pgEnum("enum_aip_decision", [
+  "PENDING_REVIEW",
+  "HUMAN_ACCEPTED",
+  "HUMAN_DISMISSED",
+  "SUPERSEDED",
+]);

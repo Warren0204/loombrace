@@ -1,0 +1,1576 @@
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { users } from "@/db/schema/01-auth";
+import { organizations } from "@/db/schema/02-tenant-billing";
+import { employees, orgUnits } from "@/db/schema/03-identity-org";
+import { employeeDocuments } from "@/db/schema/04-vault-esign";
+import {
+  aiDocumentPrechecks,
+  aiPiaAttestations,
+  type AiPrecheckFindingsJson,
+} from "@/db/schema/12-ai-governance";
+import { withTenantContext } from "@/db/tenant-context";
+import {
+  assertNotSelfApproval,
+  assertOuScope,
+  AuthzError,
+  requireAal2,
+  requireFreshReauth,
+  type VerifiedSessionContext,
+} from "@/lib/authz";
+import {
+  getAiProvider,
+  resolveAiProviderMode,
+  type AiProviderMode,
+} from "@/lib/providers/ai";
+import { computeSha256Hex, getStorageProvider } from "@/lib/providers/storage";
+import {
+  ACTIVE_AI_SCOPES,
+  AiEngineError,
+  assertDocumentEligibleForAiPrecheck,
+  type AiFeatureScope,
+  type AiPrecheckDecision,
+  type AiQualityGrade,
+  type AiSuggestedDocStatus,
+} from "@/lib/workspace/ai-ocr-engine";
+import { assertTenantEntitlementWritable } from "@/modules/billing/entitlements";
+import { writeAuditLog } from "@/modules/compliance/audit-outbox";
+import {
+  ModuleError,
+  type TrustedRequestMeta,
+} from "@/modules/shared/http";
+import type {
+  ActivateAiPiaInput,
+  DecidePrecheckInput,
+  ListPrechecksQuery,
+  RevokeAiPiaInput,
+} from "@/modules/ai-governance/schemas";
+
+const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/i;
+
+export interface AiPiaAttestationDto {
+  readonly piaId: string;
+  readonly piaReferenceCode: string;
+  readonly piaDpoName: string;
+  readonly piaApprovedByUsrId: string;
+  readonly piaApprovedByName: string;
+  readonly piaApprovedAt: string;
+  readonly piaNextReviewDueAt: string;
+  readonly piaEnabledScopes: readonly string[];
+  readonly piaZeroTrainingAttested: boolean;
+  readonly piaHealthSpiExcludedAttested: boolean;
+  readonly piaHumanGateAttested: boolean;
+  readonly piaStatus: "ACTIVE" | "REVOKED";
+  readonly piaRevokedByUsrId: string | null;
+  readonly piaRevokedByName: string | null;
+  readonly piaRevokedAt: string | null;
+  readonly piaRevokeReason: string | null;
+  readonly piaCreatedAt: string;
+}
+
+export interface AiScopeCatalogEntryDto {
+  readonly scope: AiFeatureScope;
+  readonly label: string;
+  readonly description: string;
+  readonly availability: "AVAILABLE" | "UNAVAILABLE";
+}
+
+export interface AiGovernanceTelemetryDto {
+  readonly totalPrechecks: number;
+  readonly pendingReviewCount: number;
+  readonly humanAcceptedCount: number;
+  readonly humanDismissedCount: number;
+  readonly supersededCount: number;
+  readonly clearCount: number;
+  readonly borderlineCount: number;
+  readonly blurryOrUnreadableCount: number;
+}
+
+export interface AiGovernanceStateDto {
+  readonly ok: true;
+  readonly orgAiFeaturesEnabled: boolean;
+  readonly canManagePia: boolean;
+  readonly providerMode: AiProviderMode;
+  readonly activePia: AiPiaAttestationDto | null;
+  readonly piaHistory: readonly AiPiaAttestationDto[];
+  readonly scopeCatalog: readonly AiScopeCatalogEntryDto[];
+  readonly telemetry: AiGovernanceTelemetryDto;
+}
+
+export interface AiDocumentPrecheckDto {
+  readonly aipId: string;
+  readonly docId: string;
+  readonly empId: string;
+  readonly docTitle: string;
+  readonly docCategory: string;
+  readonly docStatus: string;
+  readonly docSha256Hash: string | null;
+  readonly aipDocSha256Hash: string;
+  readonly isStale: boolean;
+  readonly providerMode: string;
+  readonly modelIdentifier: string;
+  readonly blurScoreBps: number;
+  readonly qualityGrade: AiQualityGrade;
+  readonly detectedCategory: string | null;
+  readonly categoryMatch: boolean;
+  readonly confidenceBps: number;
+  readonly findings: AiPrecheckFindingsJson;
+  readonly suggestedDocStatus: AiSuggestedDocStatus;
+  readonly decision: AiPrecheckDecision;
+  readonly reviewedByUsrId: string | null;
+  readonly reviewedByName: string | null;
+  readonly reviewedAt: string | null;
+  readonly reviewNote: string | null;
+  readonly requestedByUsrId: string;
+  readonly createdAt: string;
+}
+
+export const AI_SCOPE_CATALOG: readonly AiScopeCatalogEntryDto[] = [
+  {
+    scope: "DOC_OCR_BLUR",
+    label: "201 Document OCR & Blur Pre-Check",
+    description:
+      "Advisory legibility, sharpness, and non-SPI category pre-check on CLEAN 201 uploads. HEALTH_PEME clinical files are permanently excluded.",
+    availability: "AVAILABLE",
+  },
+  {
+    scope: "COMPLIANCE_EXPLAINER",
+    label: "Compliance Policy Explainer",
+    description:
+      "Guided statutory citation summaries for HR administrators with mandatory human sign-off.",
+    availability: "UNAVAILABLE",
+  },
+  {
+    scope: "ANOMALY_DIGEST",
+    label: "Audit & Security Anomaly Digest",
+    description:
+      "Summarized DPO triage digests over append-only security and access events.",
+    availability: "UNAVAILABLE",
+  },
+  {
+    scope: "HANDBOOK_RAG",
+    label: "Employee Handbook Knowledge Assistant",
+    description:
+      "Citation-grounded Q&A over published organization handbooks and policies.",
+    availability: "UNAVAILABLE",
+  },
+];
+
+function assertTenantAiContext(ctx: VerifiedSessionContext): {
+  readonly orgId: string;
+  readonly memId: string;
+} {
+  if (ctx.kind === "PLATFORM_SUPERADMIN") {
+    throw new AuthzError(
+      403,
+      "403_SUPERADMIN_ZERO_PII_SNOOPING",
+      "403 Forbidden (403_SUPERADMIN_ZERO_PII_SNOOPING): Platform Superadmin cannot access tenant AI governance or 201 pre-check records."
+    );
+  }
+  if (!ctx.activeOrg || !ctx.membership) {
+    throw new AuthzError(
+      403,
+      "403_ROUTE_FORBIDDEN",
+      "Active organization membership is required."
+    );
+  }
+  return {
+    orgId: ctx.activeOrg.orgId,
+    memId: ctx.membership.memId,
+  };
+}
+
+function assertOwnerOnlyAiControl(ctx: VerifiedSessionContext): {
+  readonly orgId: string;
+  readonly memId: string;
+} {
+  const base = assertTenantAiContext(ctx);
+  if (
+    ctx.baseAccessLevel === "PRE_BOARDING" ||
+    !ctx.isOwner ||
+    !ctx.capabilities.has("compliance.ai_governance.manage")
+  ) {
+    throw new ModuleError(
+      403,
+      "403_OWNER_ONLY_CONTROL",
+      `403 Forbidden (403_OWNER_ONLY_CONTROL): Recording or revoking NPC Circular No. 2026-01 AI PIA governance is restricted strictly to an active ORG_OWNER. Security group ${ctx.roleCode} lacks compliance.ai_governance.manage authority.`
+    );
+  }
+  requireAal2(ctx, { forceForAll: true });
+  requireFreshReauth(ctx);
+  return base;
+}
+
+function isHrVaultReviewer(ctx: VerifiedSessionContext): boolean {
+  return (
+    ctx.capabilities.has("vault.documents.verify") &&
+    (ctx.baseAccessLevel === "ORG_OWNER" ||
+      ctx.baseAccessLevel === "PEOPLE_ADMIN")
+  );
+}
+
+function mapPiaRowToDto(
+  row: typeof aiPiaAttestations.$inferSelect,
+  userNames: ReadonlyMap<string, string>
+): AiPiaAttestationDto {
+  return {
+    piaId: row.piaId,
+    piaReferenceCode: row.piaReferenceCode,
+    piaDpoName: row.piaDpoName,
+    piaApprovedByUsrId: row.piaApprovedByUsrId,
+    piaApprovedByName:
+      userNames.get(row.piaApprovedByUsrId) ?? "Organization Owner",
+    piaApprovedAt: row.piaApprovedAt.toISOString(),
+    piaNextReviewDueAt: row.piaNextReviewDueAt.toISOString(),
+    piaEnabledScopes: Array.isArray(row.piaEnabledScopesJson)
+      ? row.piaEnabledScopesJson
+      : [],
+    piaZeroTrainingAttested: row.piaZeroTrainingAttested,
+    piaHealthSpiExcludedAttested: row.piaHealthSpiExcludedAttested,
+    piaHumanGateAttested: row.piaHumanGateAttested,
+    piaStatus: row.piaStatus,
+    piaRevokedByUsrId: row.piaRevokedByUsrId,
+    piaRevokedByName: row.piaRevokedByUsrId
+      ? (userNames.get(row.piaRevokedByUsrId) ?? "Organization Owner")
+      : null,
+    piaRevokedAt: row.piaRevokedAt ? row.piaRevokedAt.toISOString() : null,
+    piaRevokeReason: row.piaRevokeReason,
+    piaCreatedAt: row.piaCreatedAt.toISOString(),
+  };
+}
+
+function parseNextReviewDate(raw?: string): Date {
+  const nowMs = Date.now();
+  if (!raw) {
+    return new Date(nowMs + ONE_YEAR_MS);
+  }
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? `${raw}T23:59:59.000Z`
+    : raw;
+  const parsed = new Date(normalized);
+  if (!Number.isFinite(parsed.getTime())) {
+    throw new ModuleError(
+      422,
+      "422_INVALID_REVIEW_DATE",
+      "Next annual PIA review date must be a valid ISO date."
+    );
+  }
+  if (parsed.getTime() <= nowMs) {
+    throw new ModuleError(
+      422,
+      "422_INVALID_REVIEW_DATE",
+      "Next annual PIA review date must be in the future."
+    );
+  }
+  // Cap annual PIA review cadence at <= 366 days per NPC governance practice
+  if (parsed.getTime() > nowMs + 366 * 86_400_000) {
+    throw new ModuleError(
+      422,
+      "422_INVALID_REVIEW_DATE",
+      "Next PIA review date must be scheduled within 12 months (366 days)."
+    );
+  }
+  return parsed;
+}
+
+function toModuleError(err: unknown): never {
+  if (err instanceof AiEngineError) {
+    throw new ModuleError(err.httpStatus, err.code, err.message);
+  }
+  throw err;
+}
+
+// =============================================================================
+// 1. GET /api/workspace/ai/governance
+// =============================================================================
+
+export async function getAiGovernanceState(
+  ctx: VerifiedSessionContext
+): Promise<AiGovernanceStateDto> {
+  const { orgId } = assertTenantAiContext(ctx);
+
+  if (ctx.baseAccessLevel === "PRE_BOARDING") {
+    throw new AuthzError(
+      403,
+      "403_PRE_BOARDING_SANDBOX_ISOLATED",
+      "403 Forbidden (403_PRE_BOARDING_SANDBOX_ISOLATED): Pre-Boarding sessions cannot inspect organization AI governance."
+    );
+  }
+
+  const isGlobalGovernanceViewer =
+    ctx.isOwner ||
+    (ctx.baseAccessLevel === "PEOPLE_ADMIN" && ctx.isGlobalScope);
+
+  if (!isGlobalGovernanceViewer) {
+    throw new AuthzError(
+      403,
+      "403_CAPABILITY_REQUIRED",
+      `403 Forbidden (403_CAPABILITY_REQUIRED): AI governance posture is restricted to ORG_OWNER and Global PEOPLE_ADMIN (DPO). Current role ${ctx.roleCode} is not authorized.`
+    );
+  }
+  requireAal2(ctx, { forceForAll: true });
+
+  return withTenantContext(orgId, async (tx) => {
+    const [[orgRow], piaRows, telemetryRows] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select()
+        .from(aiPiaAttestations)
+        .where(eq(aiPiaAttestations.piaOrgId, orgId))
+        .orderBy(desc(aiPiaAttestations.piaCreatedAt))
+        .limit(20),
+      tx
+        .select({
+          decision: aiDocumentPrechecks.aipDecision,
+          grade: aiDocumentPrechecks.aipQualityGrade,
+        })
+        .from(aiDocumentPrechecks)
+        .where(eq(aiDocumentPrechecks.aipOrgId, orgId)),
+    ]);
+
+    const userIds = Array.from(
+      new Set(
+        piaRows
+          .flatMap((r) => [r.piaApprovedByUsrId, r.piaRevokedByUsrId])
+          .filter((id): id is string => typeof id === "string")
+      )
+    );
+
+    const userNames = new Map<string, string>();
+    if (userIds.length > 0) {
+      const userRows = await tx
+        .select({ id: users.id, name: users.name })
+        .from(users)
+        .where(inArray(users.id, userIds));
+      for (const u of userRows) {
+        userNames.set(u.id, u.name);
+      }
+    }
+
+    const mappedHistory = piaRows.map((row) => mapPiaRowToDto(row, userNames));
+    const activePia =
+      mappedHistory.find((entry) => entry.piaStatus === "ACTIVE") ?? null;
+
+    let pendingReviewCount = 0;
+    let humanAcceptedCount = 0;
+    let humanDismissedCount = 0;
+    let supersededCount = 0;
+    let clearCount = 0;
+    let borderlineCount = 0;
+    let blurryOrUnreadableCount = 0;
+
+    for (const row of telemetryRows) {
+      if (row.decision === "PENDING_REVIEW") pendingReviewCount += 1;
+      else if (row.decision === "HUMAN_ACCEPTED") humanAcceptedCount += 1;
+      else if (row.decision === "HUMAN_DISMISSED") humanDismissedCount += 1;
+      else if (row.decision === "SUPERSEDED") supersededCount += 1;
+
+      if (row.grade === "CLEAR") clearCount += 1;
+      else if (row.grade === "BORDERLINE") borderlineCount += 1;
+      else blurryOrUnreadableCount += 1;
+    }
+
+    return {
+      ok: true as const,
+      orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+      canManagePia:
+        ctx.isOwner && ctx.capabilities.has("compliance.ai_governance.manage"),
+      providerMode: resolveAiProviderMode(),
+      activePia,
+      piaHistory: mappedHistory,
+      scopeCatalog: AI_SCOPE_CATALOG,
+      telemetry: {
+        totalPrechecks: telemetryRows.length,
+        pendingReviewCount,
+        humanAcceptedCount,
+        humanDismissedCount,
+        supersededCount,
+        clearCount,
+        borderlineCount,
+        blurryOrUnreadableCount,
+      },
+    };
+  });
+}
+
+// =============================================================================
+// 2. POST /api/workspace/ai/pia
+// =============================================================================
+
+export async function activateAiPia(
+  ctx: VerifiedSessionContext,
+  input: ActivateAiPiaInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly orgAiFeaturesEnabled: true;
+  readonly pia: AiPiaAttestationDto;
+  readonly message: string;
+}> {
+  const { orgId, memId } = assertOwnerOnlyAiControl(ctx);
+
+  if (
+    !input.zeroTrainingAttested ||
+    !input.healthSpiExcludedAttested ||
+    !input.humanGateAttested
+  ) {
+    throw new ModuleError(
+      422,
+      "422_PIA_ATTESTATION_REQUIRED",
+      "422 Unprocessable Entity (422_PIA_ATTESTATION_REQUIRED): All three NPC Circular No. 2026-01 PIA attestations (zero training, HEALTH_PEME SPI exclusion, and mandatory human review gate) must be explicitly checked."
+    );
+  }
+
+  const dedupedScopes = Array.from(new Set(input.enabledScopes));
+  const unsupportedScopes = dedupedScopes.filter(
+    (s) => !(ACTIVE_AI_SCOPES as readonly string[]).includes(s)
+  );
+  if (unsupportedScopes.length > 0) {
+    throw new ModuleError(
+      422,
+      "422_UNSUPPORTED_AI_SCOPE",
+      `422 Unprocessable Entity (422_UNSUPPORTED_AI_SCOPE): Scope(s) ${unsupportedScopes.join(", ")} are not yet enabled. Only DOC_OCR_BLUR may be activated.`
+    );
+  }
+
+  const nextReviewDueAt = parseNextReviewDate(input.piaNextReviewDueAt);
+  const cleanedRefCode = input.piaReferenceCode.trim();
+  const cleanedDpoName = input.piaDpoName.trim();
+
+  const piaDto = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const [existingActive] = await tx
+      .select({ piaId: aiPiaAttestations.piaId })
+      .from(aiPiaAttestations)
+      .where(
+        and(
+          eq(aiPiaAttestations.piaOrgId, orgId),
+          eq(aiPiaAttestations.piaStatus, "ACTIVE")
+        )
+      )
+      .limit(1);
+
+    if (existingActive) {
+      throw new ModuleError(
+        409,
+        "409_ACTIVE_PIA_EXISTS",
+        "409 Conflict (409_ACTIVE_PIA_EXISTS): An active NPC Circular No. 2026-01 PIA attestation already exists. Revoke the active PIA before recording a replacement."
+      );
+    }
+
+    const [inserted] = await tx
+      .insert(aiPiaAttestations)
+      .values({
+        piaOrgId: orgId,
+        piaReferenceCode: cleanedRefCode,
+        piaDpoName: cleanedDpoName,
+        piaApprovedByUsrId: ctx.user.id,
+        piaNextReviewDueAt: nextReviewDueAt,
+        piaEnabledScopesJson: dedupedScopes,
+        piaZeroTrainingAttested: true,
+        piaHealthSpiExcludedAttested: true,
+        piaHumanGateAttested: true,
+        piaStatus: "ACTIVE",
+      })
+      .returning();
+
+    await tx
+      .update(organizations)
+      .set({
+        orgAiFeaturesEnabled: true,
+        orgUpdatedAt: sql`now()`,
+      })
+      .where(eq(organizations.orgId, orgId));
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "HUMAN",
+      action: "AI_PIA_ACTIVATED",
+      entityTable: "ai_pia_attestations",
+      entityId: inserted.piaId,
+      ouId: ctx.employee?.empOuId ?? null,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: {
+        org_ai_features_enabled: false,
+      },
+      afterJson: {
+        org_ai_features_enabled: true,
+        pia_reference_code: inserted.piaReferenceCode,
+        pia_dpo_name: inserted.piaDpoName,
+        pia_enabled_scopes: dedupedScopes,
+        pia_next_review_due_at: inserted.piaNextReviewDueAt.toISOString(),
+        summary: `Activated NPC Circular No. 2026-01 PIA ${inserted.piaReferenceCode} (DPO: ${inserted.piaDpoName}) for scopes [${dedupedScopes.join(", ")}] and enabled org_ai_features_enabled.`,
+      },
+    });
+
+    const userNames = new Map<string, string>([[ctx.user.id, ctx.user.name]]);
+    return mapPiaRowToDto(inserted, userNames);
+  });
+
+  return {
+    ok: true,
+    orgAiFeaturesEnabled: true,
+    pia: piaDto,
+    message: `Recorded NPC Circular No. 2026-01 PIA ${piaDto.piaReferenceCode} and enabled Document Quality Pre-Check with mandatory human review.`,
+  };
+}
+
+// =============================================================================
+// 3. POST /api/workspace/ai/pia/revoke
+// =============================================================================
+
+export async function revokeAiPia(
+  ctx: VerifiedSessionContext,
+  input: RevokeAiPiaInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly orgAiFeaturesEnabled: false;
+  readonly pia: AiPiaAttestationDto | null;
+  readonly message: string;
+}> {
+  const { orgId, memId } = assertOwnerOnlyAiControl(ctx);
+  const cleanedReason = input.revokeReason.trim();
+
+  const revokedDto = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const [activeRow] = await tx
+      .select()
+      .from(aiPiaAttestations)
+      .where(
+        and(
+          eq(aiPiaAttestations.piaOrgId, orgId),
+          eq(aiPiaAttestations.piaStatus, "ACTIVE")
+        )
+      )
+      .limit(1);
+
+    let updatedRow: typeof aiPiaAttestations.$inferSelect | null = null;
+    if (activeRow) {
+      const [updated] = await tx
+        .update(aiPiaAttestations)
+        .set({
+          piaStatus: "REVOKED",
+          piaRevokedByUsrId: ctx.user.id,
+          piaRevokedAt: sql`now()`,
+          piaRevokeReason: cleanedReason,
+        })
+        .where(eq(aiPiaAttestations.piaId, activeRow.piaId))
+        .returning();
+      updatedRow = updated ?? null;
+    }
+
+    await tx
+      .update(organizations)
+      .set({
+        orgAiFeaturesEnabled: false,
+        orgUpdatedAt: sql`now()`,
+      })
+      .where(eq(organizations.orgId, orgId));
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "HUMAN",
+      action: "AI_PIA_REVOKED",
+      entityTable: "ai_pia_attestations",
+      entityId: updatedRow?.piaId ?? orgId,
+      ouId: ctx.employee?.empOuId ?? null,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: {
+        org_ai_features_enabled: true,
+        pia_status: activeRow?.piaStatus ?? null,
+      },
+      afterJson: {
+        org_ai_features_enabled: false,
+        pia_status: updatedRow?.piaStatus ?? null,
+        pia_reference_code: updatedRow?.piaReferenceCode ?? null,
+        pia_revoke_reason: cleanedReason,
+        summary: updatedRow
+          ? `Revoked PIA ${updatedRow.piaReferenceCode} and returned workspace to Deterministic Mode.`
+          : "Disabled optional AI features and returned workspace to Deterministic Mode.",
+      },
+    });
+
+    if (!updatedRow) return null;
+    const userNames = new Map<string, string>([[ctx.user.id, ctx.user.name]]);
+    return mapPiaRowToDto(updatedRow, userNames);
+  });
+
+  return {
+    ok: true,
+    orgAiFeaturesEnabled: false,
+    pia: revokedDto,
+    message: revokedDto
+      ? `Revoked PIA ${revokedDto.piaReferenceCode} and returned organization to strict Deterministic Mode.`
+      : "Disabled optional AI features and returned organization to strict Deterministic Mode.",
+  };
+}
+
+// =============================================================================
+// 4. GET /api/workspace/ai/prechecks
+// =============================================================================
+
+export async function listAiDocumentPrechecks(
+  ctx: VerifiedSessionContext,
+  query: ListPrechecksQuery
+): Promise<{
+  readonly ok: true;
+  readonly orgAiFeaturesEnabled: boolean;
+  readonly prechecks: readonly AiDocumentPrecheckDto[];
+}> {
+  const { orgId } = assertTenantAiContext(ctx);
+
+  if (ctx.baseAccessLevel === "PRE_BOARDING") {
+    throw new AuthzError(
+      403,
+      "403_PRE_BOARDING_SANDBOX_ISOLATED",
+      "403 Forbidden (403_PRE_BOARDING_SANDBOX_ISOLATED): Pre-Boarding sessions cannot list workspace AI pre-checks."
+    );
+  }
+
+  const hrReviewer = isHrVaultReviewer(ctx);
+  if (hrReviewer) {
+    requireAal2(ctx, { forceForAll: true });
+  } else if (
+    ctx.baseAccessLevel === "EMPLOYEE" &&
+    ctx.capabilities.has("self.vault.view_own") &&
+    ctx.employee
+  ) {
+    // Self-only read access on /me
+  } else {
+    throw new AuthzError(
+      403,
+      "403_CAPABILITY_REQUIRED",
+      `403 Forbidden (403_CAPABILITY_REQUIRED): Security group ${ctx.roleCode} is not authorized to view 201 AI document pre-checks.`
+    );
+  }
+
+  return withTenantContext(orgId, async (tx) => {
+    const conditions = [eq(aiDocumentPrechecks.aipOrgId, orgId)];
+    if (query.docId) {
+      conditions.push(eq(aiDocumentPrechecks.aipDocId, query.docId));
+    }
+    if (query.decision) {
+      conditions.push(eq(aiDocumentPrechecks.aipDecision, query.decision));
+    }
+    if (!hrReviewer && ctx.employee) {
+      conditions.push(eq(aiDocumentPrechecks.aipEmpId, ctx.employee.empId));
+    }
+
+    const [[orgRow], rows, unitRows] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select({
+          precheck: aiDocumentPrechecks,
+          docTitle: employeeDocuments.docTitle,
+          docCategory: employeeDocuments.docCategory,
+          docIsHealthSpi: employeeDocuments.docIsHealthSpi,
+          docStatus: employeeDocuments.docStatus,
+          docOuId: employeeDocuments.docOuId,
+          docSha256Hash: employeeDocuments.docSha256Hash,
+        })
+        .from(aiDocumentPrechecks)
+        .innerJoin(
+          employeeDocuments,
+          and(
+            eq(employeeDocuments.docId, aiDocumentPrechecks.aipDocId),
+            eq(employeeDocuments.docOrgId, orgId)
+          )
+        )
+        .where(and(...conditions))
+        .orderBy(desc(aiDocumentPrechecks.aipCreatedAt))
+        .limit(query.limit),
+      tx
+        .select({
+          ouId: orgUnits.ouId,
+          ouMaterializedPath: orgUnits.ouMaterializedPath,
+        })
+        .from(orgUnits)
+        .where(eq(orgUnits.ouOrgId, orgId)),
+    ]);
+
+    const unitPathById = new Map(
+      unitRows.map((u) => [u.ouId, u.ouMaterializedPath])
+    );
+
+    const visibleRows = rows.filter((item) => {
+      // Defense-in-depth: unconditionally exclude HEALTH_PEME / SPI records
+      if (item.docIsHealthSpi || item.docCategory === "HEALTH_PEME") {
+        return false;
+      }
+      if (!hrReviewer) {
+        return item.precheck.aipEmpId === ctx.employee?.empId;
+      }
+      if (ctx.isGlobalScope) {
+        return true;
+      }
+      const ouPath = unitPathById.get(item.docOuId);
+      if (!ouPath) return false;
+      try {
+        assertOuScope(ctx, ouPath);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+
+    const reviewerIds = Array.from(
+      new Set(
+        visibleRows
+          .map((r) => r.precheck.aipReviewedByUsrId)
+          .filter((id): id is string => typeof id === "string")
+      )
+    );
+    const reviewerNames = new Map<string, string>();
+    if (reviewerIds.length > 0) {
+      const reviewerRows = await tx
+        .select({ id: users.id, name: users.name })
+        .from(users)
+        .where(inArray(users.id, reviewerIds));
+      for (const r of reviewerRows) {
+        reviewerNames.set(r.id, r.name);
+      }
+    }
+
+    const prechecks: AiDocumentPrecheckDto[] = visibleRows.map((item) => {
+      const p = item.precheck;
+      const currentSha = item.docSha256Hash?.toLowerCase() ?? null;
+      const isStale =
+        currentSha === null ||
+        currentSha !== p.aipDocSha256Hash.toLowerCase();
+
+      return {
+        aipId: p.aipId,
+        docId: p.aipDocId,
+        empId: p.aipEmpId,
+        docTitle: item.docTitle,
+        docCategory: item.docCategory,
+        docStatus: item.docStatus,
+        docSha256Hash: currentSha,
+        aipDocSha256Hash: p.aipDocSha256Hash,
+        isStale,
+        providerMode: p.aipProviderMode,
+        modelIdentifier: p.aipModelIdentifier,
+        blurScoreBps: p.aipBlurScoreBps,
+        qualityGrade: p.aipQualityGrade,
+        detectedCategory: p.aipDetectedCategory,
+        categoryMatch: p.aipCategoryMatch,
+        confidenceBps: p.aipConfidenceBps,
+        findings: p.aipFindingsJson,
+        suggestedDocStatus:
+          p.aipSuggestedDocStatus === "VERIFIED" ||
+          p.aipSuggestedDocStatus === "NEEDS_RESUBMISSION"
+            ? p.aipSuggestedDocStatus
+            : null,
+        decision: p.aipDecision,
+        reviewedByUsrId: p.aipReviewedByUsrId,
+        reviewedByName: p.aipReviewedByUsrId
+          ? (reviewerNames.get(p.aipReviewedByUsrId) ?? "Authorized Reviewer")
+          : null,
+        reviewedAt: p.aipReviewedAt ? p.aipReviewedAt.toISOString() : null,
+        reviewNote: p.aipReviewNote,
+        requestedByUsrId: p.aipRequestedByUsrId,
+        createdAt: p.aipCreatedAt.toISOString(),
+      };
+    });
+
+    return {
+      ok: true as const,
+      orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+      prechecks,
+    };
+  });
+}
+
+// =============================================================================
+// 5 & 6. POST /api/workspace/ai/documents/[docId]/precheck
+//        POST /api/preboarding/me/documents/[docId]/precheck
+// =============================================================================
+
+export async function runDocumentAiPrecheck(
+  ctx: VerifiedSessionContext,
+  docId: string,
+  requestMeta: TrustedRequestMeta,
+  options?: { readonly preBoardingSelfOnly?: boolean }
+): Promise<{
+  readonly ok: true;
+  readonly precheck: AiDocumentPrecheckDto;
+  readonly message: string;
+}> {
+  const preBoardingSelfOnly = options?.preBoardingSelfOnly === true;
+  const { orgId, memId } = assertTenantAiContext(ctx);
+
+  let hrReviewer = false;
+  if (preBoardingSelfOnly) {
+    if (ctx.baseAccessLevel !== "PRE_BOARDING" || !ctx.employee) {
+      throw new ModuleError(
+        401,
+        "401_PREBOARDING_SESSION_REVOKED",
+        "401 Unauthorized (401_PREBOARDING_SESSION_REVOKED): An active PRE_BOARDING candidate session is required."
+      );
+    }
+    if (
+      ctx.employee.empLifecycleStatus !== "PRE_BOARDING" &&
+      ctx.employee.empLifecycleStatus !== "READY_FOR_DAY1"
+    ) {
+      throw new ModuleError(
+        401,
+        "401_PREBOARDING_SESSION_REVOKED",
+        "401 Unauthorized (401_PREBOARDING_SESSION_REVOKED): Pre-boarding session was revoked upon Day-1 account promotion."
+      );
+    }
+  } else {
+    if (ctx.baseAccessLevel === "PRE_BOARDING") {
+      throw new AuthzError(
+        403,
+        "403_PRE_BOARDING_SANDBOX_ISOLATED",
+        "403 Forbidden (403_PRE_BOARDING_SANDBOX_ISOLATED): Pre-Boarding candidates must use /api/preboarding/me/documents/[docId]/precheck exclusively."
+      );
+    }
+    if (isHrVaultReviewer(ctx)) {
+      hrReviewer = true;
+      requireAal2(ctx, { forceForAll: true });
+    } else if (
+      ctx.baseAccessLevel === "EMPLOYEE" &&
+      ctx.capabilities.has("self.vault.view_own") &&
+      ctx.employee
+    ) {
+      hrReviewer = false;
+    } else {
+      throw new AuthzError(
+        403,
+        "403_CAPABILITY_REQUIRED",
+        `403 Forbidden (403_CAPABILITY_REQUIRED): Security group ${ctx.roleCode} is not permitted to run 201 document OCR & blur pre-checks.`
+      );
+    }
+  }
+
+  // Phase A: Enforce AuthZ, write availability, PIA governance & document eligibility inside RLS tx
+  const preflight = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const [[orgRow], [activePia], [docRow]] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select()
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+      tx
+        .select()
+        .from(employeeDocuments)
+        .where(
+          and(
+            eq(employeeDocuments.docOrgId, orgId),
+            eq(employeeDocuments.docId, docId)
+          )
+        )
+        .limit(1),
+    ]);
+
+    if (!docRow) {
+      throw new ModuleError(
+        404,
+        "404_DOCUMENT_NOT_FOUND",
+        "Target 201 document could not be found in this organization."
+      );
+    }
+
+    // Enforce ownership / OU isolation BEFORE leaking document eligibility metadata (BOLA defense)
+    if (preBoardingSelfOnly) {
+      if (docRow.docEmpId !== ctx.employee!.empId) {
+        throw new AuthzError(
+          403,
+          "403_PRE_BOARDING_SANDBOX_ISOLATED",
+          "403 Forbidden (403_PRE_BOARDING_SANDBOX_ISOLATED): Pre-Boarding candidates may run legibility checks only on their own uploaded 201 documents."
+        );
+      }
+    } else if (hrReviewer) {
+      const [unitRow] = await tx
+        .select({ ouMaterializedPath: orgUnits.ouMaterializedPath })
+        .from(orgUnits)
+        .where(eq(orgUnits.ouId, docRow.docOuId))
+        .limit(1);
+      if (!unitRow) {
+        throw new ModuleError(404, "404_OU_NOT_FOUND", "Document unit missing.");
+      }
+      assertOuScope(ctx, unitRow.ouMaterializedPath);
+    } else if (docRow.docEmpId !== ctx.employee?.empId) {
+      throw new ModuleError(
+        403,
+        "403_CROSS_EMPLOYEE_VAULT_DENIED",
+        "403 Forbidden (403_CROSS_EMPLOYEE_VAULT_DENIED): You may run legibility pre-checks only on your own 201 documents."
+      );
+    }
+
+    let eligibility;
+    try {
+      eligibility = assertDocumentEligibleForAiPrecheck({
+        orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+        hasActivePia: Boolean(activePia),
+        piaEnabledScopes: activePia?.piaEnabledScopesJson ?? [],
+        requiredScope: "DOC_OCR_BLUR",
+        docIsHealthSpi: docRow.docIsHealthSpi,
+        docCategory: docRow.docCategory,
+        docAvScanStatus: docRow.docAvScanStatus,
+        docStatus: docRow.docStatus,
+        docMimeType: docRow.docMimeType,
+      });
+    } catch (err) {
+      toModuleError(err);
+    }
+
+    if (!docRow.docStorageObjectKey) {
+      throw new ModuleError(
+        422,
+        "422_NO_BINARY_ATTACHED",
+        "No stored document binary is attached to this 201 slot yet."
+      );
+    }
+
+    return {
+      doc: docRow,
+      normalizedMimeType: eligibility.normalizedMimeType,
+    };
+  });
+
+  // Phase B: Retrieve private storage binary & execute pure/swappable analysis outside DB tx
+  const storage = getStorageProvider();
+  const stored = await storage.getStoredObjectBuffer(
+    preflight.doc.docStorageObjectKey!
+  );
+  const actualSha256 = computeSha256Hex(stored.buffer);
+  const recordedSha = preflight.doc.docSha256Hash?.trim().toLowerCase() ?? "";
+
+  if (
+    recordedSha.length > 0 &&
+    SHA256_HEX_REGEX.test(recordedSha) &&
+    recordedSha !== actualSha256
+  ) {
+    throw new ModuleError(
+      409,
+      "409_DOCUMENT_INTEGRITY_MISMATCH",
+      "409 Conflict (409_DOCUMENT_INTEGRITY_MISMATCH): Stored binary SHA-256 digest does not match the recorded 201 document digest."
+    );
+  }
+
+  const boundSha256 =
+    recordedSha.length === 64 && SHA256_HEX_REGEX.test(recordedSha)
+      ? recordedSha
+      : actualSha256;
+
+  const aiProvider = getAiProvider();
+  let analysis;
+  try {
+    analysis = await aiProvider.analyzeDocument({
+      buffer: stored.buffer,
+      mimeType: preflight.normalizedMimeType,
+      expectedCategory: preflight.doc.docCategory,
+      docIsHealthSpi: preflight.doc.docIsHealthSpi,
+      fileName: preflight.doc.docFileName,
+    });
+  } catch (err) {
+    toModuleError(err);
+  }
+
+  // Phase C: Persist pre-check row, supersede any prior PENDING_REVIEW, and log AI_ASSISTED audit entry
+  // Strictly NEVER mutates `employee_documents`.
+  const persisted = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    // Re-verify live org AI flag + active PIA inside commit tx (defense against mid-flight revoke)
+    const [[orgRow], [activePia], [latestDoc]] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select()
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+      tx
+        .select()
+        .from(employeeDocuments)
+        .where(
+          and(
+            eq(employeeDocuments.docOrgId, orgId),
+            eq(employeeDocuments.docId, docId)
+          )
+        )
+        .limit(1),
+    ]);
+
+    if (!latestDoc) {
+      throw new ModuleError(
+        404,
+        "404_DOCUMENT_NOT_FOUND",
+        "Target 201 document is no longer available."
+      );
+    }
+
+    try {
+      assertDocumentEligibleForAiPrecheck({
+        orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+        hasActivePia: Boolean(activePia),
+        piaEnabledScopes: activePia?.piaEnabledScopesJson ?? [],
+        requiredScope: "DOC_OCR_BLUR",
+        docIsHealthSpi: latestDoc.docIsHealthSpi,
+        docCategory: latestDoc.docCategory,
+        docAvScanStatus: latestDoc.docAvScanStatus,
+        docStatus: latestDoc.docStatus,
+        docMimeType: latestDoc.docMimeType,
+      });
+    } catch (err) {
+      toModuleError(err);
+    }
+
+    // Supersede any prior PENDING_REVIEW pre-checks on this document atomically
+    await tx
+      .update(aiDocumentPrechecks)
+      .set({
+        aipDecision: "SUPERSEDED",
+        aipReviewNote: "Superseded by a newer quality pre-check run.",
+      })
+      .where(
+        and(
+          eq(aiDocumentPrechecks.aipOrgId, orgId),
+          eq(aiDocumentPrechecks.aipDocId, latestDoc.docId),
+          eq(aiDocumentPrechecks.aipDecision, "PENDING_REVIEW")
+        )
+      );
+
+    const [inserted] = await tx
+      .insert(aiDocumentPrechecks)
+      .values({
+        aipOrgId: orgId,
+        aipDocId: latestDoc.docId,
+        aipEmpId: latestDoc.docEmpId,
+        aipDocSha256Hash: boundSha256,
+        aipProviderMode: analysis.providerMode,
+        aipModelIdentifier: analysis.modelIdentifier,
+        aipBlurScoreBps: analysis.blurScoreBps,
+        aipQualityGrade: analysis.qualityGrade,
+        aipDetectedCategory: analysis.detectedCategory,
+        aipCategoryMatch: analysis.categoryMatch,
+        aipConfidenceBps: analysis.confidenceBps,
+        aipFindingsJson: analysis.findings,
+        aipSuggestedDocStatus: analysis.suggestedDocStatus,
+        aipDecision: "PENDING_REVIEW",
+        aipRequestedByUsrId: ctx.user.id,
+      })
+      .returning();
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "AI_ASSISTED",
+      action: preBoardingSelfOnly
+        ? "AI_PREBOARDING_DOCUMENT_PRECHECK"
+        : "AI_DOCUMENT_PRECHECK_RUN",
+      entityTable: "ai_document_prechecks",
+      entityId: inserted.aipId,
+      ouId: latestDoc.docOuId,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: null,
+      afterJson: {
+        aip_doc_id: latestDoc.docId,
+        aip_doc_sha256_hash: inserted.aipDocSha256Hash,
+        aip_provider_mode: inserted.aipProviderMode,
+        aip_model_identifier: inserted.aipModelIdentifier,
+        aip_blur_score_bps: inserted.aipBlurScoreBps,
+        aip_quality_grade: inserted.aipQualityGrade,
+        aip_detected_category: inserted.aipDetectedCategory,
+        aip_category_match: inserted.aipCategoryMatch,
+        aip_confidence_bps: inserted.aipConfidenceBps,
+        aip_suggested_doc_status: inserted.aipSuggestedDocStatus,
+        masked_indicators: inserted.aipFindingsJson.maskedIndicators,
+        summary: `Ran advisory OCR & blur pre-check on "${latestDoc.docTitle}": grade ${inserted.aipQualityGrade} (${inserted.aipBlurScoreBps} bps, suggested ${inserted.aipSuggestedDocStatus ?? "HUMAN_REVIEW"}).`,
+      },
+    });
+
+    const dto: AiDocumentPrecheckDto = {
+      aipId: inserted.aipId,
+      docId: inserted.aipDocId,
+      empId: inserted.aipEmpId,
+      docTitle: latestDoc.docTitle,
+      docCategory: latestDoc.docCategory,
+      docStatus: latestDoc.docStatus,
+      docSha256Hash: latestDoc.docSha256Hash?.toLowerCase() ?? boundSha256,
+      aipDocSha256Hash: inserted.aipDocSha256Hash,
+      isStale: false,
+      providerMode: inserted.aipProviderMode,
+      modelIdentifier: inserted.aipModelIdentifier,
+      blurScoreBps: inserted.aipBlurScoreBps,
+      qualityGrade: inserted.aipQualityGrade,
+      detectedCategory: inserted.aipDetectedCategory,
+      categoryMatch: inserted.aipCategoryMatch,
+      confidenceBps: inserted.aipConfidenceBps,
+      findings: inserted.aipFindingsJson,
+      suggestedDocStatus: analysis.suggestedDocStatus,
+      decision: inserted.aipDecision,
+      reviewedByUsrId: null,
+      reviewedByName: null,
+      reviewedAt: null,
+      reviewNote: null,
+      requestedByUsrId: inserted.aipRequestedByUsrId,
+      createdAt: inserted.aipCreatedAt.toISOString(),
+    };
+
+    return dto;
+  });
+
+  return {
+    ok: true,
+    precheck: persisted,
+    message: `Pre-check complete (${persisted.qualityGrade}, ${(persisted.blurScoreBps / 100).toFixed(1)}% sharpness). Advisory only — human HR verification remains required.`,
+  };
+}
+
+// =============================================================================
+// 7. POST /api/workspace/ai/prechecks/[aipId]/decision (Human-in-the-Loop Gate)
+// =============================================================================
+
+export async function decideAiDocumentPrecheck(
+  ctx: VerifiedSessionContext,
+  aipId: string,
+  input: DecidePrecheckInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly precheck: AiDocumentPrecheckDto;
+  readonly appliedToDocument: boolean;
+  readonly updatedDocStatus: string | null;
+  readonly message: string;
+}> {
+  const { orgId, memId } = assertTenantAiContext(ctx);
+
+  if (ctx.baseAccessLevel === "PRE_BOARDING") {
+    throw new AuthzError(
+      403,
+      "403_PRE_BOARDING_SANDBOX_ISOLATED",
+      "403 Forbidden (403_PRE_BOARDING_SANDBOX_ISOLATED): Pre-Boarding accounts cannot review AI document pre-checks."
+    );
+  }
+
+  if (!isHrVaultReviewer(ctx)) {
+    throw new AuthzError(
+      403,
+      "403_CAPABILITY_REQUIRED",
+      `403 Forbidden (403_CAPABILITY_REQUIRED): Reviewing AI pre-check suggestions requires ORG_OWNER or OU-scoped PEOPLE_ADMIN with vault.documents.verify.`
+    );
+  }
+  requireAal2(ctx, { forceForAll: true });
+
+  const cleanedNote = (input.reviewNote ?? "").trim();
+
+  const outcome = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    // Lock ai_document_prechecks row FOR UPDATE first
+    const lockedPrecheckRows = await tx.execute(sql`
+      SELECT
+        aip_id,
+        aip_org_id,
+        aip_doc_id,
+        aip_emp_id,
+        aip_doc_sha256_hash,
+        aip_provider_mode,
+        aip_model_identifier,
+        aip_blur_score_bps,
+        aip_quality_grade,
+        aip_detected_category,
+        aip_category_match,
+        aip_confidence_bps,
+        aip_findings_json,
+        aip_suggested_doc_status,
+        aip_decision,
+        aip_requested_by_usr_id,
+        aip_created_at
+      FROM public.ai_document_prechecks
+      WHERE aip_org_id = ${orgId}::uuid
+        AND aip_id = ${aipId}::uuid
+      FOR UPDATE
+    `);
+
+    const lockedAip = (
+      lockedPrecheckRows as unknown as Array<{
+        aip_id: string;
+        aip_org_id: string;
+        aip_doc_id: string;
+        aip_emp_id: string;
+        aip_doc_sha256_hash: string;
+        aip_provider_mode: string;
+        aip_model_identifier: string;
+        aip_blur_score_bps: number;
+        aip_quality_grade: AiQualityGrade;
+        aip_detected_category: string | null;
+        aip_category_match: boolean;
+        aip_confidence_bps: number;
+        aip_findings_json: AiPrecheckFindingsJson;
+        aip_suggested_doc_status: string | null;
+        aip_decision: AiPrecheckDecision;
+        aip_requested_by_usr_id: string;
+        aip_created_at: Date | string;
+      }>
+    )[0];
+
+    if (!lockedAip) {
+      throw new ModuleError(
+        404,
+        "404_AI_PRECHECK_NOT_FOUND",
+        "Requested AI document pre-check record could not be found."
+      );
+    }
+
+    // Lock parent employee_documents row FOR UPDATE in the same transaction
+    const lockedDocRows = await tx.execute(sql`
+      SELECT
+        doc_id,
+        doc_org_id,
+        doc_emp_id,
+        doc_ou_id,
+        doc_title,
+        doc_category,
+        doc_is_health_spi,
+        doc_status,
+        doc_av_scan_status,
+        doc_sha256_hash
+      FROM public.employee_documents
+      WHERE doc_org_id = ${orgId}::uuid
+        AND doc_id = ${lockedAip.aip_doc_id}::uuid
+      FOR UPDATE
+    `);
+
+    const lockedDoc = (
+      lockedDocRows as unknown as Array<{
+        doc_id: string;
+        doc_org_id: string;
+        doc_emp_id: string;
+        doc_ou_id: string;
+        doc_title: string;
+        doc_category: string;
+        doc_is_health_spi: boolean;
+        doc_status: string;
+        doc_av_scan_status: string;
+        doc_sha256_hash: string | null;
+      }>
+    )[0];
+
+    if (!lockedDoc) {
+      throw new ModuleError(
+        404,
+        "404_DOCUMENT_NOT_FOUND",
+        "Parent 201 document could not be located."
+      );
+    }
+
+    const [[unitRow], [ownerEmp]] = await Promise.all([
+      tx
+        .select({ ouMaterializedPath: orgUnits.ouMaterializedPath })
+        .from(orgUnits)
+        .where(eq(orgUnits.ouId, lockedDoc.doc_ou_id))
+        .limit(1),
+      tx
+        .select({ empId: employees.empId, empMemId: employees.empMemId })
+        .from(employees)
+        .where(eq(employees.empId, lockedDoc.doc_emp_id))
+        .limit(1),
+    ]);
+
+    const targetOuPath = unitRow?.ouMaterializedPath ?? "/hq/";
+    assertOuScope(ctx, targetOuPath);
+
+    // E-02 Anti-Self-Approval (`403_SELF_VERIFICATION_BLOCKED`)
+    const isOwnDoc =
+      lockedDoc.doc_emp_id === ctx.employee?.empId ||
+      (ownerEmp?.empMemId !== null &&
+        ownerEmp?.empMemId !== undefined &&
+        ownerEmp.empMemId === memId);
+    if (isOwnDoc) {
+      throw new ModuleError(
+        403,
+        "403_SELF_VERIFICATION_BLOCKED",
+        `403 Forbidden (403_SELF_VERIFICATION_BLOCKED): Anti-Self-Approval blocks reviewing or accepting AI suggestions for your own 201 document (${lockedDoc.doc_id}). Route to another authorized HR reviewer.`
+      );
+    }
+    if (ownerEmp?.empMemId) {
+      try {
+        assertNotSelfApproval(ctx, ownerEmp.empMemId);
+      } catch (err) {
+        if (err instanceof AuthzError && err.code === "403_SELF_APPROVAL_BLOCKED") {
+          throw new ModuleError(
+            403,
+            "403_SELF_VERIFICATION_BLOCKED",
+            `403 Forbidden (403_SELF_VERIFICATION_BLOCKED): Anti-Self-Approval blocks deciding AI pre-checks on your own 201 document (${lockedDoc.doc_id}).`
+          );
+        }
+        throw err;
+      }
+    }
+
+    // Must still be PENDING_REVIEW
+    if (lockedAip.aip_decision !== "PENDING_REVIEW") {
+      throw new ModuleError(
+        409,
+        "409_AI_PRECHECK_ALREADY_DECIDED",
+        `409 Conflict (409_AI_PRECHECK_ALREADY_DECIDED): Pre-check ${lockedAip.aip_id} is already finalized with decision ${lockedAip.aip_decision}.`
+      );
+    }
+
+    const suggestedStatus: AiSuggestedDocStatus =
+      lockedAip.aip_suggested_doc_status === "VERIFIED" ||
+      lockedAip.aip_suggested_doc_status === "NEEDS_RESUBMISSION"
+        ? lockedAip.aip_suggested_doc_status
+        : null;
+
+    if (input.applySuggestedStatus) {
+      if (input.decision === "HUMAN_DISMISSED" || suggestedStatus === null) {
+        throw new ModuleError(
+          422,
+          "422_NO_SUGGESTED_STATUS_TO_APPLY",
+          "422 Unprocessable Entity (422_NO_SUGGESTED_STATUS_TO_APPLY): applySuggestedStatus requires HUMAN_ACCEPTED on a pre-check with a non-null suggested status."
+        );
+      }
+
+      if (
+        lockedDoc.doc_is_health_spi === true ||
+        lockedDoc.doc_category === "HEALTH_PEME"
+      ) {
+        throw new ModuleError(
+          403,
+          "403_AI_HEALTH_SPI_FORBIDDEN",
+          "403 Forbidden (403_AI_HEALTH_SPI_FORBIDDEN): HEALTH_PEME documents cannot be mutated via AI pre-check acceptance."
+        );
+      }
+
+      if (lockedDoc.doc_status === "DISPOSED") {
+        throw new ModuleError(
+          410,
+          "410_DOCUMENT_DISPOSED",
+          `410 Gone (410_DOCUMENT_DISPOSED): Document ${lockedDoc.doc_id} has been certified disposed.`
+        );
+      }
+
+      if (lockedDoc.doc_av_scan_status !== "CLEAN") {
+        throw new ModuleError(
+          422,
+          "422_AV_SCAN_NOT_CLEAN",
+          `422 Unprocessable Entity (422_AV_SCAN_NOT_CLEAN): Document antivirus status is ${lockedDoc.doc_av_scan_status}; CLEAN status is required before applying a suggested status.`
+        );
+      }
+
+      // Freshness check: exact binary SHA-256 hash binding (`409_AI_PRECHECK_STALE`)
+      const currentDocSha = (lockedDoc.doc_sha256_hash ?? "")
+        .trim()
+        .toLowerCase();
+      if (
+        !currentDocSha ||
+        currentDocSha !== lockedAip.aip_doc_sha256_hash.trim().toLowerCase()
+      ) {
+        throw new ModuleError(
+          409,
+          "409_AI_PRECHECK_STALE",
+          "409 Conflict (409_AI_PRECHECK_STALE): The document binary changed since this pre-check was executed. Re-run the quality pre-check before applying its suggestion."
+        );
+      }
+
+      if (
+        suggestedStatus === "NEEDS_RESUBMISSION" &&
+        cleanedNote.length < 8
+      ) {
+        throw new ModuleError(
+          422,
+          "422_REJECTION_REASON_REQUIRED",
+          "422 Unprocessable Entity (422_REJECTION_REASON_REQUIRED): Provide a review note of at least 8 characters when applying NEEDS_RESUBMISSION so the employee knows what to correct."
+        );
+      }
+    }
+
+    const [updatedPrecheck] = await tx
+      .update(aiDocumentPrechecks)
+      .set({
+        aipDecision: input.decision,
+        aipReviewedByUsrId: ctx.user.id,
+        aipReviewedAt: sql`now()`,
+        aipReviewNote: cleanedNote.length > 0 ? cleanedNote : null,
+      })
+      .where(eq(aiDocumentPrechecks.aipId, lockedAip.aip_id))
+      .returning();
+
+    let appliedToDocument = false;
+    let updatedDocStatus: string | null = null;
+
+    if (
+      input.decision === "HUMAN_ACCEPTED" &&
+      input.applySuggestedStatus &&
+      suggestedStatus !== null
+    ) {
+      if (suggestedStatus === "VERIFIED") {
+        await tx
+          .update(employeeDocuments)
+          .set({
+            docStatus: "VERIFIED",
+            docRejectionReason: null,
+            docWaiverDueAt: null,
+            docVerifiedByMemId: memId,
+            docVerifiedAt: sql`now()`,
+            docUpdatedAt: sql`now()`,
+          })
+          .where(eq(employeeDocuments.docId, lockedDoc.doc_id));
+      } else {
+        await tx
+          .update(employeeDocuments)
+          .set({
+            docStatus: "NEEDS_RESUBMISSION",
+            docRejectionReason: cleanedNote,
+            docWaiverDueAt: null,
+            docVerifiedByMemId: null,
+            docVerifiedAt: null,
+            docUpdatedAt: sql`now()`,
+          })
+          .where(eq(employeeDocuments.docId, lockedDoc.doc_id));
+      }
+      appliedToDocument = true;
+      updatedDocStatus = suggestedStatus;
+    }
+
+    const auditActorType =
+      input.decision === "HUMAN_ACCEPTED" ? "AI_ASSISTED" : "HUMAN";
+    const auditAction =
+      input.decision === "HUMAN_ACCEPTED"
+        ? appliedToDocument
+          ? "AI_PRECHECK_ACCEPTED_AND_APPLIED"
+          : "AI_PRECHECK_ACCEPTED"
+        : "AI_PRECHECK_DISMISSED";
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: auditActorType,
+      action: auditAction,
+      entityTable: "ai_document_prechecks",
+      entityId: updatedPrecheck.aipId,
+      ouId: lockedDoc.doc_ou_id,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: {
+        aip_decision: lockedAip.aip_decision,
+        doc_status: lockedDoc.doc_status,
+      },
+      afterJson: {
+        aip_decision: updatedPrecheck.aipDecision,
+        aip_doc_id: lockedDoc.doc_id,
+        applied_to_document: appliedToDocument,
+        updated_doc_status: updatedDocStatus,
+        summary: appliedToDocument
+          ? `Reviewer accepted AI pre-check and applied ${updatedDocStatus} to "${lockedDoc.doc_title}".`
+          : input.decision === "HUMAN_ACCEPTED"
+            ? `Reviewer recorded HUMAN_ACCEPTED on AI pre-check for "${lockedDoc.doc_title}" (document status unchanged).`
+            : `Reviewer dismissed AI pre-check for "${lockedDoc.doc_title}" (document status unchanged).`,
+      },
+    });
+
+    const finalDocStatus = updatedDocStatus ?? lockedDoc.doc_status;
+    const currentSha = lockedDoc.doc_sha256_hash?.toLowerCase() ?? null;
+
+    const dto: AiDocumentPrecheckDto = {
+      aipId: updatedPrecheck.aipId,
+      docId: updatedPrecheck.aipDocId,
+      empId: updatedPrecheck.aipEmpId,
+      docTitle: lockedDoc.doc_title,
+      docCategory: lockedDoc.doc_category,
+      docStatus: finalDocStatus,
+      docSha256Hash: currentSha,
+      aipDocSha256Hash: updatedPrecheck.aipDocSha256Hash,
+      isStale:
+        currentSha === null ||
+        currentSha !== updatedPrecheck.aipDocSha256Hash.toLowerCase(),
+      providerMode: updatedPrecheck.aipProviderMode,
+      modelIdentifier: updatedPrecheck.aipModelIdentifier,
+      blurScoreBps: updatedPrecheck.aipBlurScoreBps,
+      qualityGrade: updatedPrecheck.aipQualityGrade,
+      detectedCategory: updatedPrecheck.aipDetectedCategory,
+      categoryMatch: updatedPrecheck.aipCategoryMatch,
+      confidenceBps: updatedPrecheck.aipConfidenceBps,
+      findings: updatedPrecheck.aipFindingsJson,
+      suggestedDocStatus: suggestedStatus,
+      decision: updatedPrecheck.aipDecision,
+      reviewedByUsrId: updatedPrecheck.aipReviewedByUsrId,
+      reviewedByName: ctx.user.name,
+      reviewedAt: updatedPrecheck.aipReviewedAt
+        ? updatedPrecheck.aipReviewedAt.toISOString()
+        : null,
+      reviewNote: updatedPrecheck.aipReviewNote,
+      requestedByUsrId: updatedPrecheck.aipRequestedByUsrId,
+      createdAt: updatedPrecheck.aipCreatedAt.toISOString(),
+    };
+
+    return {
+      precheck: dto,
+      appliedToDocument,
+      updatedDocStatus,
+    };
+  });
+
+  return {
+    ok: true,
+    precheck: outcome.precheck,
+    appliedToDocument: outcome.appliedToDocument,
+    updatedDocStatus: outcome.updatedDocStatus,
+    message: outcome.appliedToDocument
+      ? `Accepted suggestion and updated "${outcome.precheck.docTitle}" to ${outcome.updatedDocStatus}.`
+      : input.decision === "HUMAN_ACCEPTED"
+        ? `Accepted pre-check note for "${outcome.precheck.docTitle}" without altering document status.`
+        : `Dismissed AI pre-check suggestion for "${outcome.precheck.docTitle}". Document status remains unchanged.`,
+  };
+}

@@ -42,6 +42,10 @@ import {
   scimTokens,
 } from "@/db/schema/11-enterprise-sso-scim";
 import {
+  aiDocumentPrechecks,
+  aiPiaAttestations,
+} from "@/db/schema/12-ai-governance";
+import {
   withSuperadminContext,
   withSystemCronContext,
   withTenantContext,
@@ -779,10 +783,41 @@ export async function runExpiredTrialArchivePurge(
         .where(eq(employees.empOrgId, orgId))
         .returning({ empId: employees.empId });
 
+      // 7b. Revoke any active NPC Circ. 2026-01 PIA and supersede pending AI
+      //     pre-checks cleanly without violating ON DELETE RESTRICT or immutability triggers.
+      await tx
+        .update(aiPiaAttestations)
+        .set({
+          piaStatus: "REVOKED",
+          piaRevokedByUsrId: actorUsrId,
+          piaRevokedAt: sql`now()`,
+          piaRevokeReason: "EXPIRED_TRIAL_ARCHIVE_PURGED",
+        })
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        );
+
+      await tx
+        .update(aiDocumentPrechecks)
+        .set({
+          aipDecision: "SUPERSEDED",
+          aipReviewNote: "Superseded during expired trial archive purge.",
+        })
+        .where(
+          and(
+            eq(aiDocumentPrechecks.aipOrgId, orgId),
+            eq(aiDocumentPrechecks.aipDecision, "PENDING_REVIEW")
+          )
+        );
+
       // 8. Tombstone organization & entitlements cleanly (idempotent on re-run)
       await tx
         .update(organizations)
         .set({
+          orgAiFeaturesEnabled: false,
           orgSuspendedReason: "EXPIRED_TRIAL_ARCHIVE_PURGED",
           orgDpoContactEmail: null,
           orgUpdatedAt: sql`now()`,

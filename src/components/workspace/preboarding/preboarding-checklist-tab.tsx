@@ -11,6 +11,7 @@ import {
   Lock,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Upload,
   XCircle,
 } from "lucide-react";
@@ -32,7 +33,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { PreBoardingPortalNotice } from "@/components/workspace/preboarding/preboarding-portal-shell";
+import { AiPrecheckSummary } from "@/components/workspace/ai/ai-precheck-summary";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
+import { callWorkspaceApi } from "@/lib/workspace/live-api-client";
+import type { AiDocumentPrecheckDto } from "@/modules/ai-governance/service";
 import type { WorkspacePreBoardingHire } from "@/lib/fixtures/workspace-hr-ops";
 import type {
   PreBoardingCandidateRecord,
@@ -418,11 +422,64 @@ export function PreBoardingChecklistTab({
   candidate,
   onNotify,
 }: PreBoardingChecklistTabProps) {
-  const { entitlements } = useWorkspaceState();
+  const { isPreBoardingLive, organization, entitlements } = useWorkspaceState();
   const [filterMode, setFilterMode] =
     React.useState<ChecklistFilterMode>("ALL");
   const [activeSlot, setActiveSlot] =
     React.useState<PreBoardingChecklistSlot | null>(null);
+  const [clarityByDocId, setClarityByDocId] = React.useState<
+    Record<string, AiDocumentPrecheckDto>
+  >({});
+  const [clarityLoadingDocId, setClarityLoadingDocId] = React.useState<
+    string | null
+  >(null);
+
+  const canCheckSlotClarity = (slot: PreBoardingChecklistSlot): boolean =>
+    isPreBoardingLive &&
+    organization.org_ai_features_enabled &&
+    !slot.doc_is_health_spi &&
+    slot.doc_type !== "HEALTH_PEME" &&
+    slot.status !== "DISPOSED" &&
+    slot.status !== "PENDING" &&
+    Boolean(slot.file_name) &&
+    slot.av_scan_status === "CLEAN";
+
+  const handleCheckSlotClarity = async (slot: PreBoardingChecklistSlot) => {
+    if (!canCheckSlotClarity(slot)) return;
+    setClarityLoadingDocId(slot.doc_id);
+    try {
+      const res = await callWorkspaceApi<{
+        readonly ok: boolean;
+        readonly precheck?: AiDocumentPrecheckDto;
+        readonly message?: string;
+      }>(`/api/preboarding/me/documents/${slot.doc_id}/precheck`, "POST", {});
+
+      if (!res.ok || !res.data.precheck) {
+        onNotify({
+          tone: "error",
+          code: res.data.code,
+          message:
+            res.data.message ??
+            "Unable to run advisory clarity and legibility check.",
+        });
+        return;
+      }
+
+      const precheck = res.data.precheck;
+      setClarityByDocId((prev) => ({
+        ...prev,
+        [slot.doc_id]: precheck,
+      }));
+      onNotify({
+        tone: "success",
+        message:
+          res.data.message ??
+          `Advisory legibility check finished (${precheck.qualityGrade}).`,
+      });
+    } finally {
+      setClarityLoadingDocId(null);
+    }
+  };
 
   const actionNeededSlots = React.useMemo(
     () =>
@@ -607,7 +664,24 @@ export function PreBoardingChecklistTab({
                       )}
                     </div>
 
-                    <div className="flex shrink-0 items-center sm:pt-1">
+                    <div className="flex flex-wrap shrink-0 items-center gap-2 sm:pt-1">
+                      {canCheckSlotClarity(slot) && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={clarityLoadingDocId === slot.doc_id}
+                          aria-label={`Check Clarity & Legibility for ${slot.title}`}
+                          onClick={() => void handleCheckSlotClarity(slot)}
+                          className="min-h-11 min-w-11 w-full scroll-mt-24 gap-1.5 rounded-lg border-primary/40 bg-card px-3.5 text-xs font-semibold text-primary hover:bg-primary-subtle sm:w-auto"
+                        >
+                          <Sparkles className="size-3.5" aria-hidden="true" />
+                          <span>
+                            {clarityLoadingDocId === slot.doc_id
+                              ? "Checking..."
+                              : "Check Clarity & Legibility"}
+                          </span>
+                        </Button>
+                      )}
                       {canUpload ? (
                         <Button
                           type="button"
@@ -662,6 +736,15 @@ export function PreBoardingChecklistTab({
                         <p>{slot.rejection_reason}</p>
                       </div>
                     )}
+
+                  {/* Advisory Clarity & Legibility Guidance (Non-PEME only) */}
+                  {!slot.doc_is_health_spi && clarityByDocId[slot.doc_id] && (
+                    <div className="mt-3">
+                      <AiPrecheckSummary
+                        precheck={clarityByDocId[slot.doc_id]}
+                      />
+                    </div>
+                  )}
 
                   {/* RA 10173 Sec. 26(b) Assurance Callout on HEALTH_PEME */}
                   {slot.doc_is_health_spi && (

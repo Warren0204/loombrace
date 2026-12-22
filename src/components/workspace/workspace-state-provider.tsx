@@ -809,6 +809,7 @@ export function WorkspaceStateProvider({
           ...prev.organization,
           org_id: dto.orgId,
           org_name: dto.orgName,
+          org_ai_features_enabled: dto.orgAiFeaturesEnabled,
         },
         entitlements: {
           ...prev.entitlements,

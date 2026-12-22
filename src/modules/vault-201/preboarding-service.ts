@@ -7,6 +7,7 @@ import {
   employeeDocuments,
   esignEnvelopes,
 } from "@/db/schema/04-vault-esign";
+import { aiPiaAttestations } from "@/db/schema/12-ai-governance";
 import { withTenantContext } from "@/db/tenant-context";
 import { AuthzError, type VerifiedSessionContext } from "@/lib/authz";
 import type { WorkspacePreBoardingHire } from "@/lib/fixtures/workspace-hr-ops";
@@ -52,6 +53,7 @@ export interface PreBoardingPortalLiveStateDto {
   readonly authenticated: true;
   readonly orgId: string;
   readonly orgName: string;
+  readonly orgAiFeaturesEnabled: boolean;
   readonly maxFileBytes: number;
   readonly storageMode: "s3" | "memory";
   readonly assignedUnitName?: string;
@@ -158,12 +160,25 @@ export async function getPreBoardingPortalState(
   const { orgId, empId } = assertPreBoardingSessionContext(ctx);
 
   return withTenantContext(orgId, async (tx) => {
-    const [[orgRow], [empRow], docRows, esgRows, tplRows, unitRows] =
+    const [[orgRow], [activePiaRow], [empRow], docRows, esgRows, tplRows, unitRows] =
       await Promise.all([
         tx
-          .select({ orgName: organizations.orgName })
+          .select({
+            orgName: organizations.orgName,
+            orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled,
+          })
           .from(organizations)
           .where(eq(organizations.orgId, orgId))
+          .limit(1),
+        tx
+          .select({ piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson })
+          .from(aiPiaAttestations)
+          .where(
+            and(
+              eq(aiPiaAttestations.piaOrgId, orgId),
+              eq(aiPiaAttestations.piaStatus, "ACTIVE")
+            )
+          )
           .limit(1),
         tx
           .select()
@@ -390,10 +405,16 @@ export async function getPreBoardingPortalState(
       assignedManagerName = managerRow?.empLegalFullName ?? null;
     }
 
+    const orgAiPrecheckEnabled =
+      Boolean(orgRow?.orgAiFeaturesEnabled) &&
+      Array.isArray(activePiaRow?.piaEnabledScopesJson) &&
+      activePiaRow.piaEnabledScopesJson.includes("DOC_OCR_BLUR");
+
     return {
       authenticated: true as const,
       orgId,
       orgName: orgRow?.orgName ?? ctx.activeOrg!.orgName,
+      orgAiFeaturesEnabled: orgAiPrecheckEnabled,
       maxFileBytes: ctx.entitlements!.maxFileBytes,
       storageMode: getStorageMode(),
       ...(assignedUnitName ? { assignedUnitName } : {}),

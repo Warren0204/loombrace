@@ -10,11 +10,13 @@ import {
   auditLogs,
   securityIncidents,
 } from "@/db/schema/06-probation-compliance";
+import { aiPiaAttestations } from "@/db/schema/12-ai-governance";
 import { withTenantContext } from "@/db/tenant-context";
 import {
   assertOuScope,
   AuthzError,
   requireAal2,
+  requireFreshReauth,
   type VerifiedSessionContext,
 } from "@/lib/authz";
 import type { WorkspaceHrAuditEvent } from "@/lib/fixtures/workspace-hr-ops";
@@ -690,9 +692,14 @@ export async function exportDbnmsAsirPacket(
 }
 
 /**
- * Toggles Owner-only `organizations.org_ai_features_enabled` (default `false`),
- * enforcing `ORG_OWNER` authority, `requireAal2`, and explicit unchecked-by-default
- * NPC Circular 2026-01 PIA attestation.
+ * Reconciled Owner-only toggle for `organizations.org_ai_features_enabled`:
+ * - Enforces `ORG_OWNER` authority, `requireAal2`, and `requireFreshReauth`.
+ * - Enabling (`nextEnabled = true`) strictly requires an existing `ACTIVE`
+ *   `ai_pia_attestations` record so this route can never bypass the NPC
+ *   Circular No. 2026-01 PIA governance ledger (`POST /api/workspace/ai/pia`).
+ * - Disabling (`nextEnabled = false`) is idempotent: revokes any `ACTIVE` PIA
+ *   row cleanly (or succeeds cleanly if none exists) and sets
+ *   `org_ai_features_enabled = false`.
  */
 export async function toggleAiGovernance(
   ctx: VerifiedSessionContext,
@@ -704,7 +711,7 @@ export async function toggleAiGovernance(
   readonly message: string;
 }> {
   const { orgId, memId } = assertTenantComplianceContext(ctx);
-  requireAal2(ctx);
+  requireAal2(ctx, { forceForAll: true });
 
   const actor = ctx.memberContext!;
   const check = validateAiGovernanceToggle({
@@ -717,17 +724,31 @@ export async function toggleAiGovernance(
     throw new ModuleError(check.httpStatus, check.code, check.message);
   }
 
+  requireFreshReauth(ctx);
+
   const result = await withTenantContext(orgId, async (tx) => {
     await assertTenantEntitlementWritable(tx, orgId, {
       actorUsrId: ctx.user.id,
       requestMeta,
     });
 
-    const [existing] = await tx
-      .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
-      .from(organizations)
-      .where(eq(organizations.orgId, orgId))
-      .limit(1);
+    const [[existing], [activePia]] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select()
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+    ]);
 
     if (!existing) {
       throw new ModuleError(
@@ -735,6 +756,26 @@ export async function toggleAiGovernance(
         "404_ORG_NOT_FOUND",
         "Organization record could not be located."
       );
+    }
+
+    if (check.nextEnabled && !activePia) {
+      throw new ModuleError(
+        422,
+        "422_PIA_ATTESTATION_REQUIRED",
+        "422 Unprocessable Entity (422_PIA_ATTESTATION_REQUIRED): Enabling optional AI features requires recording a full NPC Circular No. 2026-01 PIA attestation (reference code, DPO name, and all three attestations) via POST /api/workspace/ai/pia."
+      );
+    }
+
+    if (!check.nextEnabled && activePia) {
+      await tx
+        .update(aiPiaAttestations)
+        .set({
+          piaStatus: "REVOKED",
+          piaRevokedByUsrId: ctx.user.id,
+          piaRevokedAt: sql`now()`,
+          piaRevokeReason: "Disabled via AI Governance compliance control.",
+        })
+        .where(eq(aiPiaAttestations.piaId, activePia.piaId));
     }
 
     await tx
@@ -758,10 +799,12 @@ export async function toggleAiGovernance(
       requestMeta,
       beforeJson: {
         org_ai_features_enabled: existing.orgAiFeaturesEnabled,
+        active_pia_id: activePia?.piaId ?? null,
       },
       afterJson: {
         org_ai_features_enabled: check.nextEnabled,
         pia_attested: input.piaAttested,
+        revoked_pia_id: !check.nextEnabled && activePia ? activePia.piaId : null,
         summary: check.message,
       },
     });

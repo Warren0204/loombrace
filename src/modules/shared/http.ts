@@ -372,6 +372,87 @@ export function handleModuleError(error: unknown): NextResponse {
     );
   }
 
+  if (pg.code === "42501" && pg.message.includes("405_AI_PIA_IMMUTABLE")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "405_AI_PIA_IMMUTABLE",
+        message:
+          "405 Method Not Allowed (405_AI_PIA_IMMUTABLE): NPC Circular No. 2026-01 PIA attestation records are immutable except for ACTIVE -> REVOKED.",
+      },
+      { status: 405, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (pg.code === "42501" && pg.message.includes("405_AI_PRECHECK_IMMUTABLE")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "405_AI_PRECHECK_IMMUTABLE",
+        message:
+          "405 Method Not Allowed (405_AI_PRECHECK_IMMUTABLE): AI document pre-check analysis fields and finalized human decisions are immutable.",
+      },
+      { status: 405, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (
+    pg.code === "42501" &&
+    pg.message.includes("403_AI_HEALTH_SPI_FORBIDDEN")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "403_AI_HEALTH_SPI_FORBIDDEN",
+        message:
+          "403 Forbidden (403_AI_HEALTH_SPI_FORBIDDEN): HEALTH_PEME and health-sensitive SPI documents are permanently excluded from AI processing under RA 10173.",
+      },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (
+    pg.code === "42501" &&
+    pg.message.includes("403_AI_FEATURES_DISABLED")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "403_AI_FEATURES_DISABLED",
+        message:
+          "403 Forbidden (403_AI_FEATURES_DISABLED): Optional AI features are disabled for this organization.",
+      },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (pg.code === "42501" && pg.message.includes("403_AI_PIA_REQUIRED")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "403_AI_PIA_REQUIRED",
+        message:
+          "403 Forbidden (403_AI_PIA_REQUIRED): An active NPC Circular No. 2026-01 Privacy Impact Assessment (PIA) attestation is required before running AI pre-checks.",
+      },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (
+    pg.code === "42501" &&
+    pg.message.includes("403_CROSS_TENANT_DOCUMENT_FORBIDDEN")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "403_CROSS_TENANT_DOCUMENT_FORBIDDEN",
+        message:
+          "403 Forbidden (403_CROSS_TENANT_DOCUMENT_FORBIDDEN): Target document does not belong to this organization or employee.",
+      },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
   if (pg.code === "23505") {
     return NextResponse.json(
       {
