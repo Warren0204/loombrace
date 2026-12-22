@@ -66,6 +66,36 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       await assertZeroAxeViolations(page, `ORG_OWNER ${route}`);
     }
 
+    // /governance — verify Enterprise SSO & SCIM tab as ORG_OWNER (seeded IdPs, SAML metadata modal, SCIM tokens)
+    await page.goto("/governance", { waitUntil: "domcontentloaded" });
+    await page.getByRole("tab", { name: /Enterprise SSO & SCIM/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /Identity Providers/i })
+    ).toBeVisible();
+    await expect(
+      page.getByText("CebuWave Entra ID (Staging)").first()
+    ).toBeVisible();
+    await expect(page.getByText("Okta Directory Sync").first()).toBeVisible();
+    await assertZeroAxeViolations(
+      page,
+      "ORG_OWNER /governance Enterprise SSO & SCIM tab"
+    );
+
+    const metadataBtn = page
+      .getByRole("button", { name: /SAML SP Metadata/i })
+      .first();
+    await expect(metadataBtn).toBeVisible();
+    await metadataBtn.click();
+    const metadataDialog = page.getByRole("dialog").last();
+    await expect(metadataDialog).toBeVisible();
+    await expect(metadataDialog.getByText(/EntityDescriptor/i).first()).toBeVisible();
+    await assertZeroAxeViolations(
+      page,
+      "ORG_OWNER /governance SAML SP Metadata dialog"
+    );
+    await metadataDialog.getByRole("button", { name: /^Close$/i }).first().click();
+    await expect(metadataDialog).toBeHidden();
+
     // /leave — scan all 3 HR Leave Administration tabs with axe WCAG 2.2 AA
     await page.goto("/leave", { waitUntil: "domcontentloaded" });
     await expect(
@@ -323,6 +353,20 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       await assertTopRightHelpSheet(page, `PEOPLE_ADMIN Global ${route}`);
       await assertZeroAxeViolations(page, `PEOPLE_ADMIN Global ${route}`);
     }
+
+    // /governance — Enterprise SSO & SCIM read-only lock for Global PEOPLE_ADMIN
+    await page.goto("/governance", { waitUntil: "domcontentloaded" });
+    await page.getByRole("tab", { name: /Enterprise SSO & SCIM/i }).click();
+    await expect(
+      page.getByText(/403_OWNER_ONLY_CONTROL/i).first()
+    ).toBeVisible();
+    await expect(
+      page.getByText("CebuWave Entra ID (Staging)").first()
+    ).toBeVisible();
+    await assertZeroAxeViolations(
+      page,
+      "PEOPLE_ADMIN Global /governance Enterprise SSO & SCIM read-only"
+    );
 
     // /superadmin blocked (403)
     await page.goto("/superadmin", { waitUntil: "domcontentloaded" });

@@ -37,6 +37,11 @@ import {
   offboardingCases,
 } from "@/db/schema/10-offboarding-assets";
 import {
+  identityProviders,
+  scimDirectoryLinks,
+  scimTokens,
+} from "@/db/schema/11-enterprise-sso-scim";
+import {
   withSuperadminContext,
   withSystemCronContext,
   withTenantContext,
@@ -554,6 +559,13 @@ export async function runExpiredTrialArchivePurge(
 
       // 2. Delete operational child tables strictly in FK-safe leaf-to-parent order
       //    (`trg_probation_criteria_lock` fires BEFORE UPDATE only, so DELETE succeeds cleanly)
+      await tx
+        .delete(scimDirectoryLinks)
+        .where(eq(scimDirectoryLinks.sclOrgId, orgId));
+      await tx.delete(scimTokens).where(eq(scimTokens.scmOrgId, orgId));
+      await tx
+        .delete(identityProviders)
+        .where(eq(identityProviders.idpOrgId, orgId));
       await tx
         .delete(performanceGoals)
         .where(eq(performanceGoals.pglOrgId, orgId));

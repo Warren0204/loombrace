@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
+import { EnterpriseSsoScimTab } from "@/components/workspace/governance/enterprise-sso-scim-tab";
 import {
   IDLE_TIMEOUT_OPTIONS_MINS,
   type DnsVerificationStatus,
@@ -62,7 +63,7 @@ import {
 } from "@/lib/org-setup/org-unit-tree";
 import { cn } from "@/lib/utils";
 
-type GovernanceTab = "units" | "groups" | "owners";
+type GovernanceTab = "units" | "groups" | "owners" | "sso";
 
 type TreeEditorState =
   | { readonly mode: "add_child"; readonly unitId: string }
@@ -658,13 +659,18 @@ export function GovernancePanel() {
       <Tabs
         value={activeTab}
         onValueChange={(value) => {
-          if (value === "units" || value === "groups" || value === "owners") {
+          if (
+            value === "units" ||
+            value === "groups" ||
+            value === "owners" ||
+            value === "sso"
+          ) {
             setActiveTab(value);
           }
         }}
         className="space-y-6"
       >
-        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-3">
+        <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 lg:grid-cols-4">
           <TabsTrigger
             value="units"
             className="min-h-11 scroll-mt-24 gap-2 rounded-lg px-4 text-xs font-semibold sm:text-sm"
@@ -685,6 +691,13 @@ export function GovernancePanel() {
           >
             <ShieldCheck className="size-4" aria-hidden="true" />
             <span>Owners &amp; Email ({activeOwnerMemberships.length})</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="sso"
+            className="min-h-11 scroll-mt-24 gap-2 rounded-lg px-4 text-xs font-semibold sm:text-sm"
+          >
+            <Lock className="size-4" aria-hidden="true" />
+            <span>Enterprise SSO &amp; SCIM</span>
           </TabsTrigger>
         </TabsList>
 
@@ -1858,6 +1871,18 @@ export function GovernancePanel() {
               </Button>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* =================================================================== */}
+        {/* TAB 4: ENTERPRISE SSO & SCIM 2.0                                    */}
+        {/* =================================================================== */}
+        <TabsContent value="sso" className="space-y-6">
+          <EnterpriseSsoScimTab
+            isLiveMode={isLiveMode}
+            isOwner={activeMember.isOwner}
+            actorGroupCode={activeMember.grp_code}
+            actorPrivilegeRank={activeMember.grp_privilege_rank}
+          />
         </TabsContent>
       </Tabs>
     </div>

@@ -1989,12 +1989,18 @@ export interface AtomicOffboardingKillSwitchResult {
  * 4. Soft-deactivate `employees` (`TERMINATED` + `emp_separated_at = now()`)
  *    and recalculate 4-tier `employee_documents.doc_retention_until`
  */
+export interface ScimKillSwitchActor {
+  readonly scmId: string;
+  readonly scmName: string;
+}
+
 export async function executeAtomicOffboardingKillSwitchInTx(
   tx: LoombraceTx,
   params: {
-    readonly ctx: VerifiedSessionContext;
+    readonly ctx?: VerifiedSessionContext;
+    readonly scimActor?: ScimKillSwitchActor;
     readonly orgId: string;
-    readonly memId: string;
+    readonly memId?: string | null;
     readonly empId: string;
     readonly replacementManagerEmpId: string | null;
     readonly requestMeta: TrustedRequestMeta;
@@ -2006,8 +2012,9 @@ export async function executeAtomicOffboardingKillSwitchInTx(
 ): Promise<AtomicOffboardingKillSwitchResult> {
   const {
     ctx,
+    scimActor,
     orgId,
-    memId,
+    memId = null,
     empId,
     replacementManagerEmpId,
     requestMeta,
@@ -2015,25 +2022,33 @@ export async function executeAtomicOffboardingKillSwitchInTx(
     skipEntitlementCheck = false,
   } = params;
 
-  if (!ctx.capabilities.has("offboarding.revoke.execute")) {
-    throw new AuthzError(
-      403,
-      "403_CAPABILITY_REQUIRED",
-      `403 Forbidden (403_CAPABILITY_REQUIRED): Security group ${ctx.roleCode} lacks offboarding.revoke.execute.`
-    );
-  }
-
-  if (ctx.employee?.empId === empId) {
-    throw new ModuleError(
-      403,
-      selfBlockCode,
-      `403 Forbidden (${selfBlockCode}): You cannot execute offboarding against your own account.`
-    );
+  if (!scimActor) {
+    if (!ctx) {
+      throw new AuthzError(
+        401,
+        "401_UNAUTHENTICATED",
+        "Authenticated session context is required for offboarding."
+      );
+    }
+    if (!ctx.capabilities.has("offboarding.revoke.execute")) {
+      throw new AuthzError(
+        403,
+        "403_CAPABILITY_REQUIRED",
+        `403 Forbidden (403_CAPABILITY_REQUIRED): Security group ${ctx.roleCode} lacks offboarding.revoke.execute.`
+      );
+    }
+    if (ctx.employee?.empId === empId) {
+      throw new ModuleError(
+        403,
+        selfBlockCode,
+        `403 Forbidden (${selfBlockCode}): You cannot execute offboarding against your own account.`
+      );
+    }
   }
 
   if (!skipEntitlementCheck) {
     await assertTenantEntitlementWritable(tx, orgId, {
-      actorUsrId: ctx.user.id,
+      actorUsrId: scimActor ? null : (ctx?.user.id ?? null),
       requestMeta,
     });
   }
@@ -2069,7 +2084,7 @@ export async function executeAtomicOffboardingKillSwitchInTx(
   }
 
   const targetUnit = allUnits.find((u) => u.ouId === targetEmp.empOuId);
-  if (targetUnit) {
+  if (!scimActor && ctx && targetUnit) {
     assertOuScope(ctx, targetUnit.ouMaterializedPath);
   }
 
@@ -2082,7 +2097,18 @@ export async function executeAtomicOffboardingKillSwitchInTx(
     : undefined;
   const targetRank = targetGroup?.grpPrivilegeRank ?? 20;
 
-  if (targetMembership) {
+  if (scimActor) {
+    if (
+      targetMembership?.memBaseAccessLevel === "ORG_OWNER" ||
+      targetRank >= 100
+    ) {
+      throw new ModuleError(
+        403,
+        "403_SCIM_OWNER_DEPROVISION_FORBIDDEN",
+        "403 Forbidden (403_SCIM_OWNER_DEPROVISION_FORBIDDEN): SCIM directory sync cannot deprovision an ORG_OWNER account."
+      );
+    }
+  } else if (ctx && targetMembership) {
     assertNotSelfApproval(ctx, targetMembership.memId);
     assertPrivilegeCeiling(ctx, targetRank);
 
@@ -2106,14 +2132,30 @@ export async function executeAtomicOffboardingKillSwitchInTx(
 
   let reparentedCount = 0;
   if (activeDirectReports.length > 0) {
-    if (!replacementManagerEmpId) {
+    let effectiveReplacementManagerEmpId = replacementManagerEmpId;
+
+    if (!effectiveReplacementManagerEmpId && scimActor) {
+      const candidateFallbackId = targetEmp.empReportsToEmpId;
+      const fallbackEmp = candidateFallbackId
+        ? allEmployees.find(
+            (e) =>
+              e.empId === candidateFallbackId &&
+              e.empLifecycleStatus !== "TERMINATED" &&
+              e.empId !== targetEmp.empId
+          )
+        : undefined;
+      effectiveReplacementManagerEmpId = fallbackEmp?.empId ?? null;
+    }
+
+    if (!effectiveReplacementManagerEmpId && !scimActor) {
       throw new ModuleError(
         422,
         "422_REPLACEMENT_MANAGER_REQUIRED",
         `Select a replacement manager to re-parent ${activeDirectReports.length} active direct report(s) before offboarding ${targetEmp.empLegalFullName}.`
       );
     }
-    if (replacementManagerEmpId === targetEmp.empId) {
+
+    if (effectiveReplacementManagerEmpId === targetEmp.empId) {
       throw new ModuleError(
         422,
         "422_REPORTING_CYCLE",
@@ -2121,26 +2163,28 @@ export async function executeAtomicOffboardingKillSwitchInTx(
       );
     }
 
-    const govEmployees = mapDbEmployeesToGovernance(allEmployees);
-    for (const report of activeDirectReports) {
-      const cycleCheck = detectReportingCycle(
-        govEmployees,
-        report.empId,
-        replacementManagerEmpId
-      );
-      if (!cycleCheck.ok) {
-        throw new ModuleError(
-          cycleCheck.httpStatus,
-          cycleCheck.code,
-          cycleCheck.message
+    if (effectiveReplacementManagerEmpId) {
+      const govEmployees = mapDbEmployeesToGovernance(allEmployees);
+      for (const report of activeDirectReports) {
+        const cycleCheck = detectReportingCycle(
+          govEmployees,
+          report.empId,
+          effectiveReplacementManagerEmpId
         );
+        if (!cycleCheck.ok) {
+          throw new ModuleError(
+            cycleCheck.httpStatus,
+            cycleCheck.code,
+            cycleCheck.message
+          );
+        }
       }
     }
 
     await tx
       .update(employees)
       .set({
-        empReportsToEmpId: replacementManagerEmpId,
+        empReportsToEmpId: effectiveReplacementManagerEmpId,
         empUpdatedAt: sql`now()`,
       })
       .where(
@@ -2248,10 +2292,12 @@ export async function executeAtomicOffboardingKillSwitchInTx(
 
   await writeAuditLog(tx, {
     orgId,
-    actorUsrId: ctx.user.id,
-    actorMemId: memId,
-    actorType: "HUMAN",
-    action: "STAFF_OFFBOARDED_KILL_SWITCH",
+    actorUsrId: scimActor ? null : (ctx?.user.id ?? null),
+    actorMemId: scimActor ? null : memId,
+    actorType: scimActor ? "SYSTEM" : "HUMAN",
+    action: scimActor
+      ? "SCIM_USER_DEPROVISIONED"
+      : "STAFF_OFFBOARDED_KILL_SWITCH",
     entityTable: "employees",
     entityId: targetEmp.empId,
     ouId: targetEmp.empOuId,
@@ -2267,7 +2313,15 @@ export async function executeAtomicOffboardingKillSwitchInTx(
       reparented_direct_reports: reparentedCount,
       sessions_revoked_count: sessionsRevokedCount,
       retention_clocks_recalculated: nonDisposedDocs.length,
-      summary: `Executed atomic 4-step offboarding for ${targetEmp.empLegalFullName} (${targetEmp.empCode}): re-parented ${reparentedCount} report(s), revoked ${sessionsRevokedCount} session(s), recalculated ${nonDisposedDocs.length} retention clock(s).`,
+      ...(scimActor
+        ? {
+            scm_id: scimActor.scmId,
+            scm_name: scimActor.scmName,
+            summary: `SCIM directory sync (${scimActor.scmName}) deprovisioned ${targetEmp.empLegalFullName} (${targetEmp.empCode}): re-parented ${reparentedCount} report(s), revoked ${sessionsRevokedCount} session(s), recalculated ${nonDisposedDocs.length} retention clock(s).`,
+          }
+        : {
+            summary: `Executed atomic 4-step offboarding for ${targetEmp.empLegalFullName} (${targetEmp.empCode}): re-parented ${reparentedCount} report(s), revoked ${sessionsRevokedCount} session(s), recalculated ${nonDisposedDocs.length} retention clock(s).`,
+          }),
     },
   });
 

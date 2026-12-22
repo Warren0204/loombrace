@@ -80,3 +80,29 @@ export async function withSystemCronContext<T>(
     return fn(tx);
   });
 }
+
+/**
+ * Executes a strictly READ-ONLY pre-tenant lookup transaction under the
+ * least-privileged `loombrace_app` role using the exact `app.bypass_rls = 'on'`
+ * setting honored by `tenantIsolationPolicy`.
+ *
+ * `SET LOCAL TRANSACTION READ ONLY` runs as the very first statement so
+ * PostgreSQL mathematically rejects any accidental INSERT/UPDATE/DELETE during
+ * SCIM bearer token resolution, SSO domain discovery, or `/sign-in/email`
+ * SSO-only enforcement checks.
+ *
+ * All subsequent tenant reads, mutations, seat-cap checks, and `audit_logs`
+ * inserts MUST execute inside `withTenantContext(orgId, ...)`.
+ */
+export async function withPreTenantLookupContext<T>(
+  fn: (tx: LoombraceTx) => Promise<T>
+): Promise<T> {
+  return getDb().transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL TRANSACTION READ ONLY`);
+    await tx.execute(sql`SET LOCAL ROLE loombrace_app`);
+    await tx.execute(sql`SELECT set_config('app.bypass_rls', 'on', true)`);
+    await tx.execute(sql`SELECT set_config('app.organization_id', '', true)`);
+    await tx.execute(sql`SELECT set_config('app.actor_usr_id', '', true)`);
+    return fn(tx);
+  });
+}

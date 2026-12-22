@@ -16,6 +16,10 @@ import {
   users,
   verifications,
 } from "@/db/schema/01-auth";
+import { organizationDomains } from "@/db/schema/02-tenant-billing";
+import { organizationMemberships } from "@/db/schema/03-identity-org";
+import { identityProviders } from "@/db/schema/11-enterprise-sso-scim";
+import { withPreTenantLookupContext } from "@/db/tenant-context";
 import {
   isSharedMailboxEmail,
   MAX_PASSWORD_LENGTH,
@@ -43,7 +47,7 @@ const authSchema = {
   passkeys,
 };
 
-function resolveAppBaseUrl(): string {
+export function resolveAppBaseUrl(): string {
   const raw =
     process.env.APP_URL?.trim() ||
     process.env.NEXT_PUBLIC_APP_URL?.trim() ||
@@ -57,7 +61,7 @@ function resolveAppBaseUrl(): string {
   }
 }
 
-function resolveRuntimeAuthSecret(): string {
+export function resolveRuntimeAuthSecret(): string {
   const secret = process.env.BETTER_AUTH_SECRET?.trim() ?? "";
   if (
     !secret ||
@@ -474,6 +478,98 @@ function createAuthInstance() {
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         const body = asRecord(ctx.body);
+
+        // 0. Enterprise SSO-Only enforcement with ORG_OWNER / break-glass / Superadmin exemption
+        if (ctx.path === "/sign-in/email") {
+          const rawEmail =
+            typeof body?.email === "string"
+              ? body.email.trim().toLowerCase()
+              : "";
+          const atIdx = rawEmail.lastIndexOf("@");
+          if (atIdx > 0) {
+            const domain = rawEmail.slice(atIdx + 1);
+            const enforcement = await withPreTenantLookupContext(async (tx) => {
+              const enforcedRows = await tx
+                .select({
+                  idpOrgId: identityProviders.idpOrgId,
+                  idpDisplayName: identityProviders.idpDisplayName,
+                })
+                .from(organizationDomains)
+                .innerJoin(
+                  identityProviders,
+                  eq(identityProviders.idpDmnId, organizationDomains.dmnId)
+                )
+                .where(
+                  and(
+                    eq(organizationDomains.dmnHostname, domain),
+                    eq(organizationDomains.dmnIsVerified, true),
+                    eq(identityProviders.idpStatus, "ACTIVE"),
+                    eq(identityProviders.idpEnforceSsoOnly, true)
+                  )
+                )
+                .limit(1);
+
+              const matched = enforcedRows[0];
+              if (!matched) {
+                return { enforced: false as const, exempt: true as const };
+              }
+
+              const [userRow] = await tx
+                .select({
+                  id: users.id,
+                  usrIsPlatformSuperadmin: users.usrIsPlatformSuperadmin,
+                })
+                .from(users)
+                .where(eq(users.email, rawEmail))
+                .limit(1);
+
+              if (userRow?.usrIsPlatformSuperadmin) {
+                return { enforced: true as const, exempt: true as const };
+              }
+
+              if (userRow) {
+                const [memRow] = await tx
+                  .select({
+                    memBaseAccessLevel:
+                      organizationMemberships.memBaseAccessLevel,
+                    memStatus: organizationMemberships.memStatus,
+                    memIsBreakGlass: organizationMemberships.memIsBreakGlass,
+                  })
+                  .from(organizationMemberships)
+                  .where(
+                    and(
+                      eq(organizationMemberships.memOrgId, matched.idpOrgId),
+                      eq(organizationMemberships.memUsrId, userRow.id)
+                    )
+                  )
+                  .limit(1);
+
+                if (
+                  memRow &&
+                  memRow.memStatus === "ACTIVE" &&
+                  (memRow.memBaseAccessLevel === "ORG_OWNER" ||
+                    memRow.memIsBreakGlass)
+                ) {
+                  return { enforced: true as const, exempt: true as const };
+                }
+              }
+
+              return {
+                enforced: true as const,
+                exempt: false as const,
+                displayName: matched.idpDisplayName,
+              };
+            });
+
+            if (enforcement.enforced && !enforcement.exempt) {
+              throw new APIError("FORBIDDEN", {
+                code: "403_SSO_REQUIRED",
+                message: `Enterprise SSO (${enforcement.displayName}) is enforced for this corporate domain. Use "Continue with Enterprise SSO" on /login.`,
+              });
+            }
+          }
+          return;
+        }
 
         // 1. Self-serve signup: enforce individual accountability + NIST SP 800-63B-4
         if (ctx.path === "/sign-up/email") {

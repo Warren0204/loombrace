@@ -12,7 +12,12 @@
  * - Never prints `DATABASE_URL`, `BETTER_AUTH_SECRET`, or raw credentials from `.env.local`.
  */
 
-import { createHash } from "node:crypto";
+import {
+  createHash,
+  generateKeyPairSync,
+  randomBytes,
+  sign as cryptoSign,
+} from "node:crypto";
 import { existsSync } from "node:fs";
 import process from "node:process";
 import {
@@ -43,6 +48,95 @@ function sha256Hex(payload) {
 
 function sha256BufferHex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
+}
+
+function derEncodeLen(length) {
+  if (length < 0x80) return Buffer.from([length]);
+  const bytes = [];
+  let cursor = length;
+  while (cursor > 0) {
+    bytes.unshift(cursor & 0xff);
+    cursor >>= 8;
+  }
+  return Buffer.from([0x80 | bytes.length, ...bytes]);
+}
+
+function derTag(tag, content) {
+  return Buffer.concat([Buffer.from([tag]), derEncodeLen(content.length), content]);
+}
+
+function derSeq(...items) {
+  return derTag(0x30, Buffer.concat(items));
+}
+
+function derInt(bytes) {
+  let start = 0;
+  while (start < bytes.length - 1 && bytes[start] === 0 && (bytes[start + 1] & 0x80) === 0) {
+    start += 1;
+  }
+  const slice = bytes.subarray(start);
+  const pad = slice.length > 0 && (slice[0] & 0x80) !== 0;
+  return derTag(0x02, pad ? Buffer.concat([Buffer.from([0x00]), slice]) : slice);
+}
+
+function derOid(parts) {
+  const out = [parts[0] * 40 + parts[1]];
+  for (let i = 2; i < parts.length; i += 1) {
+    let val = parts[i];
+    const enc = [val & 0x7f];
+    val >>= 7;
+    while (val > 0) {
+      enc.unshift((val & 0x7f) | 0x80);
+      val >>= 7;
+    }
+    out.push(...enc);
+  }
+  return derTag(0x06, Buffer.from(out));
+}
+
+function derGenTime(date) {
+  const p = (n) => String(n).padStart(2, "0");
+  return derTag(
+    0x18,
+    Buffer.from(
+      `${date.getUTCFullYear()}${p(date.getUTCMonth() + 1)}${p(date.getUTCDate())}${p(date.getUTCHours())}${p(date.getUTCMinutes())}${p(date.getUTCSeconds())}Z`,
+      "ascii"
+    )
+  );
+}
+
+/**
+ * Generates a self-signed EC P-256 public X.509 certificate PEM dynamically
+ * at runtime and immediately discards the private key (zero committed keys).
+ */
+function generateRuntimePublicSamlCert(commonName) {
+  const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const spkiDer = pair.publicKey.export({ format: "der", type: "spki" });
+  const sigAlgId = derSeq(derOid([1, 2, 840, 10045, 4, 3, 2]));
+  const name = derSeq(
+    derTag(0x31, derSeq(derOid([2, 5, 4, 3]), derTag(0x0c, Buffer.from(commonName, "utf8"))))
+  );
+  const serial = randomBytes(12);
+  serial[0] &= 0x7f;
+  const now = new Date();
+  const notBefore = new Date(now.getTime() - 60_000);
+  const notAfter = new Date(now.getTime() + 365 * 86_400_000);
+  const tbs = derSeq(
+    derTag(0xa0, derInt(Buffer.from([0x02]))),
+    derInt(serial),
+    sigAlgId,
+    name,
+    derSeq(derGenTime(notBefore), derGenTime(notAfter)),
+    name,
+    spkiDer
+  );
+  const signature = cryptoSign("sha256", tbs, pair.privateKey);
+  const certDer = derSeq(tbs, sigAlgId, derTag(0x03, Buffer.concat([Buffer.from([0x00]), signature])));
+  const lines = certDer.toString("base64").match(/.{1,64}/g)?.join("\n") ?? "";
+  return {
+    certPem: `-----BEGIN CERTIFICATE-----\n${lines}\n-----END CERTIFICATE-----\n`,
+    sha256Fingerprint: sha256BufferHex(certDer),
+  };
 }
 
 function escapePdfText(raw) {
@@ -4912,6 +5006,144 @@ async function main() {
           `;
         }
       }
+
+      // E5. Enterprise SSO & SCIM 2.0 Staging Fixtures (idempotent, zero committed private keys,
+      //     idp_enforce_sso_only = false so all 7 existing password + TOTP E2E logins remain untouched)
+      const runtimeSamlCert = generateRuntimePublicSamlCert("okta-saml.cebuwave.example");
+      const scimActiveHash = createHash("sha256")
+        .update("loombrace-dev-seed-scim-okta-sync-v1", "utf8")
+        .digest("hex");
+      const scimRevokedHash = createHash("sha256")
+        .update("loombrace-dev-seed-scim-legacy-aad-v1", "utf8")
+        .digest("hex");
+
+      await tx`
+        INSERT INTO public.identity_providers (
+          idp_id,
+          idp_org_id,
+          idp_dmn_id,
+          idp_protocol,
+          idp_display_name,
+          idp_status,
+          idp_enforce_sso_only,
+          idp_jit_provisioning_enabled,
+          idp_oidc_issuer_url,
+          idp_oidc_client_id,
+          idp_oidc_authorization_endpoint,
+          idp_oidc_token_endpoint,
+          idp_oidc_jwks_uri,
+          idp_oidc_scopes,
+          idp_created_by_usr_id,
+          idp_updated_by_usr_id,
+          idp_last_verified_at
+        )
+        VALUES (
+          '88888888-8888-4888-8888-000000008501'::uuid,
+          ${orgId}::uuid,
+          ${domainSeedId}::uuid,
+          'OIDC',
+          'CebuWave Entra ID (Staging)',
+          'ACTIVE',
+          false,
+          false,
+          'https://entra-staging.cebuwave.example',
+          'cebuwave-entra-staging-client',
+          'https://entra-staging.cebuwave.example/authorize',
+          'https://entra-staging.cebuwave.example/token',
+          'https://entra-staging.cebuwave.example/jwks.json',
+          'openid email profile',
+          ${ownerUsrId}::uuid,
+          ${ownerUsrId}::uuid,
+          now()
+        )
+        ON CONFLICT (idp_org_id, idp_dmn_id, idp_protocol) DO NOTHING
+      `;
+
+      await tx`
+        INSERT INTO public.identity_providers (
+          idp_id,
+          idp_org_id,
+          idp_dmn_id,
+          idp_protocol,
+          idp_display_name,
+          idp_status,
+          idp_enforce_sso_only,
+          idp_jit_provisioning_enabled,
+          idp_saml_entity_id,
+          idp_saml_sso_url,
+          idp_saml_x509_cert_pem,
+          idp_saml_cert_sha256,
+          idp_created_by_usr_id,
+          idp_updated_by_usr_id
+        )
+        VALUES (
+          '88888888-8888-4888-8888-000000008502'::uuid,
+          ${orgId}::uuid,
+          ${domainSeedId}::uuid,
+          'SAML_2_0',
+          'CebuWave Okta SAML',
+          'DRAFT',
+          false,
+          false,
+          'https://okta-staging.cebuwave.example/saml/metadata',
+          'https://okta-staging.cebuwave.example/saml/sso',
+          ${runtimeSamlCert.certPem},
+          ${runtimeSamlCert.sha256Fingerprint},
+          ${ownerUsrId}::uuid,
+          ${ownerUsrId}::uuid
+        )
+        ON CONFLICT (idp_org_id, idp_dmn_id, idp_protocol) DO NOTHING
+      `;
+
+      await tx`
+        INSERT INTO public.scim_tokens (
+          scm_id,
+          scm_org_id,
+          scm_name,
+          scm_token_prefix,
+          scm_token_hash,
+          scm_status,
+          scm_expires_at,
+          scm_created_by_usr_id
+        )
+        VALUES (
+          '88888888-8888-4888-8888-000000008503'::uuid,
+          ${orgId}::uuid,
+          'Okta Directory Sync',
+          'lb_scim_cw01',
+          ${scimActiveHash},
+          'ACTIVE',
+          now() + interval '180 days',
+          ${ownerUsrId}::uuid
+        )
+        ON CONFLICT (scm_token_hash) DO NOTHING
+      `;
+
+      await tx`
+        INSERT INTO public.scim_tokens (
+          scm_id,
+          scm_org_id,
+          scm_name,
+          scm_token_prefix,
+          scm_token_hash,
+          scm_status,
+          scm_revoked_by_usr_id,
+          scm_revoked_at,
+          scm_created_by_usr_id
+        )
+        VALUES (
+          '88888888-8888-4888-8888-000000008504'::uuid,
+          ${orgId}::uuid,
+          'Legacy Azure AD Sync',
+          'lb_scim_cw00',
+          ${scimRevokedHash},
+          'REVOKED',
+          ${ownerUsrId}::uuid,
+          now() - interval '30 days',
+          ${ownerUsrId}::uuid
+        )
+        ON CONFLICT (scm_token_hash) DO NOTHING
+      `;
 
       return {
         orgId,

@@ -327,6 +327,51 @@ export function handleModuleError(error: unknown): NextResponse {
     );
   }
 
+  if (
+    pg.code === "42501" &&
+    pg.message.includes("405_SCIM_TOKEN_HASH_IMMUTABLE")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "405_SCIM_TOKEN_HASH_IMMUTABLE",
+        message:
+          "405 Method Not Allowed (405_SCIM_TOKEN_HASH_IMMUTABLE): SCIM token hash and identity fields are immutable.",
+      },
+      { status: 405, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (
+    pg.code === "42501" &&
+    pg.message.includes("412_VERIFIED_DOMAIN_REQUIRED")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "412_VERIFIED_DOMAIN_REQUIRED",
+        message:
+          "412 Precondition Failed (412_VERIFIED_DOMAIN_REQUIRED): Active identity providers require a DNS-verified corporate domain.",
+      },
+      { status: 412, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (
+    pg.code === "42501" &&
+    pg.message.includes("403_CROSS_TENANT_DOMAIN_FORBIDDEN")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "403_CROSS_TENANT_DOMAIN_FORBIDDEN",
+        message:
+          "403 Forbidden (403_CROSS_TENANT_DOMAIN_FORBIDDEN): Selected domain does not belong to this organization.",
+      },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
   if (pg.code === "23505") {
     return NextResponse.json(
       {

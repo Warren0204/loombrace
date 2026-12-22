@@ -388,3 +388,25 @@ export const clearanceItemStatusEnum = pgEnum("enum_clr_status", [
   "WAIVED",
   "BLOCKED",
 ]);
+
+export const ssoProtocolEnum = pgEnum("enum_idp_protocol", [
+  "OIDC",
+  "SAML_2_0",
+]);
+
+export const ssoProviderStatusEnum = pgEnum("enum_idp_status", [
+  "DRAFT",
+  "ACTIVE",
+  "DISABLED",
+]);
+
+export const scimTokenStatusEnum = pgEnum("enum_scm_status", [
+  "ACTIVE",
+  "REVOKED",
+  "EXPIRED",
+]);
+
+export const scimResourceTypeEnum = pgEnum("enum_scl_resource_type", [
+  "USER",
+  "GROUP",
+]);

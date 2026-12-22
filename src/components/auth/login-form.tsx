@@ -66,6 +66,25 @@ export function LoginForm() {
   const [recoverySubmitting, setRecoverySubmitting] = React.useState(false);
   const [recoverySubmitted, setRecoverySubmitted] = React.useState(false);
 
+  // Collapsible Enterprise SSO discovery panel (collapsed by default)
+  const [ssoOpen, setSsoOpen] = React.useState(false);
+  const [ssoEmail, setSsoEmail] = React.useState("");
+  const [ssoPending, setSsoPending] = React.useState(false);
+  const [ssoResult, setSsoResult] = React.useState<
+    | null
+    | { readonly kind: "none" }
+    | { readonly kind: "error"; readonly message: string }
+    | {
+        readonly kind: "found";
+        readonly idpId: string;
+        readonly protocol: "OIDC" | "SAML_2_0";
+        readonly displayName: string;
+        readonly enforceSsoOnly: boolean;
+        readonly authorizePath: string | null;
+        readonly metadataPath: string | null;
+      }
+  >(null);
+
   const passwordInputRef = React.useRef<HTMLInputElement>(null);
 
   const handlePrefillSampleOwner = () => {
@@ -253,6 +272,76 @@ export function LoginForm() {
     } finally {
       setRecoverySubmitting(false);
       setRecoverySubmitted(true);
+    }
+  };
+
+  const handleSsoDiscoverSubmit = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
+    event.preventDefault();
+    if (ssoPending) return;
+    const normalized = ssoEmail.trim().toLowerCase();
+    if (!isValidEmailSyntax(normalized)) {
+      setSsoResult({
+        kind: "error",
+        message: "Enter a valid corporate work email address.",
+      });
+      return;
+    }
+
+    setSsoPending(true);
+    setSsoResult(null);
+    try {
+      const response = await fetch("/api/auth/sso/discover", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ email: normalized }),
+      });
+      if (response.status === 429) {
+        setSsoResult({
+          kind: "error",
+          message: "Too many lookup requests. Wait briefly before retrying.",
+        });
+        return;
+      }
+      const data = (await response.json().catch(() => ({}))) as {
+        ssoAvailable?: boolean;
+        idpId?: string;
+        protocol?: "OIDC" | "SAML_2_0";
+        displayName?: string;
+        enforceSsoOnly?: boolean;
+        authorizePath?: string | null;
+        metadataPath?: string | null;
+      };
+      if (
+        response.ok &&
+        data.ssoAvailable &&
+        data.idpId &&
+        data.protocol &&
+        data.displayName
+      ) {
+        setSsoResult({
+          kind: "found",
+          idpId: data.idpId,
+          protocol: data.protocol,
+          displayName: data.displayName,
+          enforceSsoOnly: Boolean(data.enforceSsoOnly),
+          authorizePath: data.authorizePath ?? null,
+          metadataPath: data.metadataPath ?? null,
+        });
+      } else {
+        setSsoResult({ kind: "none" });
+      }
+    } catch {
+      setSsoResult({
+        kind: "error",
+        message: "Unable to check Enterprise SSO availability right now.",
+      });
+    } finally {
+      setSsoPending(false);
     }
   };
 
@@ -573,6 +662,131 @@ export function LoginForm() {
                 : "Sign in with Passkey"}
             </span>
           </Button>
+
+          {/* Collapsible Enterprise SSO Discovery (collapsed by default) */}
+          <div className="space-y-3 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              aria-expanded={ssoOpen}
+              aria-controls="enterprise-sso-panel"
+              onClick={() => setSsoOpen((prev) => !prev)}
+              className="min-h-11 min-w-11 w-full scroll-mt-24 justify-between rounded-lg border-border-strong bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted/60"
+            >
+              <span className="flex items-center gap-2">
+                <ShieldCheck
+                  className="size-4 text-primary"
+                  aria-hidden="true"
+                />
+                <span>Continue with Enterprise SSO</span>
+              </span>
+              {ssoOpen ? (
+                <ChevronUp className="size-4" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="size-4" aria-hidden="true" />
+              )}
+            </Button>
+
+            {ssoOpen && (
+              <section
+                id="enterprise-sso-panel"
+                aria-labelledby="enterprise-sso-heading"
+                className="space-y-3 rounded-xl border border-border bg-surface-subtle/60 p-4"
+              >
+                <div className="space-y-1">
+                  <h2
+                    id="enterprise-sso-heading"
+                    className="text-sm font-semibold text-foreground"
+                  >
+                    Find your organization&apos;s identity provider
+                  </h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Enter your verified corporate email to check for OIDC or
+                    SAML 2.0 single sign-on.
+                  </p>
+                </div>
+
+                <form
+                  onSubmit={handleSsoDiscoverSubmit}
+                  noValidate
+                  className="space-y-3"
+                >
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="sso-discover-email"
+                      className="block text-xs font-medium text-foreground"
+                    >
+                      Corporate work email
+                    </label>
+                    <input
+                      id="sso-discover-email"
+                      type="email"
+                      autoComplete="email"
+                      value={ssoEmail}
+                      onChange={(e) => {
+                        setSsoEmail(e.target.value);
+                        if (ssoResult) setSsoResult(null);
+                      }}
+                      placeholder="name@cebuwave.example"
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={ssoPending}
+                    className="min-h-11 min-w-11 w-full scroll-mt-24 rounded-lg border-border-strong bg-card px-4 text-sm font-semibold text-foreground"
+                  >
+                    {ssoPending
+                      ? "Checking Organization..."
+                      : "Find Organization SSO"}
+                  </Button>
+                </form>
+
+                <div aria-live="polite" role="status">
+                  {ssoResult?.kind === "error" && (
+                    <p className="text-xs font-medium text-destructive">
+                      {ssoResult.message}
+                    </p>
+                  )}
+                  {ssoResult?.kind === "none" && (
+                    <div className="rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground">
+                      No active Enterprise SSO provider matches that email
+                      domain. Continue using your work email and password or
+                      Passkey above.
+                    </div>
+                  )}
+                  {ssoResult?.kind === "found" && (
+                    <div className="space-y-2.5 rounded-lg border border-status-working-border bg-status-working-bg p-3 text-xs text-status-working-fg">
+                      <p className="font-semibold">
+                        {ssoResult.displayName} (
+                        {ssoResult.protocol === "OIDC" ? "OIDC" : "SAML 2.0"})
+                      </p>
+                      <p>
+                        {ssoResult.enforceSsoOnly
+                          ? "SSO sign-in is required for standard members of this domain."
+                          : "Single sign-on is available for this verified domain."}
+                      </p>
+                      {ssoResult.authorizePath ? (
+                        <Button
+                          nativeButton={false}
+                          render={<a href={ssoResult.authorizePath} />}
+                          className="min-h-11 min-w-11 w-full scroll-mt-24 rounded-lg text-xs font-semibold"
+                        >
+                          Continue with {ssoResult.displayName}
+                        </Button>
+                      ) : ssoResult.metadataPath ? (
+                        <p className="font-mono text-[11px]">
+                          Launch sign-in from your SAML IdP dashboard (SP
+                          Metadata: {ssoResult.metadataPath}).
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+          </div>
         </CardContent>
 
         <CardFooter className="flex-col items-stretch gap-3 bg-muted/40">

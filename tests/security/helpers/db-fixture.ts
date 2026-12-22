@@ -1231,6 +1231,10 @@ export async function teardownSecurityTestFixture(
         await tx`ALTER TABLE public.performance_reviews DISABLE TRIGGER trg_performance_reviews_locked_immutable`;
         await tx`ALTER TABLE public.offboarding_cases DISABLE TRIGGER trg_offboarding_cases_completed_immutable`;
         if (fixture.createdOrgIds.length > 0) {
+          await tx`DELETE FROM public.scim_directory_links WHERE scl_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.scim_tokens WHERE scm_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.identity_providers WHERE idp_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.verifications WHERE ver_value = ANY(${fixture.createdOrgIds}::text[])`;
           await tx`DELETE FROM public.offboarding_clearances WHERE clr_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.offboarding_cases WHERE ofb_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.it_assets WHERE ast_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
@@ -1261,7 +1265,11 @@ export async function teardownSecurityTestFixture(
             'trg_leave_ledger_immutable',
             'trg_payroll_items_finalized_immutable',
             'trg_performance_reviews_locked_immutable',
-            'trg_offboarding_cases_completed_immutable'
+            'trg_offboarding_cases_completed_immutable',
+            'trg_idp_verified_domain_guard',
+            'trg_scim_tokens_hash_immutable',
+            'trg_probation_criteria_lock',
+            'trg_protect_last_org_owner'
           )
         `;
         const triggerMapInsideTx = new Map(
@@ -1273,6 +1281,10 @@ export async function teardownSecurityTestFixture(
           "trg_payroll_items_finalized_immutable",
           "trg_performance_reviews_locked_immutable",
           "trg_offboarding_cases_completed_immutable",
+          "trg_idp_verified_domain_guard",
+          "trg_scim_tokens_hash_immutable",
+          "trg_probation_criteria_lock",
+          "trg_protect_last_org_owner",
         ]) {
           if (triggerMapInsideTx.get(tgName) !== "O") {
             throw new Error(
@@ -1324,7 +1336,11 @@ export async function teardownSecurityTestFixture(
         'trg_leave_ledger_immutable',
         'trg_payroll_items_finalized_immutable',
         'trg_performance_reviews_locked_immutable',
-        'trg_offboarding_cases_completed_immutable'
+        'trg_offboarding_cases_completed_immutable',
+        'trg_idp_verified_domain_guard',
+        'trg_scim_tokens_hash_immutable',
+        'trg_probation_criteria_lock',
+        'trg_protect_last_org_owner'
       )
     `;
     const postTriggerMap = new Map(
@@ -1336,6 +1352,10 @@ export async function teardownSecurityTestFixture(
       "trg_payroll_items_finalized_immutable",
       "trg_performance_reviews_locked_immutable",
       "trg_offboarding_cases_completed_immutable",
+      "trg_idp_verified_domain_guard",
+      "trg_scim_tokens_hash_immutable",
+      "trg_probation_criteria_lock",
+      "trg_protect_last_org_owner",
     ]) {
       if (postTriggerMap.get(tgName) !== "O") {
         throw new Error(

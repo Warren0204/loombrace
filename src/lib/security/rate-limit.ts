@@ -5,7 +5,8 @@ export type AuthRateLimitBucket =
   | "auth:sign-in"
   | "auth:sign-up"
   | "auth:reset-password"
-  | "auth:totp";
+  | "auth:totp"
+  | "auth:sso-discover";
 
 export interface RateLimitPolicy {
   readonly limit: number;
@@ -43,6 +44,10 @@ export const AUTH_RATE_LIMIT_POLICIES: Readonly<
   },
   "auth:totp": {
     limit: 15,
+    windowMs: 5 * 60 * 1000, // 5 minutes
+  },
+  "auth:sso-discover": {
+    limit: 30,
     windowMs: 5 * 60 * 1000, // 5 minutes
   },
 };
@@ -112,6 +117,10 @@ export function resolveAuthRateLimitBucket(
     normalized === "/api/auth/totp-reverify"
   ) {
     return "auth:totp";
+  }
+
+  if (normalized === "/api/auth/sso/discover") {
+    return "auth:sso-discover";
   }
 
   return null;

@@ -63,6 +63,28 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       page.getByRole("button", { name: /^Sign In$/i }),
       "375px /login Sign In CTA"
     );
+    const ssoToggle = page.getByRole("button", {
+      name: /Continue with Enterprise SSO/i,
+    });
+    await assertPrimaryTouchTarget(
+      ssoToggle,
+      "375px /login Enterprise SSO toggle"
+    );
+    await ssoToggle.click();
+    await expect(page.locator("#sso-discover-email")).toBeVisible();
+    await page.locator("#sso-discover-email").fill("elena.reyes@cebuwave.example");
+    const discoverBtn = page.getByRole("button", {
+      name: /Find Organization SSO/i,
+    });
+    await assertPrimaryTouchTarget(
+      discoverBtn,
+      "375px /login Find Organization SSO CTA"
+    );
+    await discoverBtn.click();
+    await expect(
+      page.getByText("CebuWave Entra ID (Staging)").first()
+    ).toBeVisible({ timeout: 15_000 });
+    await assertNoHorizontalOverflow(page, "375px /login SSO discovery");
     await assertZeroAxeViolations(page, "375px /login");
     await assertZeroBrowserStorage(page, "375px /login");
 
@@ -309,6 +331,31 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       "375px /vault mobile drawer toggle"
     );
     await assertZeroAxeViolations(page, "375px ORG_OWNER /vault");
+
+    // /governance Enterprise SSO & SCIM tab at 375px mobile width (>=44x44px primary buttons, zero overflow, zero axe)
+    await page.goto("/governance", { waitUntil: "domcontentloaded" });
+    const ssoTab = page.getByRole("tab", { name: /Enterprise SSO & SCIM/i });
+    await assertPrimaryTouchTarget(ssoTab, "375px /governance SSO tab");
+    await ssoTab.click();
+    await expect(
+      page.getByRole("heading", { name: /Identity Providers/i })
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(
+      page,
+      "375px ORG_OWNER /governance Enterprise SSO & SCIM"
+    );
+    await assertPrimaryTouchTarget(
+      page.getByRole("button", { name: /Add Identity Provider/i }),
+      "375px /governance Add Identity Provider CTA"
+    );
+    await assertPrimaryTouchTarget(
+      page.getByRole("button", { name: /Generate SCIM Token/i }),
+      "375px /governance Generate SCIM Token CTA"
+    );
+    await assertZeroAxeViolations(
+      page,
+      "375px ORG_OWNER /governance Enterprise SSO & SCIM"
+    );
 
     // /offboarding at 375px mobile width (>=44x44px primary buttons, zero overflow, zero axe)
     await page.goto("/offboarding", { waitUntil: "domcontentloaded" });
