@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   Activity,
   AlertTriangle,
+  BookOpenCheck,
   CheckCircle2,
   Clock,
   FileCheck2,
@@ -64,6 +65,7 @@ import {
   AiPrecheckSummary,
   AiQualityGradePill,
 } from "@/components/workspace/ai/ai-precheck-summary";
+import { GuardrailExplainerSheet } from "@/components/workspace/ai/guardrail-explainer-sheet";
 import {
   getVaultFileTypeBadge,
   toVaultPresignedPreviewInput,
@@ -184,6 +186,7 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
   const {
     isLiveMode,
     organization,
+    aiEnabledScopes,
     activeMember,
     orgUnits,
     employees,
@@ -212,8 +215,15 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
   >(null);
   const [aiDecisionSubmitting, setAiDecisionSubmitting] = React.useState(false);
   const [aiReviewNote, setAiReviewNote] = React.useState("");
+  const [explainerOpen, setExplainerOpen] = React.useState(false);
 
-  const aiEnabled = organization.org_ai_features_enabled;
+  const aiEnabled =
+    organization.org_ai_features_enabled &&
+    aiEnabledScopes.includes("DOC_OCR_BLUR");
+  const explainerEnabled =
+    isLiveMode &&
+    organization.org_ai_features_enabled &&
+    aiEnabledScopes.includes("COMPLIANCE_EXPLAINER");
 
   const loadAiPrechecks = React.useCallback(async () => {
     if (!isLiveMode || !aiEnabled) {
@@ -1043,26 +1053,42 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
                 resubmission decisions sync back in real time.
               </CardDescription>
             </div>
-            {!aiEnabled ? (
-              <Badge
-                variant="outline"
-                className="gap-1.5 rounded-md border-border bg-surface-subtle px-2.5 py-1 font-mono text-[11px] font-medium text-muted-foreground"
-              >
-                <ShieldCheck
-                  className="size-3.5 text-brand-teal"
-                  aria-hidden="true"
-                />
-                <span>Document Pre-Check: Off by Organization Policy</span>
-              </Badge>
-            ) : (
-              <Badge
-                variant="secondary"
-                className="gap-1.5 rounded-md border border-primary/30 bg-primary-subtle px-2.5 py-1 font-mono text-[11px] font-semibold text-primary"
-              >
-                <Sparkles className="size-3.5" aria-hidden="true" />
-                <span>Document Pre-Check Active (Advisory · Human Gate)</span>
-              </Badge>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {!aiEnabled ? (
+                <Badge
+                  variant="outline"
+                  className="gap-1.5 rounded-md border-border bg-surface-subtle px-2.5 py-1 font-mono text-[11px] font-medium text-muted-foreground"
+                >
+                  <ShieldCheck
+                    className="size-3.5 text-brand-teal"
+                    aria-hidden="true"
+                  />
+                  <span>Document Pre-Check: Off by Organization Policy</span>
+                </Badge>
+              ) : (
+                <Badge
+                  variant="secondary"
+                  className="gap-1.5 rounded-md border border-primary/30 bg-primary-subtle px-2.5 py-1 font-mono text-[11px] font-semibold text-primary"
+                >
+                  <Sparkles className="size-3.5" aria-hidden="true" />
+                  <span>Document Pre-Check Active (Advisory · Human Gate)</span>
+                </Badge>
+              )}
+              {explainerEnabled && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setExplainerOpen(true)}
+                  className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+                >
+                  <BookOpenCheck
+                    className="size-4 text-primary"
+                    aria-hidden="true"
+                  />
+                  <span>Explain Guardrail</span>
+                </Button>
+              )}
+            </div>
           </div>
         </CardHeader>
 
@@ -2049,6 +2075,15 @@ export function VaultVerificationTab({ onNotify }: VaultVerificationTabProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {explainerEnabled && (
+        <GuardrailExplainerSheet
+          open={explainerOpen}
+          onOpenChange={setExplainerOpen}
+          initialDomain="VAULT_RETENTION"
+          initialGuardrailCode="403_PEME_HEALTH_SPI_WALL"
+        />
+      )}
     </div>
   );
 }

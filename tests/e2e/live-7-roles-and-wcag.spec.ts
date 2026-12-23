@@ -231,6 +231,14 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
     await expect(
       page.getByText(/201 Document OCR & Blur Pre-Check/i).first()
     ).toBeVisible();
+    await expect(
+      page.getByText(/Compliance Guardrail Explainer/i).first()
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Off by Organization Policy/i).first()
+    ).toBeVisible();
+    await expect(page.locator("#ai-pia-scope-ocr")).not.toBeChecked();
+    await expect(page.locator("#ai-pia-scope-explainer")).not.toBeChecked();
     await expect(page.locator("#ai-pia-zero-training")).not.toBeChecked();
     await expect(page.locator("#ai-pia-health-spi")).not.toBeChecked();
     await expect(page.locator("#ai-pia-human-gate")).not.toBeChecked();

@@ -438,6 +438,48 @@ export function handleModuleError(error: unknown): NextResponse {
     );
   }
 
+  if (pg.code === "42501" && pg.message.includes("403_AI_PIA_SCOPE_REQUIRED")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "403_AI_PIA_SCOPE_REQUIRED",
+        message:
+          "403 Forbidden (403_AI_PIA_SCOPE_REQUIRED): The active NPC Circular No. 2026-01 PIA attestation does not authorize this AI feature scope.",
+      },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (
+    pg.code === "42501" &&
+    pg.message.includes("405_AI_EXPLANATION_IMMUTABLE")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "405_AI_EXPLANATION_IMMUTABLE",
+        message:
+          "405 Method Not Allowed (405_AI_EXPLANATION_IMMUTABLE): Compliance guardrail explanations are immutable except for the single UNREVIEWED -> HELPFUL | FLAGGED_FOR_LEGAL_REVIEW human review transition.",
+      },
+      { status: 405, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (
+    pg.code === "42501" &&
+    pg.message.includes("409_AI_EXPLANATION_ALREADY_REVIEWED")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "409_AI_EXPLANATION_ALREADY_REVIEWED",
+        message:
+          "409 Conflict (409_AI_EXPLANATION_ALREADY_REVIEWED): This compliance guardrail explanation has already been reviewed.",
+      },
+      { status: 409, headers: NO_STORE_HEADERS }
+    );
+  }
+
   if (
     pg.code === "42501" &&
     pg.message.includes("403_CROSS_TENANT_DOCUMENT_FORBIDDEN")

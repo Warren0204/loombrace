@@ -436,3 +436,19 @@ export const aiPrecheckDecisionEnum = pgEnum("enum_aip_decision", [
   "HUMAN_DISMISSED",
   "SUPERSEDED",
 ]);
+
+export const aiGuardrailDomainEnum = pgEnum("enum_aig_domain", [
+  "ATTENDANCE_BREAK",
+  "PROBATION",
+  "VAULT_RETENTION",
+  "ESIGN_NOTARIZATION",
+  "PRIVACY_BREACH",
+  "OFFBOARDING_PAYROLL",
+  "ACCESS_RBAC",
+]);
+
+export const aiExplainerFeedbackEnum = pgEnum("enum_aie_feedback", [
+  "UNREVIEWED",
+  "HELPFUL",
+  "FLAGGED_FOR_LEGAL_REVIEW",
+]);

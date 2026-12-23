@@ -1232,7 +1232,9 @@ export async function teardownSecurityTestFixture(
         await tx`ALTER TABLE public.offboarding_cases DISABLE TRIGGER trg_offboarding_cases_completed_immutable`;
         await tx`ALTER TABLE public.ai_pia_attestations DISABLE TRIGGER trg_ai_pia_attestations_immutable`;
         await tx`ALTER TABLE public.ai_document_prechecks DISABLE TRIGGER trg_ai_document_prechecks_guard`;
+        await tx`ALTER TABLE public.ai_guardrail_explanations DISABLE TRIGGER trg_ai_guardrail_explanations_guard`;
         if (fixture.createdOrgIds.length > 0) {
+          await tx`DELETE FROM public.ai_guardrail_explanations WHERE aie_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.ai_document_prechecks WHERE aip_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.ai_pia_attestations WHERE pia_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.scim_directory_links WHERE scl_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
@@ -1255,6 +1257,7 @@ export async function teardownSecurityTestFixture(
         if (fixture.createdUserIds.length > 0) {
           await tx`DELETE FROM public.audit_logs WHERE aud_actor_usr_id = ANY(${fixture.createdUserIds}::uuid[])`;
         }
+        await tx`ALTER TABLE public.ai_guardrail_explanations ENABLE TRIGGER trg_ai_guardrail_explanations_guard`;
         await tx`ALTER TABLE public.ai_document_prechecks ENABLE TRIGGER trg_ai_document_prechecks_guard`;
         await tx`ALTER TABLE public.ai_pia_attestations ENABLE TRIGGER trg_ai_pia_attestations_immutable`;
         await tx`ALTER TABLE public.offboarding_cases ENABLE TRIGGER trg_offboarding_cases_completed_immutable`;
@@ -1276,6 +1279,7 @@ export async function teardownSecurityTestFixture(
             'trg_scim_tokens_hash_immutable',
             'trg_ai_pia_attestations_immutable',
             'trg_ai_document_prechecks_guard',
+            'trg_ai_guardrail_explanations_guard',
             'trg_probation_criteria_lock',
             'trg_protect_last_org_owner'
           )
@@ -1293,6 +1297,7 @@ export async function teardownSecurityTestFixture(
           "trg_scim_tokens_hash_immutable",
           "trg_ai_pia_attestations_immutable",
           "trg_ai_document_prechecks_guard",
+          "trg_ai_guardrail_explanations_guard",
           "trg_probation_criteria_lock",
           "trg_protect_last_org_owner",
         ]) {
@@ -1351,6 +1356,7 @@ export async function teardownSecurityTestFixture(
         'trg_scim_tokens_hash_immutable',
         'trg_ai_pia_attestations_immutable',
         'trg_ai_document_prechecks_guard',
+        'trg_ai_guardrail_explanations_guard',
         'trg_probation_criteria_lock',
         'trg_protect_last_org_owner'
       )
@@ -1368,6 +1374,7 @@ export async function teardownSecurityTestFixture(
       "trg_scim_tokens_hash_immutable",
       "trg_ai_pia_attestations_immutable",
       "trg_ai_document_prechecks_guard",
+      "trg_ai_guardrail_explanations_guard",
       "trg_probation_criteria_lock",
       "trg_protect_last_org_owner",
     ]) {

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  BookOpenCheck,
   CheckCircle2,
   ClipboardList,
   FileArchive,
@@ -44,6 +45,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { GuardrailExplainerSheet } from "@/components/workspace/ai/guardrail-explainer-sheet";
 import type { HrVaultNoticePayload } from "@/components/workspace/hr-vault-panel";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
 import type { WorkspaceDolePacketSummary } from "@/lib/fixtures/workspace-hr-ops";
@@ -71,6 +73,9 @@ const ENF_PROVIDER_ITEMS: Record<string, string> = {
 
 export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
   const {
+    isLiveMode,
+    organization,
+    aiEnabledScopes,
     activeMember,
     orgUnits,
     employees,
@@ -80,6 +85,12 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
     archiveEnfNotarizedDocument,
     generateDoleInspectionPacket,
   } = useWorkspaceState();
+  const [explainerOpen, setExplainerOpen] = React.useState(false);
+
+  const explainerEnabled =
+    isLiveMode &&
+    organization.org_ai_features_enabled &&
+    aiEnabledScopes.includes("COMPLIANCE_EXPLAINER");
 
   const [enf409ProbeAlert, setEnf409ProbeAlert] = React.useState<{
     readonly docId: string;
@@ -223,31 +234,47 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
       {/* 1. Tier-2 ENF Return Archive (SC A.M. No. 24-10-14-SC) */}
       <Card className="overflow-hidden border border-border bg-card">
         <CardHeader className="border-b border-border p-5 sm:p-6">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                variant="secondary"
-                className="gap-1.5 rounded-full border border-status-break-border bg-status-break-bg px-2.5 py-0.5 font-mono text-[11px] font-semibold text-status-break-fg"
-              >
-                <Scale className="size-3.5" aria-hidden="true" />
-                <span>SC A.M. No. 24-10-14-SC · Tier-2 ENF Archive</span>
-              </Badge>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  variant="secondary"
+                  className="gap-1.5 rounded-full border border-status-break-border bg-status-break-bg px-2.5 py-0.5 font-mono text-[11px] font-semibold text-status-break-fg"
+                >
+                  <Scale className="size-3.5" aria-hidden="true" />
+                  <span>SC A.M. No. 24-10-14-SC · Tier-2 ENF Archive</span>
+                </Badge>
+              </div>
+              <CardTitle>
+                <h2 className="font-heading text-lg font-semibold text-foreground">
+                  Notarization-Bound Instruments (
+                  <code className="font-mono text-sm">
+                    tpl_requires_notarization = true
+                  </code>
+                  )
+                </h2>
+              </CardTitle>
+              <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                Native RA 8792 e-sign is permanently disabled for these
+                instruments. Archive returned externally notarized PDF/A files
+                with Notary Commission No., eDST stamp reference, optional REN
+                video reference, and deterministic SHA-256 digest.
+              </CardDescription>
             </div>
-            <CardTitle>
-              <h2 className="font-heading text-lg font-semibold text-foreground">
-                Notarization-Bound Instruments (
-                <code className="font-mono text-sm">
-                  tpl_requires_notarization = true
-                </code>
-                )
-              </h2>
-            </CardTitle>
-            <CardDescription className="text-xs leading-relaxed text-muted-foreground">
-              Native RA 8792 e-sign is permanently disabled for these
-              instruments. Archive returned externally notarized PDF/A files
-              with Notary Commission No., eDST stamp reference, optional REN
-              video reference, and deterministic SHA-256 digest.
-            </CardDescription>
+            {explainerEnabled && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setExplainerOpen(true)}
+                className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+              >
+                <BookOpenCheck
+                  className="size-4 text-primary"
+                  aria-hidden="true"
+                />
+                <span>Explain Guardrail</span>
+              </Button>
+            )}
           </div>
         </CardHeader>
 
@@ -843,6 +870,15 @@ export function VaultEnfDoleTab({ onNotify }: VaultEnfDoleTabProps) {
           )}
         </DialogContent>
       </Dialog>
+
+      {explainerEnabled && (
+        <GuardrailExplainerSheet
+          open={explainerOpen}
+          onOpenChange={setExplainerOpen}
+          initialDomain="ESIGN_NOTARIZATION"
+          initialGuardrailCode="409_REQUIRES_ENF_NOTARIZATION"
+        />
+      )}
     </div>
   );
 }

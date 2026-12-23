@@ -12,6 +12,8 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import {
+  aiExplainerFeedbackEnum,
+  aiGuardrailDomainEnum,
   aiPiaStatusEnum,
   aiPrecheckDecisionEnum,
   aiQualityGradeEnum,
@@ -26,9 +28,30 @@ import { employees } from "./03-identity-org";
 import { employeeDocuments } from "./04-vault-esign";
 
 // =============================================================================
-// 2 Tenant-Scoped AI Governance & 201 Document Pre-Check Tables (FORCE RLS)
-// Prefixes: `pia_`, `aip_`
+// 3 Tenant-Scoped AI Governance, 201 Pre-Check & Explainer Tables (FORCE RLS)
+// Prefixes: `pia_`, `aip_`, `aie_`
 // =============================================================================
+
+export interface AiGuardrailExplanationJson {
+  readonly domain: string;
+  readonly guardrailCode: string;
+  readonly guardrailTitle: string;
+  readonly plainLanguageSummary: string;
+  readonly whyBlockedOrFlagged: string;
+  readonly statutoryCitations: readonly {
+    readonly reference: string;
+    readonly summary: string;
+  }[];
+  readonly tenantPolicyGrounding: readonly {
+    readonly label: string;
+    readonly value: string;
+  }[];
+  readonly compliantNextSteps: readonly string[];
+  readonly sanitizedQuestionNote: string | null;
+  readonly legalDisclaimer: string;
+  readonly escalationNote: string;
+  readonly zeroRawPiiGuarantee: true;
+}
 
 export interface AiPrecheckFindingsJson {
   readonly mediaFormat: "PNG" | "JPEG" | "PDF";
@@ -151,5 +174,67 @@ export const aiDocumentPrechecks = pgTable(
       sql`${t.aipDecision} IN ('PENDING_REVIEW', 'SUPERSEDED') OR (${t.aipReviewedByUsrId} IS NOT NULL AND ${t.aipReviewedAt} IS NOT NULL)`
     ),
     tenantIsolationPolicy("ai_document_prechecks", t.aipOrgId),
+  ]
+).enableRLS();
+
+export const aiGuardrailExplanations = pgTable(
+  "ai_guardrail_explanations",
+  {
+    aieId: uuid("aie_id").defaultRandom().primaryKey(),
+    aieOrgId: uuid("aie_org_id")
+      .notNull()
+      .references(() => organizations.orgId, { onDelete: "cascade" }),
+    aiePiaId: uuid("aie_pia_id")
+      .notNull()
+      .references(() => aiPiaAttestations.piaId, { onDelete: "restrict" }),
+    aieRequestedByUsrId: uuid("aie_requested_by_usr_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    aieRequestedByGrpCode: varchar("aie_requested_by_grp_code", {
+      length: 64,
+    }).notNull(),
+    aieDomain: aiGuardrailDomainEnum("aie_domain").notNull(),
+    aieGuardrailCode: varchar("aie_guardrail_code", { length: 96 }).notNull(),
+    aieContextFingerprint: varchar("aie_context_fingerprint", {
+      length: 64,
+    }).notNull(),
+    aieProviderMode: varchar("aie_provider_mode", { length: 32 }).notNull(),
+    aieModelIdentifier: varchar("aie_model_identifier", {
+      length: 100,
+    }).notNull(),
+    aieExplanationJson: jsonb("aie_explanation_json")
+      .$type<AiGuardrailExplanationJson>()
+      .notNull(),
+    aieFeedbackStatus: aiExplainerFeedbackEnum("aie_feedback_status")
+      .notNull()
+      .default("UNREVIEWED"),
+    aieFeedbackByUsrId: uuid("aie_feedback_by_usr_id").references(
+      () => users.id,
+      { onDelete: "set null" }
+    ),
+    aieFeedbackAt: utcTimestamp("aie_feedback_at"),
+    aieFeedbackNote: text("aie_feedback_note"),
+    aieCreatedAt: utcTimestamp("aie_created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("ix_aie_org_created").on(t.aieOrgId, t.aieCreatedAt),
+    index("ix_aie_org_domain_code").on(
+      t.aieOrgId,
+      t.aieDomain,
+      t.aieGuardrailCode
+    ),
+    check(
+      "chk_aie_fingerprint_hex",
+      sql`char_length(${t.aieContextFingerprint}) = 64`
+    ),
+    check(
+      "chk_aie_feedback_audit",
+      sql`${t.aieFeedbackStatus} = 'UNREVIEWED' OR (${t.aieFeedbackByUsrId} IS NOT NULL AND ${t.aieFeedbackAt} IS NOT NULL)`
+    ),
+    check(
+      "chk_aie_flagged_note_required",
+      sql`${t.aieFeedbackStatus} <> 'FLAGGED_FOR_LEGAL_REVIEW' OR (${t.aieFeedbackNote} IS NOT NULL AND length(btrim(${t.aieFeedbackNote})) >= 8)`
+    ),
+    tenantIsolationPolicy("ai_guardrail_explanations", t.aieOrgId),
   ]
 ).enableRLS();

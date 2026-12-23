@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   AlertTriangle,
   BellRing,
+  BookOpenCheck,
   CheckCircle2,
   ClipboardCheck,
   Layers,
@@ -11,7 +12,9 @@ import {
   Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { GuardrailExplainerSheet } from "@/components/workspace/ai/guardrail-explainer-sheet";
 import { ProbationEscalationsTab } from "@/components/workspace/probation/probation-escalations-tab";
 import { ProbationTemplatesTab } from "@/components/workspace/probation/probation-templates-tab";
 import { ProbationTriageTab } from "@/components/workspace/probation/probation-triage-tab";
@@ -82,6 +85,9 @@ function ProbationFeedbackBanner({
  */
 export function ProbationOversightPanel() {
   const {
+    isLiveMode,
+    organization,
+    aiEnabledScopes,
     activeMember,
     orgUnits,
     employees,
@@ -94,6 +100,12 @@ export function ProbationOversightPanel() {
   const [notice, setNotice] = React.useState<ProbationNoticePayload | null>(
     null
   );
+  const [explainerOpen, setExplainerOpen] = React.useState(false);
+
+  const explainerEnabled =
+    isLiveMode &&
+    organization.org_ai_features_enabled &&
+    aiEnabledScopes.includes("COMPLIANCE_EXPLAINER");
 
   const scopedPlans = React.useMemo(
     () =>
@@ -195,6 +207,17 @@ export function ProbationOversightPanel() {
                   : `${activeMember.primaryOuPath} · Templates Read-Only`}
               </span>
             </Badge>
+            {explainerEnabled && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setExplainerOpen(true)}
+                className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+              >
+                <BookOpenCheck className="size-4 text-primary" aria-hidden="true" />
+                <span>Explain Guardrail</span>
+              </Button>
+            )}
           </div>
         </div>
       </section>
@@ -254,6 +277,15 @@ export function ProbationOversightPanel() {
           <ProbationEscalationsTab />
         </TabsContent>
       </Tabs>
+
+      {explainerEnabled && (
+        <GuardrailExplainerSheet
+          open={explainerOpen}
+          onOpenChange={setExplainerOpen}
+          initialDomain="PROBATION"
+          initialGuardrailCode="ART296_PROBATION_180D_CEILING"
+        />
+      )}
     </div>
   );
 }

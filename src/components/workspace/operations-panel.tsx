@@ -5,6 +5,7 @@ import {
   Activity,
   AlertTriangle,
   Bell,
+  BookOpenCheck,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -55,6 +56,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { GuardrailExplainerSheet } from "@/components/workspace/ai/guardrail-explainer-sheet";
 import {
   useWorkspaceState,
   type PresenceTransitionAction,
@@ -263,6 +265,7 @@ export function OperationsPanel() {
     isLiveMode,
     refreshWorkspaceState,
     organization,
+    aiEnabledScopes,
     shiftPolicy,
     entitlements,
     orgUnits,
@@ -289,6 +292,20 @@ export function OperationsPanel() {
 
   const [activeTab, setActiveTab] = React.useState<OperationsTab>("presence");
   const [notice, setNotice] = React.useState<OperationsNotice | null>(null);
+  const [explainerState, setExplainerState] = React.useState<{
+    readonly open: boolean;
+    readonly domain: "ATTENDANCE_BREAK" | "ACCESS_RBAC";
+    readonly code: string;
+  }>({
+    open: false,
+    domain: "ATTENDANCE_BREAK",
+    code: "ART85_MEAL_FLOOR_60M",
+  });
+
+  const explainerEnabled =
+    isLiveMode &&
+    organization.org_ai_features_enabled &&
+    aiEnabledScopes.includes("COMPLIANCE_EXPLAINER");
 
   // Tab 1: Presence filters & Webhook draft (null tracks live context — zero useEffect sync)
   const [presenceOuFilter, setPresenceOuFilter] = React.useState<string>("ALL");
@@ -1690,16 +1707,40 @@ export function OperationsPanel() {
             {/* Policy Editor Form */}
             <Card className="border border-border bg-card [--card-spacing:--spacing(6)] xl:col-span-7">
               <CardHeader className="border-b border-border">
-                <CardTitle>
-                  <h2 className="font-heading text-lg font-semibold text-foreground">
-                    Tenant Shift &amp; Statutory Break Policy
-                  </h2>
-                </CardTitle>
-                <CardDescription className="text-xs leading-relaxed text-muted-foreground">
-                  Validated live against Labor Code Art. 85 (meal floor &amp;
-                  5th-hour ceiling), Art. 86 (22:00–06:00 NSD), and IRR Book III
-                  Rule I Sec. 7. Saving syncs directly with your Overview KPIs.
-                </CardDescription>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="space-y-1">
+                    <CardTitle>
+                      <h2 className="font-heading text-lg font-semibold text-foreground">
+                        Tenant Shift &amp; Statutory Break Policy
+                      </h2>
+                    </CardTitle>
+                    <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                      Validated live against Labor Code Art. 85 (meal floor &amp;
+                      5th-hour ceiling), Art. 86 (22:00–06:00 NSD), and IRR Book III
+                      Rule I Sec. 7. Saving syncs directly with your Overview KPIs.
+                    </CardDescription>
+                  </div>
+                  {explainerEnabled && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        setExplainerState({
+                          open: true,
+                          domain: "ATTENDANCE_BREAK",
+                          code: "ART85_MEAL_FLOOR_60M",
+                        })
+                      }
+                      className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+                    >
+                      <BookOpenCheck
+                        className="size-4 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span>Explain Guardrail</span>
+                    </Button>
+                  )}
+                </div>
               </CardHeader>
 
               <CardContent className="pt-2">
@@ -2438,11 +2479,32 @@ export function OperationsPanel() {
                 </CardDescription>
               </div>
 
-              <div
-                role="group"
-                aria-label="Filter DTR exceptions by status"
-                className="flex flex-wrap gap-2"
-              >
+              <div className="flex flex-wrap items-center gap-2">
+                {explainerEnabled && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setExplainerState({
+                        open: true,
+                        domain: "ACCESS_RBAC",
+                        code: "403_SELF_APPROVAL_BLOCKED",
+                      })
+                    }
+                    className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+                  >
+                    <BookOpenCheck
+                      className="size-4 text-primary"
+                      aria-hidden="true"
+                    />
+                    <span>Explain Guardrail</span>
+                  </Button>
+                )}
+                <div
+                  role="group"
+                  aria-label="Filter DTR exceptions by status"
+                  className="flex flex-wrap gap-2"
+                >
                 {(
                   [
                     {
@@ -2474,6 +2536,7 @@ export function OperationsPanel() {
                     {filterOpt.label}
                   </Button>
                 ))}
+              </div>
               </div>
             </CardHeader>
 
@@ -2967,6 +3030,17 @@ export function OperationsPanel() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {explainerEnabled && (
+        <GuardrailExplainerSheet
+          open={explainerState.open}
+          onOpenChange={(open) =>
+            setExplainerState((prev) => ({ ...prev, open }))
+          }
+          initialDomain={explainerState.domain}
+          initialGuardrailCode={explainerState.code}
+        />
+      )}
     </div>
   );
 }

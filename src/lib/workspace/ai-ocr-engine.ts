@@ -24,7 +24,10 @@ export const AI_FEATURE_SCOPES = [
 
 export type AiFeatureScope = (typeof AI_FEATURE_SCOPES)[number];
 
-export const ACTIVE_AI_SCOPES = ["DOC_OCR_BLUR"] as const;
+export const ACTIVE_AI_SCOPES = [
+  "DOC_OCR_BLUR",
+  "COMPLIANCE_EXPLAINER",
+] as const;
 
 export const ALLOWED_AI_PRECHECK_MIME_TYPES = [
   "image/png",

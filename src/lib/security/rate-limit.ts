@@ -8,7 +8,7 @@ export type AuthRateLimitBucket =
   | "auth:totp"
   | "auth:sso-discover";
 
-export type WorkspaceRateLimitBucket = "ai:precheck";
+export type WorkspaceRateLimitBucket = "ai:precheck" | "ai:explainer";
 
 export interface RateLimitPolicy {
   readonly limit: number;
@@ -57,6 +57,11 @@ export const AUTH_RATE_LIMIT_POLICIES: Readonly<
 export const AI_PRECHECK_RATE_LIMIT_POLICY: RateLimitPolicy = {
   limit: 30,
   windowMs: 60 * 1000, // 30 pre-checks per minute per org+user
+};
+
+export const AI_EXPLAINER_RATE_LIMIT_POLICY: RateLimitPolicy = {
+  limit: 30,
+  windowMs: 60 * 1000, // 30 compliance explanations per minute per org+user
 };
 
 function sanitizeIpToken(raw: string | null | undefined): string | null {
@@ -281,6 +286,19 @@ export function checkAiPrecheckRateLimit(
   const decision = getAuthRateLimiter().consume(
     `${bucket}:${actorScopeKey}`,
     AI_PRECHECK_RATE_LIMIT_POLICY,
+    nowMs
+  );
+  return { bucket, decision };
+}
+
+export function checkAiExplainerRateLimit(
+  actorScopeKey: string,
+  nowMs: number = Date.now()
+): { readonly bucket: WorkspaceRateLimitBucket; readonly decision: RateLimitDecision } {
+  const bucket: WorkspaceRateLimitBucket = "ai:explainer";
+  const decision = getAuthRateLimiter().consume(
+    `${bucket}:${actorScopeKey}`,
+    AI_EXPLAINER_RATE_LIMIT_POLICY,
     nowMs
   );
   return { bucket, decision };

@@ -509,6 +509,7 @@ export interface WorkspaceStateContextValue {
   readonly preBoardingAssignedManagerName: string | null;
   readonly storageMode: "s3" | "memory";
   readonly realtimeChannels: readonly string[];
+  readonly aiEnabledScopes: readonly string[];
   readonly liveSession: SessionContextDto | null;
   readonly refreshWorkspaceState: () => Promise<void>;
   readonly verifyDomainTxt: (hostname: string) => Promise<VerifyDomainTxtResult>;
@@ -794,6 +795,7 @@ export function WorkspaceStateProvider({
     React.useState<string | null>(null);
   const [storageMode, setStorageMode] = React.useState<"s3" | "memory">("memory");
   const [realtimeChannels, setRealtimeChannels] = React.useState<readonly string[]>([]);
+  const [aiEnabledScopes, setAiEnabledScopes] = React.useState<readonly string[]>([]);
   const [liveSession, setLiveSession] =
     React.useState<SessionContextDto | null>(null);
 
@@ -856,6 +858,9 @@ export function WorkspaceStateProvider({
       setPreBoardingAssignedUnitName(null);
       setPreBoardingAssignedManagerName(null);
       setStorageMode(dto.storageMode);
+      setAiEnabledScopes(
+        Array.isArray(dto.aiEnabledScopes) ? dto.aiEnabledScopes : []
+      );
 
       const needsMfa =
         dto.session.session.requiresAal2 && !dto.session.session.isAal2;
@@ -6879,6 +6884,7 @@ export function WorkspaceStateProvider({
     setHrOps(createInitialWorkspaceHrOpsState());
     setProbationCompliance(createInitialWorkspaceProbationComplianceState());
     setPreBoardingPortal(createInitialWorkspacePreBoardingPortalState());
+    setAiEnabledScopes([]);
   }, [isLiveMode, refreshWorkspaceState]);
 
   // =========================================================================
@@ -8374,6 +8380,7 @@ export function WorkspaceStateProvider({
       preBoardingAssignedManagerName,
       storageMode,
       realtimeChannels,
+      aiEnabledScopes,
       liveSession,
       refreshWorkspaceState,
       verifyDomainTxt: liveVerifyDomainTxt,
@@ -8485,6 +8492,7 @@ export function WorkspaceStateProvider({
       preBoardingAssignedManagerName,
       storageMode,
       realtimeChannels,
+      aiEnabledScopes,
       liveSession,
       refreshWorkspaceState,
       liveVerifyDomainTxt,

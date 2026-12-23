@@ -33,6 +33,7 @@ import {
   securityIncidents,
 } from "@/db/schema/06-probation-compliance";
 import { leaveRequests } from "@/db/schema/07-leave";
+import { aiPiaAttestations } from "@/db/schema/12-ai-governance";
 import { withTenantContext } from "@/db/tenant-context";
 import {
   assertOuScope,
@@ -147,6 +148,7 @@ export interface WorkspaceBootstrapDto {
   readonly securityIncidents: readonly WorkspaceSecurityIncident[];
   readonly complianceOutboxAlerts: readonly WorkspaceComplianceOutboxAlert[];
   readonly auditLogs: readonly WorkspaceHrAuditEvent[];
+  readonly aiEnabledScopes: readonly string[];
 }
 
 function asSetupTimezone(tz: string): SetupTimezoneId {
@@ -320,6 +322,7 @@ export async function loadWorkspaceBootstrapState(
       securityIncidents: [],
       complianceOutboxAlerts: [],
       auditLogs: [],
+      aiEnabledScopes: [],
     };
   }
 
@@ -369,6 +372,7 @@ export async function loadWorkspaceBootstrapState(
       outboxRows,
       auditRows,
       approvedLeaveRows,
+      activeAiPiaRows,
     ] = await Promise.all([
       tx
         .select()
@@ -538,6 +542,18 @@ export async function loadWorkspaceBootstrapState(
             eq(leaveRequests.lvrStatus, "APPROVED")
           )
         ),
+      tx
+        .select({
+          piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson,
+        })
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
     ]);
 
     if (!orgRow) {
@@ -1599,6 +1615,11 @@ export async function loadWorkspaceBootstrapState(
       securityIncidents: incidentRows.map(mapSecurityIncidentToDto),
       complianceOutboxAlerts: canViewCompliance ? complianceOutboxAlerts : [],
       auditLogs: mappedAuditLogs,
+      aiEnabledScopes:
+        orgRow.orgAiFeaturesEnabled &&
+        Array.isArray(activeAiPiaRows[0]?.piaEnabledScopesJson)
+          ? activeAiPiaRows[0].piaEnabledScopesJson
+          : [],
     };
   });
 }

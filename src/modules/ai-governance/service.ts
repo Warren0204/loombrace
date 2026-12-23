@@ -1,11 +1,14 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { users } from "@/db/schema/01-auth";
 import { organizations } from "@/db/schema/02-tenant-billing";
 import { employees, orgUnits } from "@/db/schema/03-identity-org";
 import { employeeDocuments } from "@/db/schema/04-vault-esign";
+import { shiftPolicies } from "@/db/schema/05-attendance";
 import {
   aiDocumentPrechecks,
+  aiGuardrailExplanations,
   aiPiaAttestations,
+  type AiGuardrailExplanationJson,
   type AiPrecheckFindingsJson,
 } from "@/db/schema/12-ai-governance";
 import { withTenantContext } from "@/db/tenant-context";
@@ -20,9 +23,19 @@ import {
 import {
   getAiProvider,
   resolveAiProviderMode,
+  runComplianceGuardrailExplainer,
   type AiProviderMode,
 } from "@/lib/providers/ai";
 import { computeSha256Hex, getStorageProvider } from "@/lib/providers/storage";
+import {
+  assertComplianceExplainerEligible,
+  ComplianceExplainerError,
+  isGuardrailAllowedForPeopleManager,
+  scrubPiiAndStatutoryIds,
+  type AiExplainerFeedbackStatus,
+  type AiGuardrailDomain,
+  type TenantExplainerPolicyContext,
+} from "@/lib/workspace/ai-compliance-explainer";
 import {
   ACTIVE_AI_SCOPES,
   AiEngineError,
@@ -41,8 +54,11 @@ import {
 import type {
   ActivateAiPiaInput,
   DecidePrecheckInput,
+  ExplainGuardrailInput,
+  ListExplanationsQuery,
   ListPrechecksQuery,
   RevokeAiPiaInput,
+  SubmitExplanationFeedbackInput,
 } from "@/modules/ai-governance/schemas";
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
@@ -86,15 +102,44 @@ export interface AiGovernanceTelemetryDto {
   readonly blurryOrUnreadableCount: number;
 }
 
+export interface AiExplainerStatsDto {
+  readonly total: number;
+  readonly helpful: number;
+  readonly flaggedForLegalReview: number;
+  readonly unreviewed: number;
+}
+
+export interface AiGuardrailExplanationDto {
+  readonly aieId: string;
+  readonly piaId: string;
+  readonly requestedByUsrId: string;
+  readonly requestedByName: string;
+  readonly requestedByGrpCode: string;
+  readonly domain: AiGuardrailDomain;
+  readonly guardrailCode: string;
+  readonly contextFingerprint: string;
+  readonly providerMode: string;
+  readonly modelIdentifier: string;
+  readonly explanation: AiGuardrailExplanationJson;
+  readonly feedbackStatus: AiExplainerFeedbackStatus;
+  readonly feedbackByUsrId: string | null;
+  readonly feedbackByName: string | null;
+  readonly feedbackAt: string | null;
+  readonly feedbackNote: string | null;
+  readonly createdAt: string;
+}
+
 export interface AiGovernanceStateDto {
   readonly ok: true;
   readonly orgAiFeaturesEnabled: boolean;
+  readonly activeScopes: readonly string[];
   readonly canManagePia: boolean;
   readonly providerMode: AiProviderMode;
   readonly activePia: AiPiaAttestationDto | null;
   readonly piaHistory: readonly AiPiaAttestationDto[];
   readonly scopeCatalog: readonly AiScopeCatalogEntryDto[];
   readonly telemetry: AiGovernanceTelemetryDto;
+  readonly explainerStats: AiExplainerStatsDto;
 }
 
 export interface AiDocumentPrecheckDto {
@@ -135,10 +180,10 @@ export const AI_SCOPE_CATALOG: readonly AiScopeCatalogEntryDto[] = [
   },
   {
     scope: "COMPLIANCE_EXPLAINER",
-    label: "Compliance Policy Explainer",
+    label: "Compliance Guardrail Explainer",
     description:
-      "Guided statutory citation summaries for HR administrators with mandatory human sign-off.",
-    availability: "UNAVAILABLE",
+      "Plain-language statutory and policy explanations across attendance, probation, retention, notarization, privacy, offboarding, and access guardrails with human legal-review escalation.",
+    availability: "AVAILABLE",
   },
   {
     scope: "ANOMALY_DIGEST",
@@ -277,6 +322,9 @@ function toModuleError(err: unknown): never {
   if (err instanceof AiEngineError) {
     throw new ModuleError(err.httpStatus, err.code, err.message);
   }
+  if (err instanceof ComplianceExplainerError) {
+    throw new ModuleError(err.httpStatus, err.code, err.message);
+  }
   throw err;
 }
 
@@ -311,7 +359,7 @@ export async function getAiGovernanceState(
   requireAal2(ctx, { forceForAll: true });
 
   return withTenantContext(orgId, async (tx) => {
-    const [[orgRow], piaRows, telemetryRows] = await Promise.all([
+    const [[orgRow], piaRows, telemetryRows, explainerRows] = await Promise.all([
       tx
         .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
         .from(organizations)
@@ -330,6 +378,12 @@ export async function getAiGovernanceState(
         })
         .from(aiDocumentPrechecks)
         .where(eq(aiDocumentPrechecks.aipOrgId, orgId)),
+      tx
+        .select({
+          feedbackStatus: aiGuardrailExplanations.aieFeedbackStatus,
+        })
+        .from(aiGuardrailExplanations)
+        .where(eq(aiGuardrailExplanations.aieOrgId, orgId)),
     ]);
 
     const userIds = Array.from(
@@ -374,9 +428,25 @@ export async function getAiGovernanceState(
       else blurryOrUnreadableCount += 1;
     }
 
+    let helpfulCount = 0;
+    let flaggedForLegalReviewCount = 0;
+    let unreviewedCount = 0;
+
+    for (const row of explainerRows) {
+      if (row.feedbackStatus === "HELPFUL") helpfulCount += 1;
+      else if (row.feedbackStatus === "FLAGGED_FOR_LEGAL_REVIEW")
+        flaggedForLegalReviewCount += 1;
+      else unreviewedCount += 1;
+    }
+
+    const orgAiEnabled = Boolean(orgRow?.orgAiFeaturesEnabled);
+    const activeScopes =
+      orgAiEnabled && activePia ? activePia.piaEnabledScopes : [];
+
     return {
       ok: true as const,
-      orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+      orgAiFeaturesEnabled: orgAiEnabled,
+      activeScopes,
       canManagePia:
         ctx.isOwner && ctx.capabilities.has("compliance.ai_governance.manage"),
       providerMode: resolveAiProviderMode(),
@@ -392,6 +462,12 @@ export async function getAiGovernanceState(
         clearCount,
         borderlineCount,
         blurryOrUnreadableCount,
+      },
+      explainerStats: {
+        total: explainerRows.length,
+        helpful: helpfulCount,
+        flaggedForLegalReview: flaggedForLegalReviewCount,
+        unreviewed: unreviewedCount,
       },
     };
   });
@@ -433,7 +509,7 @@ export async function activateAiPia(
     throw new ModuleError(
       422,
       "422_UNSUPPORTED_AI_SCOPE",
-      `422 Unprocessable Entity (422_UNSUPPORTED_AI_SCOPE): Scope(s) ${unsupportedScopes.join(", ")} are not yet enabled. Only DOC_OCR_BLUR may be activated.`
+      `422 Unprocessable Entity (422_UNSUPPORTED_AI_SCOPE): Scope(s) ${unsupportedScopes.join(", ")} are not yet enabled. Only DOC_OCR_BLUR and COMPLIANCE_EXPLAINER may be activated.`
     );
   }
 
@@ -441,88 +517,123 @@ export async function activateAiPia(
   const cleanedRefCode = input.piaReferenceCode.trim();
   const cleanedDpoName = input.piaDpoName.trim();
 
-  const piaDto = await withTenantContext(orgId, async (tx) => {
-    await assertTenantEntitlementWritable(tx, orgId, {
-      actorUsrId: ctx.user.id,
-      requestMeta,
-    });
+  const { piaDto, supersededPreviousPia } = await withTenantContext(
+    orgId,
+    async (tx) => {
+      await assertTenantEntitlementWritable(tx, orgId, {
+        actorUsrId: ctx.user.id,
+        requestMeta,
+      });
 
-    const [existingActive] = await tx
-      .select({ piaId: aiPiaAttestations.piaId })
-      .from(aiPiaAttestations)
-      .where(
-        and(
-          eq(aiPiaAttestations.piaOrgId, orgId),
-          eq(aiPiaAttestations.piaStatus, "ACTIVE")
-        )
-      )
-      .limit(1);
+      const existingActiveRows = await tx.execute(sql`
+        SELECT pia_id, pia_reference_code, pia_enabled_scopes_json
+        FROM public.ai_pia_attestations
+        WHERE pia_org_id = ${orgId}::uuid
+          AND pia_status = 'ACTIVE'
+        FOR UPDATE
+      `);
 
-    if (existingActive) {
-      throw new ModuleError(
-        409,
-        "409_ACTIVE_PIA_EXISTS",
-        "409 Conflict (409_ACTIVE_PIA_EXISTS): An active NPC Circular No. 2026-01 PIA attestation already exists. Revoke the active PIA before recording a replacement."
-      );
+      const existingActive = (
+        existingActiveRows as unknown as Array<{
+          pia_id: string;
+          pia_reference_code: string;
+          pia_enabled_scopes_json: unknown;
+        }>
+      )[0];
+
+      if (existingActive && !input.supersedeActivePia) {
+        throw new ModuleError(
+          409,
+          "409_ACTIVE_PIA_EXISTS",
+          "409 Conflict (409_ACTIVE_PIA_EXISTS): An active NPC Circular No. 2026-01 PIA attestation already exists. Use Update Active PIA Scopes or revoke the active PIA before recording a replacement."
+        );
+      }
+
+      if (existingActive && input.supersedeActivePia) {
+        await tx
+          .update(aiPiaAttestations)
+          .set({
+            piaStatus: "REVOKED",
+            piaRevokedByUsrId: ctx.user.id,
+            piaRevokedAt: sql`now()`,
+            piaRevokeReason: "SUPERSEDED_BY_UPDATED_PIA_SCOPES",
+          })
+          .where(eq(aiPiaAttestations.piaId, existingActive.pia_id));
+      }
+
+      const [inserted] = await tx
+        .insert(aiPiaAttestations)
+        .values({
+          piaOrgId: orgId,
+          piaReferenceCode: cleanedRefCode,
+          piaDpoName: cleanedDpoName,
+          piaApprovedByUsrId: ctx.user.id,
+          piaNextReviewDueAt: nextReviewDueAt,
+          piaEnabledScopesJson: dedupedScopes,
+          piaZeroTrainingAttested: true,
+          piaHealthSpiExcludedAttested: true,
+          piaHumanGateAttested: true,
+          piaStatus: "ACTIVE",
+        })
+        .returning();
+
+      await tx
+        .update(organizations)
+        .set({
+          orgAiFeaturesEnabled: true,
+          orgUpdatedAt: sql`now()`,
+        })
+        .where(eq(organizations.orgId, orgId));
+
+      await writeAuditLog(tx, {
+        orgId,
+        actorUsrId: ctx.user.id,
+        actorMemId: memId,
+        actorType: "HUMAN",
+        action: existingActive ? "AI_PIA_SUPERSEDED" : "AI_PIA_ACTIVATED",
+        entityTable: "ai_pia_attestations",
+        entityId: inserted.piaId,
+        ouId: ctx.employee?.empOuId ?? null,
+        outcome: "ALLOWED",
+        requestMeta,
+        beforeJson: existingActive
+          ? {
+              org_ai_features_enabled: true,
+              superseded_pia_id: existingActive.pia_id,
+              superseded_pia_reference_code: existingActive.pia_reference_code,
+              superseded_pia_enabled_scopes:
+                existingActive.pia_enabled_scopes_json,
+            }
+          : {
+              org_ai_features_enabled: false,
+            },
+        afterJson: {
+          org_ai_features_enabled: true,
+          pia_reference_code: inserted.piaReferenceCode,
+          pia_dpo_name: inserted.piaDpoName,
+          pia_enabled_scopes: dedupedScopes,
+          pia_next_review_due_at: inserted.piaNextReviewDueAt.toISOString(),
+          summary: existingActive
+            ? `Superseded PIA ${existingActive.pia_reference_code} with ${inserted.piaReferenceCode} (DPO: ${inserted.piaDpoName}) for scopes [${dedupedScopes.join(", ")}].`
+            : `Activated NPC Circular No. 2026-01 PIA ${inserted.piaReferenceCode} (DPO: ${inserted.piaDpoName}) for scopes [${dedupedScopes.join(", ")}] and enabled org_ai_features_enabled.`,
+        },
+      });
+
+      const userNames = new Map<string, string>([[ctx.user.id, ctx.user.name]]);
+      return {
+        piaDto: mapPiaRowToDto(inserted, userNames),
+        supersededPreviousPia: Boolean(existingActive),
+      };
     }
-
-    const [inserted] = await tx
-      .insert(aiPiaAttestations)
-      .values({
-        piaOrgId: orgId,
-        piaReferenceCode: cleanedRefCode,
-        piaDpoName: cleanedDpoName,
-        piaApprovedByUsrId: ctx.user.id,
-        piaNextReviewDueAt: nextReviewDueAt,
-        piaEnabledScopesJson: dedupedScopes,
-        piaZeroTrainingAttested: true,
-        piaHealthSpiExcludedAttested: true,
-        piaHumanGateAttested: true,
-        piaStatus: "ACTIVE",
-      })
-      .returning();
-
-    await tx
-      .update(organizations)
-      .set({
-        orgAiFeaturesEnabled: true,
-        orgUpdatedAt: sql`now()`,
-      })
-      .where(eq(organizations.orgId, orgId));
-
-    await writeAuditLog(tx, {
-      orgId,
-      actorUsrId: ctx.user.id,
-      actorMemId: memId,
-      actorType: "HUMAN",
-      action: "AI_PIA_ACTIVATED",
-      entityTable: "ai_pia_attestations",
-      entityId: inserted.piaId,
-      ouId: ctx.employee?.empOuId ?? null,
-      outcome: "ALLOWED",
-      requestMeta,
-      beforeJson: {
-        org_ai_features_enabled: false,
-      },
-      afterJson: {
-        org_ai_features_enabled: true,
-        pia_reference_code: inserted.piaReferenceCode,
-        pia_dpo_name: inserted.piaDpoName,
-        pia_enabled_scopes: dedupedScopes,
-        pia_next_review_due_at: inserted.piaNextReviewDueAt.toISOString(),
-        summary: `Activated NPC Circular No. 2026-01 PIA ${inserted.piaReferenceCode} (DPO: ${inserted.piaDpoName}) for scopes [${dedupedScopes.join(", ")}] and enabled org_ai_features_enabled.`,
-      },
-    });
-
-    const userNames = new Map<string, string>([[ctx.user.id, ctx.user.name]]);
-    return mapPiaRowToDto(inserted, userNames);
-  });
+  );
 
   return {
     ok: true,
     orgAiFeaturesEnabled: true,
     pia: piaDto,
-    message: `Recorded NPC Circular No. 2026-01 PIA ${piaDto.piaReferenceCode} and enabled Document Quality Pre-Check with mandatory human review.`,
+    message: supersededPreviousPia
+      ? `Updated active PIA to ${piaDto.piaReferenceCode} for scopes [${piaDto.piaEnabledScopes.join(", ")}].`
+      : `Recorded NPC Circular No. 2026-01 PIA ${piaDto.piaReferenceCode} and enabled [${piaDto.piaEnabledScopes.join(", ")}] with mandatory human review.`,
   };
 }
 
@@ -1572,5 +1683,546 @@ export async function decideAiDocumentPrecheck(
       : input.decision === "HUMAN_ACCEPTED"
         ? `Accepted pre-check note for "${outcome.precheck.docTitle}" without altering document status.`
         : `Dismissed AI pre-check suggestion for "${outcome.precheck.docTitle}". Document status remains unchanged.`,
+  };
+}
+
+// =============================================================================
+// 8. POST /api/workspace/ai/explain-guardrail
+// =============================================================================
+
+function mapExplanationRowToDto(
+  row: typeof aiGuardrailExplanations.$inferSelect,
+  userNames: ReadonlyMap<string, string>
+): AiGuardrailExplanationDto {
+  return {
+    aieId: row.aieId,
+    piaId: row.aiePiaId,
+    requestedByUsrId: row.aieRequestedByUsrId,
+    requestedByName:
+      userNames.get(row.aieRequestedByUsrId) ?? "Authorized Operator",
+    requestedByGrpCode: row.aieRequestedByGrpCode,
+    domain: row.aieDomain,
+    guardrailCode: row.aieGuardrailCode,
+    contextFingerprint: row.aieContextFingerprint,
+    providerMode: row.aieProviderMode,
+    modelIdentifier: row.aieModelIdentifier,
+    explanation: row.aieExplanationJson,
+    feedbackStatus: row.aieFeedbackStatus,
+    feedbackByUsrId: row.aieFeedbackByUsrId,
+    feedbackByName: row.aieFeedbackByUsrId
+      ? (userNames.get(row.aieFeedbackByUsrId) ?? "Authorized Reviewer")
+      : null,
+    feedbackAt: row.aieFeedbackAt ? row.aieFeedbackAt.toISOString() : null,
+    feedbackNote: row.aieFeedbackNote,
+    createdAt: row.aieCreatedAt.toISOString(),
+  };
+}
+
+function assertExplainerCallerAuthorized(ctx: VerifiedSessionContext): {
+  readonly orgId: string;
+  readonly memId: string;
+  readonly isGlobalGovernanceViewer: boolean;
+  readonly isPeopleManager: boolean;
+} {
+  const { orgId, memId } = assertTenantAiContext(ctx);
+
+  if (ctx.baseAccessLevel === "PRE_BOARDING") {
+    throw new AuthzError(
+      403,
+      "403_PRE_BOARDING_SANDBOX_ISOLATED",
+      "403 Forbidden (403_PRE_BOARDING_SANDBOX_ISOLATED): Pre-Boarding sessions cannot access the Compliance Guardrail Explainer."
+    );
+  }
+
+  if (
+    ctx.isOwner ||
+    ctx.baseAccessLevel === "PEOPLE_ADMIN"
+  ) {
+    requireAal2(ctx, { forceForAll: true });
+    return {
+      orgId,
+      memId,
+      isGlobalGovernanceViewer:
+        ctx.isOwner || (ctx.baseAccessLevel === "PEOPLE_ADMIN" && ctx.isGlobalScope),
+      isPeopleManager: false,
+    };
+  }
+
+  if (ctx.baseAccessLevel === "PEOPLE_MANAGER") {
+    return {
+      orgId,
+      memId,
+      isGlobalGovernanceViewer: false,
+      isPeopleManager: true,
+    };
+  }
+
+  throw new AuthzError(
+    403,
+    "403_CAPABILITY_REQUIRED",
+    `403 Forbidden (403_CAPABILITY_REQUIRED): Security group ${ctx.roleCode} is not authorized to access the Compliance Guardrail Explainer.`
+  );
+}
+
+export async function explainComplianceGuardrail(
+  ctx: VerifiedSessionContext,
+  input: ExplainGuardrailInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly explanation: AiGuardrailExplanationDto;
+  readonly message: string;
+}> {
+  const { orgId, memId, isPeopleManager } = assertExplainerCallerAuthorized(ctx);
+  const normalizedCode = input.guardrailCode.trim().toUpperCase();
+
+  // Strict PEOPLE_MANAGER domain gating: allow ATTENDANCE_BREAK, PROBATION,
+  // OFFBOARDING_PAYROLL, ACCESS_RBAC, and VAULT_RETENTION strictly for
+  // 403_PEME_HEALTH_SPI_WALL / 403_AI_HEALTH_SPI_FORBIDDEN.
+  if (
+    isPeopleManager &&
+    !isGuardrailAllowedForPeopleManager(input.domain, normalizedCode)
+  ) {
+    throw new ModuleError(
+      403,
+      "403_DOMAIN_OUT_OF_ROLE_SCOPE",
+      `403 Forbidden (403_DOMAIN_OUT_OF_ROLE_SCOPE): People Managers may request explanations for team operations, probation, offboarding/payroll, access boundaries, and the PEME privacy access wall (403_PEME_HEALTH_SPI_WALL) only.`
+    );
+  }
+
+  // Phase 1: Preflight tx — enforce write availability (402/403 before provider!),
+  // active PIA scope COMPLIANCE_EXPLAINER, clinical Health-SPI wall, and read
+  // strictly non-PII tenant policy snapshot.
+  const preflight = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const [[orgRow], [activePia], [defaultShiftPolicy]] = await Promise.all([
+      tx
+        .select({
+          orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled,
+          orgJurisdiction: organizations.orgJurisdiction,
+          orgDefaultTimezone: organizations.orgDefaultTimezone,
+          orgEmailPolicy: organizations.orgEmailPolicy,
+        })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select({
+          piaId: aiPiaAttestations.piaId,
+          piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson,
+        })
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+      tx
+        .select({
+          polName: shiftPolicies.polName,
+          polPromptMode: shiftPolicies.polPromptMode,
+          polMealMinMins: shiftPolicies.polMealMinMins,
+          polMealMaxOffsetMins: shiftPolicies.polMealMaxOffsetMins,
+          polShortBreakMins: shiftPolicies.polShortBreakMins,
+          polShortBreakCount: shiftPolicies.polShortBreakCount,
+        })
+        .from(shiftPolicies)
+        .where(eq(shiftPolicies.polOrgId, orgId))
+        .orderBy(desc(shiftPolicies.polIsDefault), asc(shiftPolicies.polCreatedAt))
+        .limit(1),
+    ]);
+
+    try {
+      assertComplianceExplainerEligible({
+        orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+        hasActivePia: Boolean(activePia),
+        piaEnabledScopes: activePia?.piaEnabledScopesJson ?? [],
+        domain: input.domain,
+        guardrailCode: normalizedCode,
+        questionNote: input.questionNote ?? null,
+      });
+    } catch (err) {
+      toModuleError(err);
+    }
+
+    const tenantPolicyContext: TenantExplainerPolicyContext = {
+      orgJurisdiction: orgRow?.orgJurisdiction ?? "PH",
+      orgDefaultTimezone: orgRow?.orgDefaultTimezone ?? "Asia/Manila",
+      orgEmailPolicy:
+        orgRow?.orgEmailPolicy ?? "PERSONAL_EMAIL_MFA_REQUIRED",
+      shiftPolicyName:
+        defaultShiftPolicy?.polName ?? "Standard Day Shift (09:00–18:00)",
+      mealMinMins: defaultShiftPolicy?.polMealMinMins ?? 60,
+      mealMaxOffsetMins: defaultShiftPolicy?.polMealMaxOffsetMins ?? 300,
+      shortBreakMins: defaultShiftPolicy?.polShortBreakMins ?? 15,
+      shortBreakCount: defaultShiftPolicy?.polShortBreakCount ?? 2,
+      shiftPromptMode: defaultShiftPolicy?.polPromptMode ?? "GUIDED",
+    };
+
+    return {
+      piaId: activePia!.piaId,
+      tenantPolicyContext,
+    };
+  });
+
+  // Phase 2: Execute deterministic or external_zdr provider strictly outside DB tx
+  let generated;
+  try {
+    generated = await runComplianceGuardrailExplainer({
+      domain: input.domain,
+      guardrailCode: normalizedCode,
+      questionNote: input.questionNote ?? null,
+      tenantPolicyContext: preflight.tenantPolicyContext,
+    });
+  } catch (err) {
+    toModuleError(err);
+  }
+
+  // Phase 3: Commit tx — re-verify entitlement writability & active PIA (mid-flight revoke guard),
+  // insert immutable explanation row, and write AI_ASSISTED audit entry (zero PII/SPI).
+  const explanationDto = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const [[orgRow], [latestActivePia]] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select({
+          piaId: aiPiaAttestations.piaId,
+          piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson,
+        })
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+    ]);
+
+    try {
+      assertComplianceExplainerEligible({
+        orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+        hasActivePia: Boolean(latestActivePia),
+        piaEnabledScopes: latestActivePia?.piaEnabledScopesJson ?? [],
+        domain: input.domain,
+        guardrailCode: normalizedCode,
+        questionNote: input.questionNote ?? null,
+      });
+    } catch (err) {
+      toModuleError(err);
+    }
+
+    const [inserted] = await tx
+      .insert(aiGuardrailExplanations)
+      .values({
+        aieOrgId: orgId,
+        aiePiaId: latestActivePia!.piaId,
+        aieRequestedByUsrId: ctx.user.id,
+        aieRequestedByGrpCode: ctx.roleCode,
+        aieDomain: input.domain,
+        aieGuardrailCode: normalizedCode,
+        aieContextFingerprint: generated.contextFingerprint,
+        aieProviderMode: generated.providerMode,
+        aieModelIdentifier: generated.modelIdentifier,
+        aieExplanationJson: generated.explanation,
+        aieFeedbackStatus: "UNREVIEWED",
+      })
+      .returning();
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "AI_ASSISTED",
+      action: "AI_COMPLIANCE_EXPLAINER_RUN",
+      entityTable: "ai_guardrail_explanations",
+      entityId: inserted.aieId,
+      ouId: ctx.employee?.empOuId ?? null,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: null,
+      afterJson: {
+        aie_domain: inserted.aieDomain,
+        aie_guardrail_code: inserted.aieGuardrailCode,
+        aie_context_fingerprint: inserted.aieContextFingerprint,
+        aie_provider_mode: inserted.aieProviderMode,
+        aie_model_identifier: inserted.aieModelIdentifier,
+        aie_pia_id: inserted.aiePiaId,
+        sanitized_question_note: generated.sanitizedQuestionNote,
+        summary: scrubPiiAndStatutoryIds(
+          `Generated compliance guardrail explanation for ${inserted.aieDomain} / ${inserted.aieGuardrailCode} (${inserted.aieProviderMode}).`
+        ),
+      },
+    });
+
+    const userNames = new Map<string, string>([[ctx.user.id, ctx.user.name]]);
+    return mapExplanationRowToDto(inserted, userNames);
+  });
+
+  return {
+    ok: true,
+    explanation: explanationDto,
+    message: `Generated compliance guardrail explanation for ${explanationDto.guardrailCode}. Informational guidance only — not legal advice.`,
+  };
+}
+
+// =============================================================================
+// 9. GET /api/workspace/ai/explanations
+// =============================================================================
+
+export async function listGuardrailExplanations(
+  ctx: VerifiedSessionContext,
+  query: ListExplanationsQuery
+): Promise<{
+  readonly ok: true;
+  readonly orgAiFeaturesEnabled: boolean;
+  readonly explainerEnabled: boolean;
+  readonly explanations: readonly AiGuardrailExplanationDto[];
+}> {
+  const { orgId, isGlobalGovernanceViewer } =
+    assertExplainerCallerAuthorized(ctx);
+
+  return withTenantContext(orgId, async (tx) => {
+    const conditions = [eq(aiGuardrailExplanations.aieOrgId, orgId)];
+    if (query.domain) {
+      conditions.push(eq(aiGuardrailExplanations.aieDomain, query.domain));
+    }
+    if (query.feedbackStatus) {
+      conditions.push(
+        eq(aiGuardrailExplanations.aieFeedbackStatus, query.feedbackStatus)
+      );
+    }
+    if (query.guardrailCode) {
+      conditions.push(
+        eq(
+          aiGuardrailExplanations.aieGuardrailCode,
+          query.guardrailCode.trim().toUpperCase()
+        )
+      );
+    }
+    // Scoped PEOPLE_ADMIN and PEOPLE_MANAGER view strictly their own requests
+    if (!isGlobalGovernanceViewer) {
+      conditions.push(
+        eq(aiGuardrailExplanations.aieRequestedByUsrId, ctx.user.id)
+      );
+    }
+
+    const [[orgRow], [activePia], rows] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select({ piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson })
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+      tx
+        .select()
+        .from(aiGuardrailExplanations)
+        .where(and(...conditions))
+        .orderBy(desc(aiGuardrailExplanations.aieCreatedAt))
+        .limit(query.limit),
+    ]);
+
+    const userIds = Array.from(
+      new Set(
+        rows
+          .flatMap((r) => [r.aieRequestedByUsrId, r.aieFeedbackByUsrId])
+          .filter((id): id is string => typeof id === "string")
+      )
+    );
+    const userNames = new Map<string, string>();
+    if (userIds.length > 0) {
+      const userRows = await tx
+        .select({ id: users.id, name: users.name })
+        .from(users)
+        .where(inArray(users.id, userIds));
+      for (const u of userRows) {
+        userNames.set(u.id, u.name);
+      }
+    }
+
+    const orgAiEnabled = Boolean(orgRow?.orgAiFeaturesEnabled);
+    const explainerEnabled =
+      orgAiEnabled &&
+      Array.isArray(activePia?.piaEnabledScopesJson) &&
+      activePia.piaEnabledScopesJson.includes("COMPLIANCE_EXPLAINER");
+
+    return {
+      ok: true as const,
+      orgAiFeaturesEnabled: orgAiEnabled,
+      explainerEnabled,
+      explanations: rows.map((row) => mapExplanationRowToDto(row, userNames)),
+    };
+  });
+}
+
+// =============================================================================
+// 10. POST /api/workspace/ai/explanations/[aieId]/feedback
+// =============================================================================
+
+export async function submitGuardrailExplanationFeedback(
+  ctx: VerifiedSessionContext,
+  aieId: string,
+  input: SubmitExplanationFeedbackInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly explanation: AiGuardrailExplanationDto;
+  readonly message: string;
+}> {
+  const { orgId, memId, isGlobalGovernanceViewer } =
+    assertExplainerCallerAuthorized(ctx);
+
+  const scrubbedNote = scrubPiiAndStatutoryIds(
+    (input.feedbackNote ?? "").trim()
+  ).trim();
+
+  if (
+    input.feedbackStatus === "FLAGGED_FOR_LEGAL_REVIEW" &&
+    scrubbedNote.length < 8
+  ) {
+    throw new ModuleError(
+      422,
+      "422_FEEDBACK_NOTE_REQUIRED",
+      "422 Unprocessable Entity (422_FEEDBACK_NOTE_REQUIRED): Provide a sanitized review note of at least 8 characters when flagging an explanation for legal counsel review."
+    );
+  }
+
+  const updatedDto = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const lockedRows = await tx.execute(sql`
+      SELECT
+        aie_id,
+        aie_requested_by_usr_id,
+        aie_feedback_status,
+        aie_domain,
+        aie_guardrail_code
+      FROM public.ai_guardrail_explanations
+      WHERE aie_org_id = ${orgId}::uuid
+        AND aie_id = ${aieId}::uuid
+      FOR UPDATE
+    `);
+
+    const locked = (
+      lockedRows as unknown as Array<{
+        aie_id: string;
+        aie_requested_by_usr_id: string;
+        aie_feedback_status: AiExplainerFeedbackStatus;
+        aie_domain: AiGuardrailDomain;
+        aie_guardrail_code: string;
+      }>
+    )[0];
+
+    if (!locked) {
+      throw new ModuleError(
+        404,
+        "404_AI_EXPLANATION_NOT_FOUND",
+        "Requested compliance guardrail explanation could not be found."
+      );
+    }
+
+    if (
+      !isGlobalGovernanceViewer &&
+      locked.aie_requested_by_usr_id !== ctx.user.id
+    ) {
+      throw new ModuleError(
+        403,
+        "403_EXPLANATION_ACCESS_DENIED",
+        "403 Forbidden (403_EXPLANATION_ACCESS_DENIED): Only the explanation requester, an Organization Owner, or Global DPO may record review feedback."
+      );
+    }
+
+    if (locked.aie_feedback_status !== "UNREVIEWED") {
+      throw new ModuleError(
+        409,
+        "409_AI_EXPLANATION_ALREADY_REVIEWED",
+        `409 Conflict (409_AI_EXPLANATION_ALREADY_REVIEWED): Explanation ${locked.aie_id} was already reviewed with status ${locked.aie_feedback_status}.`
+      );
+    }
+
+    const [updated] = await tx
+      .update(aiGuardrailExplanations)
+      .set({
+        aieFeedbackStatus: input.feedbackStatus,
+        aieFeedbackByUsrId: ctx.user.id,
+        aieFeedbackAt: sql`now()`,
+        aieFeedbackNote: scrubbedNote.length > 0 ? scrubbedNote : null,
+      })
+      .where(eq(aiGuardrailExplanations.aieId, locked.aie_id))
+      .returning();
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "HUMAN",
+      action:
+        input.feedbackStatus === "FLAGGED_FOR_LEGAL_REVIEW"
+          ? "AI_EXPLANATION_FLAGGED_FOR_LEGAL_REVIEW"
+          : "AI_EXPLANATION_MARKED_HELPFUL",
+      entityTable: "ai_guardrail_explanations",
+      entityId: updated.aieId,
+      ouId: ctx.employee?.empOuId ?? null,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: {
+        aie_feedback_status: locked.aie_feedback_status,
+      },
+      afterJson: {
+        aie_feedback_status: updated.aieFeedbackStatus,
+        aie_domain: updated.aieDomain,
+        aie_guardrail_code: updated.aieGuardrailCode,
+        aie_feedback_note: updated.aieFeedbackNote,
+        summary: scrubPiiAndStatutoryIds(
+          `Reviewer recorded ${updated.aieFeedbackStatus} on explanation ${updated.aieDomain} / ${updated.aieGuardrailCode}.`
+        ),
+      },
+    });
+
+    const userIds = Array.from(
+      new Set([updated.aieRequestedByUsrId, ctx.user.id])
+    );
+    const userRows = await tx
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(inArray(users.id, userIds));
+    const userNames = new Map(userRows.map((u) => [u.id, u.name]));
+
+    return mapExplanationRowToDto(updated, userNames);
+  });
+
+  return {
+    ok: true,
+    explanation: updatedDto,
+    message:
+      input.feedbackStatus === "FLAGGED_FOR_LEGAL_REVIEW"
+        ? `Flagged ${updatedDto.guardrailCode} explanation for legal counsel review.`
+        : `Marked ${updatedDto.guardrailCode} explanation as helpful.`,
   };
 }

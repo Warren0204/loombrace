@@ -185,6 +185,7 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
   const {
     isLiveMode,
     organization,
+    aiEnabledScopes,
     entitlements,
     employees,
     activeMember,
@@ -479,6 +480,7 @@ export function MeVaultEsignTab({ onNotify }: MeVaultEsignTabProps) {
   const canCheckOwnClarity = (doc: WorkspaceSelfDocument): boolean =>
     isLiveMode &&
     organization.org_ai_features_enabled &&
+    aiEnabledScopes.includes("DOC_OCR_BLUR") &&
     doc.doc_emp_id === activeMember.emp_id &&
     !doc.doc_is_health_spi &&
     doc.doc_type !== "HEALTH_PEME" &&

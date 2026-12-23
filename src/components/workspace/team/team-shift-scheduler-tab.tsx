@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  BookOpenCheck,
   CalendarClock,
   CheckCircle2,
   Clock,
@@ -46,6 +47,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { GuardrailExplainerSheet } from "@/components/workspace/ai/guardrail-explainer-sheet";
 import type { TeamFloorNoticePayload } from "@/components/workspace/team/team-presence-dtr-tab";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
 import {
@@ -105,7 +107,9 @@ export function TeamShiftSchedulerTab({
   onNotify,
 }: TeamShiftSchedulerTabProps) {
   const {
+    isLiveMode,
     organization,
+    aiEnabledScopes,
     shiftPolicy,
     orgUnits,
     employees,
@@ -113,6 +117,12 @@ export function TeamShiftSchedulerTab({
     teamShiftSchedules,
     saveTeamShiftSchedule,
   } = useWorkspaceState();
+  const [explainerOpen, setExplainerOpen] = React.useState(false);
+
+  const explainerEnabled =
+    isLiveMode &&
+    organization.org_ai_features_enabled &&
+    aiEnabledScopes.includes("COMPLIANCE_EXPLAINER");
 
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [draft, setDraft] = React.useState<ShiftEditorDraft | null>(null);
@@ -409,21 +419,37 @@ export function TeamShiftSchedulerTab({
               </p>
             </div>
 
-            {activeMember.teamScopeMode !== "GLOBAL_PREVIEW" && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleTestOutOfTreeSchedule}
-                className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card px-3.5 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
-              >
-                <ShieldAlert className="size-4" aria-hidden="true" />
-                <span>
-                  {activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
-                    ? "Test Out-of-OU Schedule (403)"
-                    : "Test Same-OU Non-Report (403)"}
-                </span>
-              </Button>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {explainerEnabled && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setExplainerOpen(true)}
+                  className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+                >
+                  <BookOpenCheck
+                    className="size-4 text-primary"
+                    aria-hidden="true"
+                  />
+                  <span>Explain Rule</span>
+                </Button>
+              )}
+              {activeMember.teamScopeMode !== "GLOBAL_PREVIEW" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleTestOutOfTreeSchedule}
+                  className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-2 rounded-lg border-status-overbreak-border bg-card px-3.5 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
+                >
+                  <ShieldAlert className="size-4" aria-hidden="true" />
+                  <span>
+                    {activeMember.teamScopeMode === "ASSIGNED_OU_PREVIEW"
+                      ? "Test Out-of-OU Schedule (403)"
+                      : "Test Same-OU Non-Report (403)"}
+                  </span>
+                </Button>
+              )}
+            </div>
           </div>
 
           {outOfTreeAlert && (
@@ -1208,6 +1234,16 @@ export function TeamShiftSchedulerTab({
           )}
         </SheetContent>
       </Sheet>
+
+      {explainerEnabled && (
+        <GuardrailExplainerSheet
+          open={explainerOpen}
+          onOpenChange={setExplainerOpen}
+          initialDomain="ATTENDANCE_BREAK"
+          initialGuardrailCode="403_SEC7_HR_ONLY"
+          managerMode={activeMember.grp_code === "PEOPLE_MANAGER"}
+        />
+      )}
     </div>
   );
 }

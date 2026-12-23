@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   AlertTriangle,
   Archive,
+  BookOpenCheck,
   CalendarClock,
   CheckCircle2,
   FileCheck2,
@@ -46,6 +47,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { GuardrailExplainerSheet } from "@/components/workspace/ai/guardrail-explainer-sheet";
 import type { HrVaultNoticePayload } from "@/components/workspace/hr-vault-panel";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
 import {
@@ -79,6 +81,9 @@ const RETENTION_ORDER: readonly WorkspaceRetentionClass[] = [
 
 export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
   const {
+    isLiveMode,
+    organization,
+    aiEnabledScopes,
     activeMember,
     orgUnits,
     employees,
@@ -87,6 +92,12 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
     toggleDocumentLegalHold,
     disposeExpiredDocument,
   } = useWorkspaceState();
+  const [explainerOpen, setExplainerOpen] = React.useState(false);
+
+  const explainerEnabled =
+    isLiveMode &&
+    organization.org_ai_features_enabled &&
+    aiEnabledScopes.includes("COMPLIANCE_EXPLAINER");
 
   // Separation recalculation preview state
   const [previewEmpId, setPreviewEmpId] = React.useState<string>("emp-010");
@@ -286,16 +297,32 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
         <CardHeader className="border-b border-border pb-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
             <div className="space-y-1">
-              <CardTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
-                <CalendarClock
-                  className="size-4 text-brand-teal"
-                  aria-hidden="true"
-                />
-                <span>
-                  Separation Clock Recalculation Preview (
-                  <code className="font-mono text-sm">emp_separated_at</code>)
-                </span>
-              </CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
+                  <CalendarClock
+                    className="size-4 text-brand-teal"
+                    aria-hidden="true"
+                  />
+                  <h2>
+                    Separation Clock Recalculation Preview (
+                    <code className="font-mono text-sm">emp_separated_at</code>)
+                  </h2>
+                </CardTitle>
+                {explainerEnabled && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setExplainerOpen(true)}
+                    className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+                  >
+                    <BookOpenCheck
+                      className="size-4 text-primary"
+                      aria-hidden="true"
+                    />
+                    <span>Explain Guardrail</span>
+                  </Button>
+                )}
+              </div>
               <CardDescription className="text-xs text-muted-foreground">
                 Preview how separation anchors deterministic 3Y DOLE, 4Y Civil,
                 5Y BIR (year-end), and 20Y SSS clocks relative to reference date{" "}
@@ -967,9 +994,18 @@ export function VaultRetentionTab({ onNotify }: VaultRetentionTabProps) {
         />
         <p className="leading-relaxed">
           All disposal and Legal Hold actions append immutable records to the
-          in-memory HR audit trail and respect assigned OU boundaries.
+          HR audit trail and respect assigned OU boundaries.
         </p>
       </div>
+
+      {explainerEnabled && (
+        <GuardrailExplainerSheet
+          open={explainerOpen}
+          onOpenChange={setExplainerOpen}
+          initialDomain="VAULT_RETENTION"
+          initialGuardrailCode="409_LEGAL_HOLD_ACTIVE"
+        />
+      )}
     </div>
   );
 }

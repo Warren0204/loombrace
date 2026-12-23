@@ -11,7 +11,20 @@
  *   unconditional `HEALTH_PEME` refusal, and deep PII sanitization on response.
  */
 
-import type { AiPrecheckFindingsJson } from "@/db/schema/12-ai-governance";
+import type {
+  AiGuardrailExplanationJson,
+  AiPrecheckFindingsJson,
+} from "@/db/schema/12-ai-governance";
+import {
+  buildDeterministicGuardrailExplanation,
+  COMPLIANCE_LEGAL_DISCLAIMER,
+  ComplianceExplainerError,
+  containsHealthSpiClinicalPayload,
+  sanitizeGuardrailExplanationPayload,
+  scrubPiiAndStatutoryIds,
+  type AiGuardrailDomain,
+  type TenantExplainerPolicyContext,
+} from "@/lib/workspace/ai-compliance-explainer";
 import {
   AiEngineError,
   analyzeDocumentBufferDeterministic,
@@ -52,7 +65,33 @@ export interface AiPrecheckProvider {
 }
 
 const DETERMINISTIC_MODEL_ID = "loombrace-deterministic-ocr-blur-v1";
+const DETERMINISTIC_EXPLAINER_MODEL_ID =
+  "loombrace-deterministic-compliance-explainer-v1";
 const EXTERNAL_ZDR_TIMEOUT_MS = 15_000;
+
+export interface AiComplianceExplainerRequest {
+  readonly domain: AiGuardrailDomain;
+  readonly guardrailCode: string;
+  readonly questionNote?: string | null;
+  readonly referencesHealthSpiClinicalData?: boolean;
+  readonly tenantPolicyContext: TenantExplainerPolicyContext;
+}
+
+export interface AiComplianceExplainerResponse {
+  readonly providerMode: AiProviderMode;
+  readonly modelIdentifier: string;
+  readonly explanation: AiGuardrailExplanationJson;
+  readonly contextFingerprint: string;
+  readonly sanitizedQuestionNote: string | null;
+}
+
+export interface AiExplainerProvider {
+  readonly mode: AiProviderMode;
+  readonly modelIdentifier: string;
+  explainGuardrail(
+    input: AiComplianceExplainerRequest
+  ): Promise<AiComplianceExplainerResponse>;
+}
 
 export function resolveAiProviderMode(): AiProviderMode {
   const raw = (process.env.AI_PROVIDER ?? "deterministic")
@@ -336,4 +375,211 @@ export function createExternalZdrAiProviderForConfig(config: {
   readonly model: string;
 }): AiPrecheckProvider {
   return new ExternalZdrAiProvider(config);
+}
+
+// =============================================================================
+// Governed Compliance Guardrail Explainer Provider (`COMPLIANCE_EXPLAINER`)
+// =============================================================================
+
+function assertNotClinicalHealthSpiForExplainer(
+  input: Pick<
+    AiComplianceExplainerRequest,
+    "guardrailCode" | "questionNote" | "referencesHealthSpiClinicalData"
+  >
+): void {
+  const codeNorm = input.guardrailCode.trim().toUpperCase();
+  if (
+    input.referencesHealthSpiClinicalData === true ||
+    codeNorm === "HEALTH_PEME" ||
+    containsHealthSpiClinicalPayload(input.questionNote ?? "")
+  ) {
+    throw new ComplianceExplainerError(
+      403,
+      "403_AI_HEALTH_SPI_FORBIDDEN",
+      "403 Forbidden (403_AI_HEALTH_SPI_FORBIDDEN): Clinical PEME results and medical diagnoses are permanently excluded from AI processing or external transmission."
+    );
+  }
+}
+
+class DeterministicComplianceExplainerProvider implements AiExplainerProvider {
+  readonly mode: AiProviderMode = "deterministic";
+  readonly modelIdentifier = DETERMINISTIC_EXPLAINER_MODEL_ID;
+
+  async explainGuardrail(
+    input: AiComplianceExplainerRequest
+  ): Promise<AiComplianceExplainerResponse> {
+    assertNotClinicalHealthSpiForExplainer(input);
+    const result = buildDeterministicGuardrailExplanation({
+      domain: input.domain,
+      guardrailCode: input.guardrailCode,
+      questionNote: input.questionNote,
+      tenantPolicyContext: input.tenantPolicyContext,
+    });
+    return {
+      providerMode: "deterministic",
+      modelIdentifier: this.modelIdentifier,
+      ...result,
+    };
+  }
+}
+
+class ExternalZdrComplianceExplainerProvider implements AiExplainerProvider {
+  readonly mode: AiProviderMode = "external_zdr";
+  readonly modelIdentifier: string;
+  private readonly endpointUrl: string;
+  private readonly apiKey: string;
+
+  constructor(config?: {
+    readonly endpoint?: string;
+    readonly apiKey?: string;
+    readonly model?: string;
+  }) {
+    const rawEndpoint = config?.endpoint ?? process.env.AI_API_ENDPOINT ?? "";
+    const rawKey = (config?.apiKey ?? process.env.AI_API_KEY ?? "").trim();
+    const rawModel = (config?.model ?? process.env.AI_MODEL ?? "").trim();
+
+    const validated = validateAiApiEndpoint(rawEndpoint);
+    if (!rawKey || rawKey.startsWith("change_me_")) {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_MISCONFIGURED",
+        "AI_API_KEY must be configured before using AI_PROVIDER=external_zdr."
+      );
+    }
+    if (!rawModel) {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_MISCONFIGURED",
+        "AI_MODEL must be configured before using AI_PROVIDER=external_zdr."
+      );
+    }
+
+    this.endpointUrl = validated.normalizedUrl;
+    this.apiKey = rawKey;
+    this.modelIdentifier = rawModel.slice(0, 100);
+  }
+
+  async explainGuardrail(
+    input: AiComplianceExplainerRequest
+  ): Promise<AiComplianceExplainerResponse> {
+    // Hard-refuse clinical Health-SPI content before any outbound HTTP call
+    assertNotClinicalHealthSpiForExplainer(input);
+
+    const baseline = buildDeterministicGuardrailExplanation({
+      domain: input.domain,
+      guardrailCode: input.guardrailCode,
+      questionNote: input.questionNote,
+      tenantPolicyContext: input.tenantPolicyContext,
+    });
+
+    const outboundQuestion = input.questionNote
+      ? scrubPiiAndStatutoryIds(input.questionNote.trim()).slice(0, 600)
+      : null;
+
+    let response: Response;
+    try {
+      response = await fetch(this.endpointUrl, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-Data-Retention": "none",
+          "X-No-Training": "true",
+          "X-Zero-Data-Retention": "true",
+        },
+        body: JSON.stringify({
+          model: this.modelIdentifier,
+          task: "compliance_guardrail_explainer",
+          domain: input.domain,
+          guardrailCode: input.guardrailCode.trim().toUpperCase(),
+          sanitizedQuestionNote: outboundQuestion,
+          tenantPolicyContext: input.tenantPolicyContext,
+          zeroDataRetention: true,
+          noTraining: true,
+        }),
+        signal: AbortSignal.timeout(EXTERNAL_ZDR_TIMEOUT_MS),
+      });
+    } catch {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_UNAVAILABLE",
+        "External zero-data-retention AI endpoint timed out or could not be reached within 15 seconds."
+      );
+    }
+
+    if (!response.ok) {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_ERROR",
+        `External zero-data-retention AI endpoint returned HTTP ${response.status}.`
+      );
+    }
+
+    const payload = (await response.json().catch(() => ({}))) as {
+      readonly plainLanguageSummary?: unknown;
+      readonly whyBlockedOrFlagged?: unknown;
+      readonly compliantNextSteps?: unknown;
+      readonly escalationNote?: unknown;
+    };
+
+    const mergedRaw: AiGuardrailExplanationJson = {
+      ...baseline.explanation,
+      plainLanguageSummary:
+        typeof payload.plainLanguageSummary === "string" &&
+        payload.plainLanguageSummary.trim().length > 0
+          ? payload.plainLanguageSummary.trim()
+          : baseline.explanation.plainLanguageSummary,
+      whyBlockedOrFlagged:
+        typeof payload.whyBlockedOrFlagged === "string" &&
+        payload.whyBlockedOrFlagged.trim().length > 0
+          ? payload.whyBlockedOrFlagged.trim()
+          : baseline.explanation.whyBlockedOrFlagged,
+      compliantNextSteps: Array.isArray(payload.compliantNextSteps)
+        ? payload.compliantNextSteps
+            .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+            .slice(0, 8)
+            .concat(
+              payload.compliantNextSteps.length > 0
+                ? []
+                : baseline.explanation.compliantNextSteps
+            )
+        : baseline.explanation.compliantNextSteps,
+      escalationNote:
+        typeof payload.escalationNote === "string" &&
+        payload.escalationNote.trim().length > 0
+          ? payload.escalationNote.trim()
+          : baseline.explanation.escalationNote,
+      legalDisclaimer: COMPLIANCE_LEGAL_DISCLAIMER,
+      zeroRawPiiGuarantee: true,
+    };
+
+    return {
+      providerMode: "external_zdr",
+      modelIdentifier: this.modelIdentifier,
+      explanation: sanitizeGuardrailExplanationPayload(mergedRaw),
+      contextFingerprint: baseline.contextFingerprint,
+      sanitizedQuestionNote: baseline.sanitizedQuestionNote,
+    };
+  }
+}
+
+export function createExternalZdrExplainerForConfig(config: {
+  readonly endpoint: string;
+  readonly apiKey: string;
+  readonly model: string;
+}): AiExplainerProvider {
+  return new ExternalZdrComplianceExplainerProvider(config);
+}
+
+export async function runComplianceGuardrailExplainer(
+  input: AiComplianceExplainerRequest,
+  overrideMode?: AiProviderMode
+): Promise<AiComplianceExplainerResponse> {
+  const mode = overrideMode ?? resolveAiProviderMode();
+  const provider: AiExplainerProvider =
+    mode === "external_zdr"
+      ? new ExternalZdrComplianceExplainerProvider()
+      : new DeterministicComplianceExplainerProvider();
+  return provider.explainGuardrail(input);
 }

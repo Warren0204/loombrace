@@ -50,6 +50,13 @@
       "when": 1797938828264,
       "tag": "0006_kind_pet_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797996129724,
+      "tag": "0007_sour_expediter",
+      "breakpoints": true
     }
   ]
 }

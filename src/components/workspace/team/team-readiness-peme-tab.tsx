@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  BookOpenCheck,
   CalendarClock,
   CheckCircle2,
   Clock,
@@ -34,6 +35,7 @@ import {
   ProgressLabel,
   ProgressValue,
 } from "@/components/ui/progress";
+import { GuardrailExplainerSheet } from "@/components/workspace/ai/guardrail-explainer-sheet";
 import type { TeamFloorNoticePayload } from "@/components/workspace/team/team-presence-dtr-tab";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
 import type { ItSeatReadinessStatus } from "@/lib/fixtures/workspace-team";
@@ -76,10 +78,23 @@ const IT_SEAT_META: Record<
 };
 
 export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
-  const { orgUnits, employees, activeMember, onboardingReadiness } =
-    useWorkspaceState();
+  const {
+    isLiveMode,
+    organization,
+    aiEnabledScopes,
+    orgUnits,
+    employees,
+    activeMember,
+    onboardingReadiness,
+  } = useWorkspaceState();
 
   const [pemeDialogOpen, setPemeDialogOpen] = React.useState(false);
+  const [explainerOpen, setExplainerOpen] = React.useState(false);
+
+  const explainerEnabled =
+    isLiveMode &&
+    organization.org_ai_features_enabled &&
+    aiEnabledScopes.includes("COMPLIANCE_EXPLAINER");
 
   const unitById = React.useMemo(
     () => new Map(orgUnits.map((unit) => [unit.ou_id, unit])),
@@ -181,7 +196,22 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
           </div>
         </div>
 
-        <Dialog open={pemeDialogOpen} onOpenChange={handlePemeDialogChange}>
+        <div className="flex flex-wrap gap-2">
+          {explainerEnabled && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setExplainerOpen(true)}
+              className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+            >
+              <BookOpenCheck
+                className="size-4 text-primary"
+                aria-hidden="true"
+              />
+              <span>Explain Rule</span>
+            </Button>
+          )}
+          <Dialog open={pemeDialogOpen} onOpenChange={handlePemeDialogChange}>
           <DialogTrigger
             render={
               <Button
@@ -228,6 +258,7 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
             </p>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       {/* Non-SPI Day-1 Readiness List */}
@@ -423,6 +454,16 @@ export function TeamReadinessPemeTab({ onNotify }: TeamReadinessPemeTabProps) {
           )}
         </CardContent>
       </Card>
+
+      {explainerEnabled && (
+        <GuardrailExplainerSheet
+          open={explainerOpen}
+          onOpenChange={setExplainerOpen}
+          initialDomain="VAULT_RETENTION"
+          initialGuardrailCode="403_PEME_HEALTH_SPI_WALL"
+          managerMode={activeMember.grp_code === "PEOPLE_MANAGER"}
+        />
+      )}
     </div>
   );
 }

@@ -385,9 +385,14 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       page,
       "375px ORG_OWNER /compliance AI Governance"
     );
+    await expect(
+      page.getByText(/Compliance Guardrail Explainer/i).first()
+    ).toBeVisible();
+    await expect(page.locator("#ai-pia-scope-ocr")).not.toBeChecked();
+    await expect(page.locator("#ai-pia-scope-explainer")).not.toBeChecked();
     await assertPrimaryTouchTarget(
       page.getByRole("button", {
-        name: /Record PIA & Enable Document Pre-Check/i,
+        name: /Record PIA & Enable Selected AI Scopes/i,
       }),
       "375px /compliance Record PIA CTA"
     );
@@ -405,6 +410,7 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       "/api/workspace/offboarding/state?view=hr",
       "/api/workspace/ai/governance",
       "/api/workspace/ai/prechecks",
+      "/api/workspace/ai/explanations",
     ] as const) {
       const res = await page.request.get(endpoint);
       expect(res.status()).toBe(200);
