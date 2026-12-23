@@ -1,13 +1,19 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { users } from "@/db/schema/01-auth";
 import { organizations } from "@/db/schema/02-tenant-billing";
 import { employees, orgUnits } from "@/db/schema/03-identity-org";
 import { employeeDocuments } from "@/db/schema/04-vault-esign";
-import { shiftPolicies } from "@/db/schema/05-attendance";
+import { attendanceLogs, breakLogs, shiftPolicies } from "@/db/schema/05-attendance";
 import {
+  employeeEvaluations,
+  probationPlans,
+} from "@/db/schema/06-probation-compliance";
+import {
+  aiAnomalyDigests,
   aiDocumentPrechecks,
   aiGuardrailExplanations,
   aiPiaAttestations,
+  type AiAnomalyDigestJson,
   type AiGuardrailExplanationJson,
   type AiPrecheckFindingsJson,
 } from "@/db/schema/12-ai-governance";
@@ -23,10 +29,22 @@ import {
 import {
   getAiProvider,
   resolveAiProviderMode,
+  runAnomalyDigestGenerator,
   runComplianceGuardrailExplainer,
   type AiProviderMode,
 } from "@/lib/providers/ai";
 import { computeSha256Hex, getStorageProvider } from "@/lib/providers/storage";
+import {
+  addCalendarDaysIso,
+  AnomalyDigestError,
+  assertAnomalyDigestEligible,
+  type AiAnomalyDigestScope,
+  type AiAnomalyDigestStatus,
+  type AttendanceLogDigestInput,
+  type BreakOverbreakDigestInput,
+  type ProbationMilestoneDigestInput,
+  type ProbationPlanDigestInput,
+} from "@/lib/workspace/ai-anomaly-digest";
 import {
   assertComplianceExplainerEligible,
   ComplianceExplainerError,
@@ -46,15 +64,21 @@ import {
   type AiSuggestedDocStatus,
 } from "@/lib/workspace/ai-ocr-engine";
 import { assertTenantEntitlementWritable } from "@/modules/billing/entitlements";
-import { writeAuditLog } from "@/modules/compliance/audit-outbox";
+import {
+  enqueueOutboxJob,
+  writeAuditLog,
+} from "@/modules/compliance/audit-outbox";
 import {
   ModuleError,
   type TrustedRequestMeta,
 } from "@/modules/shared/http";
 import type {
   ActivateAiPiaInput,
+  DecideAnomalyDigestInput,
   DecidePrecheckInput,
   ExplainGuardrailInput,
+  GenerateAnomalyDigestInput,
+  ListAnomalyDigestsQuery,
   ListExplanationsQuery,
   ListPrechecksQuery,
   RevokeAiPiaInput,
@@ -109,6 +133,38 @@ export interface AiExplainerStatsDto {
   readonly unreviewed: number;
 }
 
+export interface AiDigestStatsDto {
+  readonly total: number;
+  readonly draft: number;
+  readonly approvedDispatched: number;
+  readonly dismissed: number;
+}
+
+export interface AiAnomalyDigestDto {
+  readonly aidId: string;
+  readonly piaId: string;
+  readonly ouId: string | null;
+  readonly ouName: string;
+  readonly scope: AiAnomalyDigestScope;
+  readonly windowStartDate: string;
+  readonly windowEndDate: string;
+  readonly providerMode: string;
+  readonly modelIdentifier: string;
+  readonly inputFingerprint: string;
+  readonly totalAnomalies: number;
+  readonly highSeverityCount: number;
+  readonly digest: AiAnomalyDigestJson;
+  readonly status: AiAnomalyDigestStatus;
+  readonly requestedByUsrId: string;
+  readonly requestedByName: string;
+  readonly reviewedByUsrId: string | null;
+  readonly reviewedByName: string | null;
+  readonly reviewedAt: string | null;
+  readonly reviewNote: string | null;
+  readonly dispatchedOutboxJobId: string | null;
+  readonly createdAt: string;
+}
+
 export interface AiGuardrailExplanationDto {
   readonly aieId: string;
   readonly piaId: string;
@@ -140,6 +196,7 @@ export interface AiGovernanceStateDto {
   readonly scopeCatalog: readonly AiScopeCatalogEntryDto[];
   readonly telemetry: AiGovernanceTelemetryDto;
   readonly explainerStats: AiExplainerStatsDto;
+  readonly digestStats: AiDigestStatsDto;
 }
 
 export interface AiDocumentPrecheckDto {
@@ -187,10 +244,10 @@ export const AI_SCOPE_CATALOG: readonly AiScopeCatalogEntryDto[] = [
   },
   {
     scope: "ANOMALY_DIGEST",
-    label: "Audit & Security Anomaly Digest",
+    label: "Probation & Attendance Anomaly Digests",
     description:
-      "Summarized DPO triage digests over append-only security and access events.",
-    availability: "UNAVAILABLE",
+      "Advisory, zero-SPI HR triage digests summarizing active probation deadlines, unsigned Day-1 criteria, break overbreak clusters, unclosed shifts, DTR backlogs, and NSD fatigue windows.",
+    availability: "AVAILABLE",
   },
   {
     scope: "HANDBOOK_RAG",
@@ -325,6 +382,9 @@ function toModuleError(err: unknown): never {
   if (err instanceof ComplianceExplainerError) {
     throw new ModuleError(err.httpStatus, err.code, err.message);
   }
+  if (err instanceof AnomalyDigestError) {
+    throw new ModuleError(err.httpStatus, err.code, err.message);
+  }
   throw err;
 }
 
@@ -359,32 +419,39 @@ export async function getAiGovernanceState(
   requireAal2(ctx, { forceForAll: true });
 
   return withTenantContext(orgId, async (tx) => {
-    const [[orgRow], piaRows, telemetryRows, explainerRows] = await Promise.all([
-      tx
-        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
-        .from(organizations)
-        .where(eq(organizations.orgId, orgId))
-        .limit(1),
-      tx
-        .select()
-        .from(aiPiaAttestations)
-        .where(eq(aiPiaAttestations.piaOrgId, orgId))
-        .orderBy(desc(aiPiaAttestations.piaCreatedAt))
-        .limit(20),
-      tx
-        .select({
-          decision: aiDocumentPrechecks.aipDecision,
-          grade: aiDocumentPrechecks.aipQualityGrade,
-        })
-        .from(aiDocumentPrechecks)
-        .where(eq(aiDocumentPrechecks.aipOrgId, orgId)),
-      tx
-        .select({
-          feedbackStatus: aiGuardrailExplanations.aieFeedbackStatus,
-        })
-        .from(aiGuardrailExplanations)
-        .where(eq(aiGuardrailExplanations.aieOrgId, orgId)),
-    ]);
+    const [[orgRow], piaRows, telemetryRows, explainerRows, digestRows] =
+      await Promise.all([
+        tx
+          .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+          .from(organizations)
+          .where(eq(organizations.orgId, orgId))
+          .limit(1),
+        tx
+          .select()
+          .from(aiPiaAttestations)
+          .where(eq(aiPiaAttestations.piaOrgId, orgId))
+          .orderBy(desc(aiPiaAttestations.piaCreatedAt))
+          .limit(20),
+        tx
+          .select({
+            decision: aiDocumentPrechecks.aipDecision,
+            grade: aiDocumentPrechecks.aipQualityGrade,
+          })
+          .from(aiDocumentPrechecks)
+          .where(eq(aiDocumentPrechecks.aipOrgId, orgId)),
+        tx
+          .select({
+            feedbackStatus: aiGuardrailExplanations.aieFeedbackStatus,
+          })
+          .from(aiGuardrailExplanations)
+          .where(eq(aiGuardrailExplanations.aieOrgId, orgId)),
+        tx
+          .select({
+            status: aiAnomalyDigests.aidStatus,
+          })
+          .from(aiAnomalyDigests)
+          .where(eq(aiAnomalyDigests.aidOrgId, orgId)),
+      ]);
 
     const userIds = Array.from(
       new Set(
@@ -439,6 +506,16 @@ export async function getAiGovernanceState(
       else unreviewedCount += 1;
     }
 
+    let draftDigestCount = 0;
+    let approvedDigestCount = 0;
+    let dismissedDigestCount = 0;
+
+    for (const row of digestRows) {
+      if (row.status === "DRAFT") draftDigestCount += 1;
+      else if (row.status === "APPROVED_DISPATCHED") approvedDigestCount += 1;
+      else if (row.status === "DISMISSED") dismissedDigestCount += 1;
+    }
+
     const orgAiEnabled = Boolean(orgRow?.orgAiFeaturesEnabled);
     const activeScopes =
       orgAiEnabled && activePia ? activePia.piaEnabledScopes : [];
@@ -468,6 +545,12 @@ export async function getAiGovernanceState(
         helpful: helpfulCount,
         flaggedForLegalReview: flaggedForLegalReviewCount,
         unreviewed: unreviewedCount,
+      },
+      digestStats: {
+        total: digestRows.length,
+        draft: draftDigestCount,
+        approvedDispatched: approvedDigestCount,
+        dismissed: dismissedDigestCount,
       },
     };
   });
@@ -509,7 +592,7 @@ export async function activateAiPia(
     throw new ModuleError(
       422,
       "422_UNSUPPORTED_AI_SCOPE",
-      `422 Unprocessable Entity (422_UNSUPPORTED_AI_SCOPE): Scope(s) ${unsupportedScopes.join(", ")} are not yet enabled. Only DOC_OCR_BLUR and COMPLIANCE_EXPLAINER may be activated.`
+      `422 Unprocessable Entity (422_UNSUPPORTED_AI_SCOPE): Scope(s) ${unsupportedScopes.join(", ")} are not yet enabled. Only DOC_OCR_BLUR, COMPLIANCE_EXPLAINER, and ANOMALY_DIGEST may be activated.`
     );
   }
 
@@ -2224,5 +2307,942 @@ export async function submitGuardrailExplanationFeedback(
       input.feedbackStatus === "FLAGGED_FOR_LEGAL_REVIEW"
         ? `Flagged ${updatedDto.guardrailCode} explanation for legal counsel review.`
         : `Marked ${updatedDto.guardrailCode} explanation as helpful.`,
+  };
+}
+
+// =============================================================================
+// 11. POST /api/workspace/ai/digests/generate (`ANOMALY_DIGEST`)
+// =============================================================================
+
+function formatPgDateOnly(raw: Date | string): string {
+  if (raw instanceof Date) {
+    return raw.toISOString().slice(0, 10);
+  }
+  return String(raw).slice(0, 10);
+}
+
+function assertAnomalyDigestCallerAuthorized(ctx: VerifiedSessionContext): {
+  readonly orgId: string;
+  readonly memId: string;
+  readonly isGlobalHr: boolean;
+} {
+  const { orgId, memId } = assertTenantAiContext(ctx);
+
+  if (ctx.baseAccessLevel === "PRE_BOARDING") {
+    throw new AuthzError(
+      403,
+      "403_PRE_BOARDING_SANDBOX_ISOLATED",
+      "403 Forbidden (403_PRE_BOARDING_SANDBOX_ISOLATED): Pre-Boarding sessions cannot access probation or attendance anomaly digests."
+    );
+  }
+
+  if (ctx.isOwner || ctx.baseAccessLevel === "PEOPLE_ADMIN") {
+    requireAal2(ctx, { forceForAll: true });
+    return {
+      orgId,
+      memId,
+      isGlobalHr:
+        ctx.isOwner ||
+        (ctx.baseAccessLevel === "PEOPLE_ADMIN" && ctx.isGlobalScope),
+    };
+  }
+
+  throw new AuthzError(
+    403,
+    "403_CAPABILITY_REQUIRED",
+    `403 Forbidden (403_CAPABILITY_REQUIRED): Anomaly digests are restricted to ORG_OWNER and PEOPLE_ADMIN with AAL2 MFA. Current role ${ctx.roleCode} is not authorized.`
+  );
+}
+
+function mapAnomalyDigestRowToDto(
+  row: typeof aiAnomalyDigests.$inferSelect,
+  ouNameById: ReadonlyMap<string, string>,
+  userNames: ReadonlyMap<string, string>
+): AiAnomalyDigestDto {
+  return {
+    aidId: row.aidId,
+    piaId: row.aidPiaId,
+    ouId: row.aidOuId,
+    ouName: row.aidOuId
+      ? (ouNameById.get(row.aidOuId) ?? "Scoped Organization Unit")
+      : "Company-Wide (All OUs)",
+    scope: row.aidScope,
+    windowStartDate: formatPgDateOnly(row.aidWindowStartDate),
+    windowEndDate: formatPgDateOnly(row.aidWindowEndDate),
+    providerMode: row.aidProviderMode,
+    modelIdentifier: row.aidModelIdentifier,
+    inputFingerprint: row.aidInputFingerprint,
+    totalAnomalies: row.aidTotalAnomalies,
+    highSeverityCount: row.aidHighSeverityCount,
+    digest: row.aidDigestJson,
+    status: row.aidStatus,
+    requestedByUsrId: row.aidRequestedByUsrId,
+    requestedByName:
+      userNames.get(row.aidRequestedByUsrId) ?? "Authorized Operator",
+    reviewedByUsrId: row.aidReviewedByUsrId,
+    reviewedByName: row.aidReviewedByUsrId
+      ? (userNames.get(row.aidReviewedByUsrId) ?? "Authorized Reviewer")
+      : null,
+    reviewedAt: row.aidReviewedAt ? row.aidReviewedAt.toISOString() : null,
+    reviewNote: row.aidReviewNote,
+    dispatchedOutboxJobId: row.aidDispatchedOutboxJobId,
+    createdAt: row.aidCreatedAt.toISOString(),
+  };
+}
+
+export async function generateAnomalyDigest(
+  ctx: VerifiedSessionContext,
+  input: GenerateAnomalyDigestInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly digest: AiAnomalyDigestDto;
+  readonly message: string;
+}> {
+  const { orgId, memId, isGlobalHr } = assertAnomalyDigestCallerAuthorized(ctx);
+
+  const referenceNow = new Date();
+  const referenceNowIsoUtc = referenceNow.toISOString();
+  const referenceDateIso = referenceNowIsoUtc.slice(0, 10);
+
+  let windowStartDate: string;
+  let windowEndDate: string;
+  if (input.windowStartDate && input.windowEndDate) {
+    windowStartDate = input.windowStartDate;
+    windowEndDate = input.windowEndDate;
+  } else if (input.windowStartDate || input.windowEndDate) {
+    throw new ModuleError(
+      422,
+      "422_INVALID_DIGEST_WINDOW",
+      "422 Unprocessable Entity (422_INVALID_DIGEST_WINDOW): Specify both windowStartDate and windowEndDate, or use windowDays."
+    );
+  } else {
+    const rollingDays = input.windowDays ?? 14;
+    windowEndDate = referenceDateIso;
+    windowStartDate = addCalendarDaysIso(referenceDateIso, -(rollingDays - 1));
+  }
+
+  const targetOuId = input.ouId ?? null;
+
+  // Phase 1: Preflight tx — enforce writability, OU subtree boundary, PIA scope,
+  // and read strictly non-PII / zero-SPI operational projections (ZERO employee_documents).
+  const preflight = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const [[orgRow], [activePia], unitRows] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select({
+          piaId: aiPiaAttestations.piaId,
+          piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson,
+        })
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+      tx
+        .select({
+          ouId: orgUnits.ouId,
+          ouName: orgUnits.ouName,
+          ouMaterializedPath: orgUnits.ouMaterializedPath,
+        })
+        .from(orgUnits)
+        .where(eq(orgUnits.ouOrgId, orgId)),
+    ]);
+
+    const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
+    const ouNameById = new Map(unitRows.map((u) => [u.ouId, u.ouName]));
+
+    let ouScopeLabel = "Company-Wide (All Organization Units)";
+    let allowedOuIds: string[];
+
+    if (!isGlobalHr) {
+      if (!targetOuId) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Scoped HR administrators must specify an assigned organization unit (company-wide digests require ORG_OWNER or Global PEOPLE_ADMIN)."
+        );
+      }
+      const targetUnit = unitById.get(targetOuId);
+      if (!targetUnit) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Target organization unit was not found inside your delegated scope."
+        );
+      }
+      assertOuScope(ctx, targetUnit.ouMaterializedPath);
+      ouScopeLabel = `${targetUnit.ouName} (Subtree)`;
+      allowedOuIds = unitRows
+        .filter((u) =>
+          u.ouMaterializedPath.startsWith(targetUnit.ouMaterializedPath)
+        )
+        .map((u) => u.ouId);
+    } else if (targetOuId) {
+      const targetUnit = unitById.get(targetOuId);
+      if (!targetUnit) {
+        throw new ModuleError(
+          404,
+          "404_OU_NOT_FOUND",
+          "Target organization unit could not be found in this organization."
+        );
+      }
+      ouScopeLabel = `${targetUnit.ouName} (Subtree)`;
+      allowedOuIds = unitRows
+        .filter((u) =>
+          u.ouMaterializedPath.startsWith(targetUnit.ouMaterializedPath)
+        )
+        .map((u) => u.ouId);
+    } else {
+      allowedOuIds = unitRows.map((u) => u.ouId);
+    }
+
+    try {
+      assertAnomalyDigestEligible({
+        orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+        hasActivePia: Boolean(activePia),
+        piaEnabledScopes: activePia?.piaEnabledScopesJson ?? [],
+        windowStartDate,
+        windowEndDate,
+      });
+    } catch (err) {
+      toModuleError(err);
+    }
+
+    // Query strictly active, non-separated employee probation plans (zero PII/SPI)
+    let probationInputs: ProbationPlanDigestInput[] = [];
+    if (
+      allowedOuIds.length > 0 &&
+      (input.scope === "ALL" || input.scope === "PROBATION")
+    ) {
+      const planRows = await tx
+        .select({
+          pplId: probationPlans.pplId,
+          pplOuId: probationPlans.pplOuId,
+          pplActualStartDate: probationPlans.pplActualStartDate,
+          pplCeilingDays: probationPlans.pplCeilingDays,
+          pplCeilingEndDate: probationPlans.pplCeilingEndDate,
+          pplExtendedEndDate: probationPlans.pplExtendedEndDate,
+          pplSignedEsgId: probationPlans.pplSignedEsgId,
+          pplFinalOutcome: probationPlans.pplFinalOutcome,
+          empCode: employees.empCode,
+          empLifecycleStatus: employees.empLifecycleStatus,
+          empSeparatedAt: employees.empSeparatedAt,
+          ouName: orgUnits.ouName,
+        })
+        .from(probationPlans)
+        .innerJoin(
+          employees,
+          and(
+            eq(employees.empId, probationPlans.pplEmpId),
+            eq(employees.empOrgId, orgId)
+          )
+        )
+        .innerJoin(
+          orgUnits,
+          and(
+            eq(orgUnits.ouId, probationPlans.pplOuId),
+            eq(orgUnits.ouOrgId, orgId)
+          )
+        )
+        .where(
+          and(
+            eq(probationPlans.pplOrgId, orgId),
+            inArray(probationPlans.pplOuId, allowedOuIds),
+            eq(employees.empLifecycleStatus, "ACTIVE"),
+            isNull(employees.empSeparatedAt)
+          )
+        );
+
+      const planIds = planRows.map((p) => p.pplId);
+      const milestonesByPlan = new Map<string, ProbationMilestoneDigestInput[]>();
+
+      if (planIds.length > 0) {
+        const evalRows = await tx
+          .select({
+            evlId: employeeEvaluations.evlId,
+            evlPplId: employeeEvaluations.evlPplId,
+            evlDayOffset: employeeEvaluations.evlDayOffset,
+            evlDueDate: employeeEvaluations.evlDueDate,
+            evlMilestoneType: employeeEvaluations.evlMilestoneType,
+            evlTitle: employeeEvaluations.evlTitle,
+            evlSubmittedAt: employeeEvaluations.evlSubmittedAt,
+            evlFinalizedAt: employeeEvaluations.evlFinalizedAt,
+            evlFinalOutcome: employeeEvaluations.evlFinalOutcome,
+          })
+          .from(employeeEvaluations)
+          .where(
+            and(
+              eq(employeeEvaluations.evlOrgId, orgId),
+              inArray(employeeEvaluations.evlPplId, planIds)
+            )
+          );
+
+        for (const ev of evalRows) {
+          const bucket = milestonesByPlan.get(ev.evlPplId) ?? [];
+          bucket.push({
+            evlId: ev.evlId,
+            evlDayOffset: ev.evlDayOffset,
+            evlDueDate: formatPgDateOnly(ev.evlDueDate),
+            evlMilestoneType: ev.evlMilestoneType,
+            evlTitle: ev.evlTitle,
+            isCompleted:
+              ev.evlFinalizedAt !== null ||
+              ev.evlSubmittedAt !== null ||
+              ev.evlFinalOutcome !== null,
+          });
+          milestonesByPlan.set(ev.evlPplId, bucket);
+        }
+      }
+
+      probationInputs = planRows.map((p) => ({
+        pplId: p.pplId,
+        empCode: p.empCode,
+        empLifecycleStatus: p.empLifecycleStatus,
+        empSeparatedAt: p.empSeparatedAt ? p.empSeparatedAt.toISOString() : null,
+        ouId: p.pplOuId,
+        ouName: p.ouName,
+        actualStartDate: formatPgDateOnly(p.pplActualStartDate),
+        ceilingDays: p.pplCeilingDays,
+        ceilingEndDate: formatPgDateOnly(p.pplCeilingEndDate),
+        extendedEndDate: p.pplExtendedEndDate
+          ? formatPgDateOnly(p.pplExtendedEndDate)
+          : null,
+        hasSignedDay1Envelope: p.pplSignedEsgId !== null,
+        finalOutcome: p.pplFinalOutcome,
+        milestones: milestonesByPlan.get(p.pplId) ?? [],
+      }));
+    }
+
+    // Query strictly active, non-separated, attendance-tracked staff logs
+    // (ZERO employee_documents, ZERO attExceptionNotes, ZERO brkSec7ExceptionReason)
+    let attendanceInputs: AttendanceLogDigestInput[] = [];
+    if (
+      allowedOuIds.length > 0 &&
+      (input.scope === "ALL" || input.scope === "ATTENDANCE")
+    ) {
+      const attRows = await tx
+        .select({
+          attId: attendanceLogs.attId,
+          attOuId: attendanceLogs.attOuId,
+          attShiftDate: attendanceLogs.attShiftDate,
+          attPresenceStatus: attendanceLogs.attPresenceStatus,
+          attClockInAt: attendanceLogs.attClockInAt,
+          attClockOutAt: attendanceLogs.attClockOutAt,
+          attNsdPayableMins: attendanceLogs.attNsdPayableMins,
+          attOverbreakMins: attendanceLogs.attOverbreakMins,
+          attExceptionFlag: attendanceLogs.attExceptionFlag,
+          attExceptionStatus: attendanceLogs.attExceptionStatus,
+          attResolvedAt: attendanceLogs.attResolvedAt,
+          attUpdatedAt: attendanceLogs.attUpdatedAt,
+          empCode: employees.empCode,
+          empLifecycleStatus: employees.empLifecycleStatus,
+          empSeparatedAt: employees.empSeparatedAt,
+          empIsAttendanceTracked: employees.empIsAttendanceTracked,
+          ouName: orgUnits.ouName,
+        })
+        .from(attendanceLogs)
+        .innerJoin(
+          employees,
+          and(
+            eq(employees.empId, attendanceLogs.attEmpId),
+            eq(employees.empOrgId, orgId)
+          )
+        )
+        .innerJoin(
+          orgUnits,
+          and(
+            eq(orgUnits.ouId, attendanceLogs.attOuId),
+            eq(orgUnits.ouOrgId, orgId)
+          )
+        )
+        .where(
+          and(
+            eq(attendanceLogs.attOrgId, orgId),
+            inArray(attendanceLogs.attOuId, allowedOuIds),
+            eq(employees.empLifecycleStatus, "ACTIVE"),
+            isNull(employees.empSeparatedAt),
+            eq(employees.empIsAttendanceTracked, true),
+            or(
+              and(
+                gte(attendanceLogs.attShiftDate, windowStartDate),
+                lte(attendanceLogs.attShiftDate, windowEndDate)
+              ),
+              and(
+                sql`${attendanceLogs.attClockInAt} IS NOT NULL`,
+                isNull(attendanceLogs.attClockOutAt)
+              ),
+              and(
+                eq(attendanceLogs.attExceptionFlag, true),
+                isNull(attendanceLogs.attResolvedAt)
+              )
+            )
+          )
+        );
+
+      const attIds = attRows.map((a) => a.attId);
+      const breaksByAttId = new Map<string, BreakOverbreakDigestInput[]>();
+
+      if (attIds.length > 0) {
+        const brkRows = await tx
+          .select({
+            brkId: breakLogs.brkId,
+            brkAttId: breakLogs.brkAttId,
+            brkType: breakLogs.brkType,
+            brkOverbreakMins: breakLogs.brkOverbreakMins,
+          })
+          .from(breakLogs)
+          .where(
+            and(
+              eq(breakLogs.brkOrgId, orgId),
+              inArray(breakLogs.brkAttId, attIds),
+              sql`${breakLogs.brkOverbreakMins} > 0`
+            )
+          );
+
+        for (const b of brkRows) {
+          const list = breaksByAttId.get(b.brkAttId) ?? [];
+          list.push({
+            brkId: b.brkId,
+            brkType: b.brkType,
+            overbreakMins: b.brkOverbreakMins,
+          });
+          breaksByAttId.set(b.brkAttId, list);
+        }
+      }
+
+      attendanceInputs = attRows.map((a) => ({
+        attId: a.attId,
+        empCode: a.empCode,
+        empLifecycleStatus: a.empLifecycleStatus,
+        empSeparatedAt: a.empSeparatedAt ? a.empSeparatedAt.toISOString() : null,
+        empIsAttendanceTracked: a.empIsAttendanceTracked,
+        ouId: a.attOuId,
+        ouName: a.ouName,
+        shiftDate: formatPgDateOnly(a.attShiftDate),
+        presenceStatus: a.attPresenceStatus,
+        clockInAtIso: a.attClockInAt ? a.attClockInAt.toISOString() : null,
+        clockOutAtIso: a.attClockOutAt ? a.attClockOutAt.toISOString() : null,
+        nsdPayableMins: a.attNsdPayableMins,
+        overbreakMins: a.attOverbreakMins,
+        exceptionFlag: a.attExceptionFlag,
+        exceptionStatus: a.attExceptionStatus,
+        resolvedAtIso: a.attResolvedAt ? a.attResolvedAt.toISOString() : null,
+        updatedAtIso: a.attUpdatedAt.toISOString(),
+        paidBreakOverbreakEvents: breaksByAttId.get(a.attId) ?? [],
+      }));
+    }
+
+    return {
+      ouScopeLabel,
+      ouNameById,
+      probationInputs,
+      attendanceInputs,
+    };
+  });
+
+  // Phase 2: Execute deterministic or external_zdr anomaly generator strictly outside DB tx
+  let generated;
+  try {
+    generated = await runAnomalyDigestGenerator({
+      scope: input.scope,
+      ouId: targetOuId,
+      ouScopeLabel: preflight.ouScopeLabel,
+      windowStartDate,
+      windowEndDate,
+      referenceDateIso,
+      referenceNowIsoUtc,
+      probationPlans: preflight.probationInputs,
+      attendanceLogs: preflight.attendanceInputs,
+    });
+  } catch (err) {
+    toModuleError(err);
+  }
+
+  // Phase 3: Commit tx — re-verify writability & active ANOMALY_DIGEST PIA, supersede
+  // prior DRAFT for same (org, ou, scope), insert DRAFT, write AI_ASSISTED audit log.
+  // Never mutates HR tables and never enqueues outbox_jobs on generation.
+  const digestDto = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const [[orgRow], [latestActivePia]] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select({
+          piaId: aiPiaAttestations.piaId,
+          piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson,
+        })
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+    ]);
+
+    try {
+      assertAnomalyDigestEligible({
+        orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+        hasActivePia: Boolean(latestActivePia),
+        piaEnabledScopes: latestActivePia?.piaEnabledScopesJson ?? [],
+        windowStartDate,
+        windowEndDate,
+      });
+    } catch (err) {
+      toModuleError(err);
+    }
+
+    if (input.supersedeExistingDraft) {
+      await tx
+        .update(aiAnomalyDigests)
+        .set({
+          aidStatus: "SUPERSEDED",
+          aidReviewNote: "Superseded by a newer anomaly digest draft.",
+        })
+        .where(
+          and(
+            eq(aiAnomalyDigests.aidOrgId, orgId),
+            eq(aiAnomalyDigests.aidScope, input.scope),
+            eq(aiAnomalyDigests.aidStatus, "DRAFT"),
+            targetOuId === null
+              ? isNull(aiAnomalyDigests.aidOuId)
+              : eq(aiAnomalyDigests.aidOuId, targetOuId)
+          )
+        );
+    }
+
+    const [inserted] = await tx
+      .insert(aiAnomalyDigests)
+      .values({
+        aidOrgId: orgId,
+        aidPiaId: latestActivePia!.piaId,
+        aidOuId: targetOuId,
+        aidScope: input.scope,
+        aidWindowStartDate: windowStartDate,
+        aidWindowEndDate: windowEndDate,
+        aidProviderMode: generated.providerMode,
+        aidModelIdentifier: generated.modelIdentifier,
+        aidInputFingerprint: generated.inputFingerprint,
+        aidTotalAnomalies: generated.totalAnomalies,
+        aidHighSeverityCount: generated.highSeverityCount,
+        aidDigestJson: generated.digest,
+        aidStatus: "DRAFT",
+        aidRequestedByUsrId: ctx.user.id,
+      })
+      .returning();
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "AI_ASSISTED",
+      action: "AI_ANOMALY_DIGEST_GENERATED",
+      entityTable: "ai_anomaly_digests",
+      entityId: inserted.aidId,
+      ouId: targetOuId,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: null,
+      afterJson: {
+        aid_scope: inserted.aidScope,
+        aid_ou_id: inserted.aidOuId,
+        aid_window_start_date: formatPgDateOnly(inserted.aidWindowStartDate),
+        aid_window_end_date: formatPgDateOnly(inserted.aidWindowEndDate),
+        aid_provider_mode: inserted.aidProviderMode,
+        aid_model_identifier: inserted.aidModelIdentifier,
+        aid_input_fingerprint: inserted.aidInputFingerprint,
+        aid_total_anomalies: inserted.aidTotalAnomalies,
+        aid_high_severity_count: inserted.aidHighSeverityCount,
+        aid_status: inserted.aidStatus,
+        summary: scrubPiiAndStatutoryIds(
+          `Generated draft ${inserted.aidScope} anomaly digest (${formatPgDateOnly(inserted.aidWindowStartDate)} to ${formatPgDateOnly(inserted.aidWindowEndDate)}): ${inserted.aidTotalAnomalies} total finding(s), ${inserted.aidHighSeverityCount} high-severity.`
+        ),
+      },
+    });
+
+    const userNames = new Map<string, string>([[ctx.user.id, ctx.user.name]]);
+    return mapAnomalyDigestRowToDto(inserted, preflight.ouNameById, userNames);
+  });
+
+  return {
+    ok: true,
+    digest: digestDto,
+    message: `Draft ${digestDto.scope} anomaly digest generated (${digestDto.totalAnomalies} finding(s), ${digestDto.highSeverityCount} high severity). Human HR review is required before approval or notice dispatch.`,
+  };
+}
+
+// =============================================================================
+// 12. GET /api/workspace/ai/digests (`ANOMALY_DIGEST`)
+// =============================================================================
+
+export async function listAnomalyDigests(
+  ctx: VerifiedSessionContext,
+  query: ListAnomalyDigestsQuery
+): Promise<{
+  readonly ok: true;
+  readonly orgAiFeaturesEnabled: boolean;
+  readonly digestEnabled: boolean;
+  readonly digests: readonly AiAnomalyDigestDto[];
+}> {
+  const { orgId, isGlobalHr } = assertAnomalyDigestCallerAuthorized(ctx);
+
+  return withTenantContext(orgId, async (tx) => {
+    const [[orgRow], [activePia], unitRows] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select({ piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson })
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+      tx
+        .select({
+          ouId: orgUnits.ouId,
+          ouName: orgUnits.ouName,
+          ouMaterializedPath: orgUnits.ouMaterializedPath,
+        })
+        .from(orgUnits)
+        .where(eq(orgUnits.ouOrgId, orgId)),
+    ]);
+
+    const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
+    const ouNameById = new Map(unitRows.map((u) => [u.ouId, u.ouName]));
+
+    // Enforce explicit OU query parameter against delegated OU subtree (Refinement #3)
+    if (query.ouId && !isGlobalHr) {
+      const requestedUnit = unitById.get(query.ouId);
+      if (!requestedUnit) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Requested organization unit is outside your delegated scope."
+        );
+      }
+      assertOuScope(ctx, requestedUnit.ouMaterializedPath);
+    }
+
+    const conditions = [eq(aiAnomalyDigests.aidOrgId, orgId)];
+    if (query.status) {
+      conditions.push(eq(aiAnomalyDigests.aidStatus, query.status));
+    }
+    if (query.scope) {
+      conditions.push(eq(aiAnomalyDigests.aidScope, query.scope));
+    }
+    if (query.ouId) {
+      conditions.push(eq(aiAnomalyDigests.aidOuId, query.ouId));
+    }
+
+    const rows = await tx
+      .select()
+      .from(aiAnomalyDigests)
+      .where(and(...conditions))
+      .orderBy(desc(aiAnomalyDigests.aidCreatedAt))
+      .limit(query.limit);
+
+    // Scoped HRBPs see strictly digests whose non-null aid_ou_id is within delegated OU scope
+    const visibleRows = rows.filter((row) => {
+      if (isGlobalHr) return true;
+      if (!row.aidOuId) return false;
+      const unit = unitById.get(row.aidOuId);
+      if (!unit) return false;
+      try {
+        assertOuScope(ctx, unit.ouMaterializedPath);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+
+    const userIds = Array.from(
+      new Set(
+        visibleRows
+          .flatMap((r) => [r.aidRequestedByUsrId, r.aidReviewedByUsrId])
+          .filter((id): id is string => typeof id === "string")
+      )
+    );
+    const userNames = new Map<string, string>();
+    if (userIds.length > 0) {
+      const userRows = await tx
+        .select({ id: users.id, name: users.name })
+        .from(users)
+        .where(inArray(users.id, userIds));
+      for (const u of userRows) {
+        userNames.set(u.id, u.name);
+      }
+    }
+
+    const orgAiEnabled = Boolean(orgRow?.orgAiFeaturesEnabled);
+    const digestEnabled =
+      orgAiEnabled &&
+      Array.isArray(activePia?.piaEnabledScopesJson) &&
+      activePia.piaEnabledScopesJson.includes("ANOMALY_DIGEST");
+
+    return {
+      ok: true as const,
+      orgAiFeaturesEnabled: orgAiEnabled,
+      digestEnabled,
+      digests: visibleRows.map((row) =>
+        mapAnomalyDigestRowToDto(row, ouNameById, userNames)
+      ),
+    };
+  });
+}
+
+// =============================================================================
+// 13. POST /api/workspace/ai/digests/[aidId]/decision (Human-in-the-Loop Gate)
+// =============================================================================
+
+export async function decideAnomalyDigest(
+  ctx: VerifiedSessionContext,
+  aidId: string,
+  input: DecideAnomalyDigestInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly digest: AiAnomalyDigestDto;
+  readonly outboxJobId: string | null;
+  readonly message: string;
+}> {
+  const { orgId, memId, isGlobalHr } = assertAnomalyDigestCallerAuthorized(ctx);
+
+  const scrubbedNote = scrubPiiAndStatutoryIds(
+    (input.reviewNote ?? "").trim()
+  ).trim();
+
+  if (input.decision === "DISMISSED" && input.dispatchOutboxNotice) {
+    throw new ModuleError(
+      422,
+      "422_DISMISS_CANNOT_DISPATCH",
+      "422 Unprocessable Entity (422_DISMISS_CANNOT_DISPATCH): Dismissed anomaly digests cannot queue an HR notice."
+    );
+  }
+
+  if (input.decision === "DISMISSED" && scrubbedNote.length < 8) {
+    throw new ModuleError(
+      422,
+      "422_DISMISS_NOTE_REQUIRED",
+      "422 Unprocessable Entity (422_DISMISS_NOTE_REQUIRED): Provide a sanitized dismissal reason of at least 8 characters."
+    );
+  }
+
+  const outcome = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const lockedRows = await tx.execute(sql`
+      SELECT
+        aid_id,
+        aid_org_id,
+        aid_ou_id,
+        aid_scope,
+        aid_window_start_date,
+        aid_window_end_date,
+        aid_total_anomalies,
+        aid_high_severity_count,
+        aid_status
+      FROM public.ai_anomaly_digests
+      WHERE aid_org_id = ${orgId}::uuid
+        AND aid_id = ${aidId}::uuid
+      FOR UPDATE
+    `);
+
+    const locked = (
+      lockedRows as unknown as Array<{
+        aid_id: string;
+        aid_org_id: string;
+        aid_ou_id: string | null;
+        aid_scope: AiAnomalyDigestScope;
+        aid_window_start_date: Date | string;
+        aid_window_end_date: Date | string;
+        aid_total_anomalies: number;
+        aid_high_severity_count: number;
+        aid_status: AiAnomalyDigestStatus;
+      }>
+    )[0];
+
+    if (!locked) {
+      throw new ModuleError(
+        404,
+        "404_AI_DIGEST_NOT_FOUND",
+        "Requested anomaly digest could not be found."
+      );
+    }
+
+    const unitRows = await tx
+      .select({
+        ouId: orgUnits.ouId,
+        ouName: orgUnits.ouName,
+        ouMaterializedPath: orgUnits.ouMaterializedPath,
+      })
+      .from(orgUnits)
+      .where(eq(orgUnits.ouOrgId, orgId));
+    const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
+    const ouNameById = new Map(unitRows.map((u) => [u.ouId, u.ouName]));
+
+    // Refinement #3: Scoped HRBP cannot decide company-wide or foreign-OU digests
+    if (!isGlobalHr) {
+      if (!locked.aid_ou_id) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Company-wide anomaly digests may only be decided by ORG_OWNER or Global PEOPLE_ADMIN."
+        );
+      }
+      const targetUnit = unitById.get(locked.aid_ou_id);
+      if (!targetUnit) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Target digest organization unit is outside your delegated scope."
+        );
+      }
+      assertOuScope(ctx, targetUnit.ouMaterializedPath);
+    }
+
+    if (locked.aid_status !== "DRAFT") {
+      throw new ModuleError(
+        409,
+        "409_AI_DIGEST_ALREADY_DECIDED",
+        `409 Conflict (409_AI_DIGEST_ALREADY_DECIDED): Anomaly digest ${locked.aid_id} is already finalized with status ${locked.aid_status}.`
+      );
+    }
+
+    const windowStartIso = formatPgDateOnly(locked.aid_window_start_date);
+    const windowEndIso = formatPgDateOnly(locked.aid_window_end_date);
+
+    // Refinement #4: Enqueue strictly non-PII notice with deterministic idempotency key
+    let outboxJobId: string | null = null;
+    if (
+      input.decision === "APPROVED_DISPATCHED" &&
+      input.dispatchOutboxNotice
+    ) {
+      const enqueued = await enqueueOutboxJob(tx, {
+        orgId,
+        jobType: "AI_ANOMALY_DIGEST_APPROVED_NOTICE",
+        idempotencyKey: `ai-digest-approved:${locked.aid_id}`,
+        payloadJson: {
+          digestId: locked.aid_id,
+          scope: locked.aid_scope,
+          ouId: locked.aid_ou_id,
+          ouLabel: locked.aid_ou_id
+            ? (ouNameById.get(locked.aid_ou_id) ?? "Assigned Organization Unit")
+            : "Company-Wide (All OUs)",
+          windowStartDate: windowStartIso,
+          windowEndDate: windowEndIso,
+          totalAnomalies: Number(locked.aid_total_anomalies),
+          highSeverityCount: Number(locked.aid_high_severity_count),
+          recipientEmail: ctx.user.email,
+          subject:
+            "Loombrace HR Advisory: Approved Probation & Attendance Anomaly Digest",
+          summary: `Approved ${locked.aid_scope} anomaly digest (${windowStartIso} to ${windowEndIso}): ${locked.aid_total_anomalies} total finding(s), ${locked.aid_high_severity_count} high-severity item(s). Review inside Loombrace workspace.`,
+        },
+      });
+      outboxJobId = enqueued.obxId;
+    }
+
+    const [updated] = await tx
+      .update(aiAnomalyDigests)
+      .set({
+        aidStatus: input.decision,
+        aidReviewedByUsrId: ctx.user.id,
+        aidReviewedAt: sql`now()`,
+        aidReviewNote: scrubbedNote.length > 0 ? scrubbedNote : null,
+        aidDispatchedOutboxJobId: outboxJobId,
+      })
+      .where(eq(aiAnomalyDigests.aidId, locked.aid_id))
+      .returning();
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType:
+        input.decision === "APPROVED_DISPATCHED" ? "AI_ASSISTED" : "HUMAN",
+      action:
+        input.decision === "APPROVED_DISPATCHED"
+          ? outboxJobId
+            ? "AI_ANOMALY_DIGEST_APPROVED_AND_QUEUED"
+            : "AI_ANOMALY_DIGEST_APPROVED"
+          : "AI_ANOMALY_DIGEST_DISMISSED",
+      entityTable: "ai_anomaly_digests",
+      entityId: updated.aidId,
+      ouId: updated.aidOuId,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: {
+        aid_status: locked.aid_status,
+      },
+      afterJson: {
+        aid_status: updated.aidStatus,
+        aid_scope: updated.aidScope,
+        aid_total_anomalies: updated.aidTotalAnomalies,
+        aid_high_severity_count: updated.aidHighSeverityCount,
+        aid_dispatched_outbox_job_id: outboxJobId,
+        summary: scrubPiiAndStatutoryIds(
+          input.decision === "APPROVED_DISPATCHED"
+            ? outboxJobId
+              ? `Approved ${updated.aidScope} anomaly digest and queued non-PII HR advisory notice.`
+              : `Approved ${updated.aidScope} anomaly digest (no outbox notice requested).`
+            : `Dismissed ${updated.aidScope} anomaly digest after human review.`
+        ),
+      },
+    });
+
+    const userIds = Array.from(
+      new Set([updated.aidRequestedByUsrId, ctx.user.id])
+    );
+    const userRows = await tx
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(inArray(users.id, userIds));
+    const userNames = new Map(userRows.map((u) => [u.id, u.name]));
+
+    return {
+      digest: mapAnomalyDigestRowToDto(updated, ouNameById, userNames),
+      outboxJobId,
+    };
+  });
+
+  return {
+    ok: true,
+    digest: outcome.digest,
+    outboxJobId: outcome.outboxJobId,
+    message:
+      input.decision === "APPROVED_DISPATCHED"
+        ? outcome.outboxJobId
+          ? "Approved anomaly digest and queued a non-PII HR advisory notice."
+          : "Approved anomaly digest after human review."
+        : "Dismissed anomaly digest with recorded human review reason.",
   };
 }

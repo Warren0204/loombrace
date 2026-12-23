@@ -452,3 +452,16 @@ export const aiExplainerFeedbackEnum = pgEnum("enum_aie_feedback", [
   "HELPFUL",
   "FLAGGED_FOR_LEGAL_REVIEW",
 ]);
+
+export const aiAnomalyDigestScopeEnum = pgEnum("enum_aid_scope", [
+  "ALL",
+  "PROBATION",
+  "ATTENDANCE",
+]);
+
+export const aiAnomalyDigestStatusEnum = pgEnum("enum_aid_status", [
+  "DRAFT",
+  "APPROVED_DISPATCHED",
+  "DISMISSED",
+  "SUPERSEDED",
+]);

@@ -13,6 +13,7 @@ import {
   Clock,
   Coffee,
   Download,
+  FileSearch,
   FileSpreadsheet,
   Globe,
   Lock,
@@ -56,6 +57,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AnomalyDigestSheet } from "@/components/workspace/ai/anomaly-digest-sheet";
 import { GuardrailExplainerSheet } from "@/components/workspace/ai/guardrail-explainer-sheet";
 import {
   useWorkspaceState,
@@ -263,6 +265,7 @@ function FeedbackBanner({ notice }: { notice: OperationsNotice | null }) {
 export function OperationsPanel() {
   const {
     isLiveMode,
+    liveSession,
     refreshWorkspaceState,
     organization,
     aiEnabledScopes,
@@ -306,6 +309,14 @@ export function OperationsPanel() {
     isLiveMode &&
     organization.org_ai_features_enabled &&
     aiEnabledScopes.includes("COMPLIANCE_EXPLAINER");
+
+  const [digestOpen, setDigestOpen] = React.useState(false);
+  const anomalyDigestEnabled =
+    isLiveMode &&
+    (liveSession?.role.baseAccessLevel === "ORG_OWNER" ||
+      liveSession?.role.baseAccessLevel === "PEOPLE_ADMIN") &&
+    organization.org_ai_features_enabled &&
+    aiEnabledScopes.includes("ANOMALY_DIGEST");
 
   // Tab 1: Presence filters & Webhook draft (null tracks live context — zero useEffect sync)
   const [presenceOuFilter, setPresenceOuFilter] = React.useState<string>("ALL");
@@ -894,22 +905,36 @@ export function OperationsPanel() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="space-y-1.5">
-        <Badge
-          variant="secondary"
-          className="gap-1.5 rounded-full bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-primary"
-        >
-          <Clock className="size-3.5" aria-hidden="true" />
-          <span>Operations &amp; Presence</span>
-        </Badge>
-        <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-          Operational Floor Controls &amp; Payroll DTR Exports
-        </h1>
-        <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-          Monitor live team breaks and SPI-stripped chat webhooks, tune Labor
-          Code Art. 85/86 shift guardrails, review DTR correction requests, and
-          export payroll-ready NSD timesheets.
-        </p>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div className="space-y-1.5">
+          <Badge
+            variant="secondary"
+            className="gap-1.5 rounded-full bg-primary-subtle px-2.5 py-1 text-xs font-semibold text-primary"
+          >
+            <Clock className="size-3.5" aria-hidden="true" />
+            <span>Operations &amp; Presence</span>
+          </Badge>
+          <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+            Operational Floor Controls &amp; Payroll DTR Exports
+          </h1>
+          <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
+            Monitor live team breaks and SPI-stripped chat webhooks, tune Labor
+            Code Art. 85/86 shift guardrails, review DTR correction requests, and
+            export payroll-ready NSD timesheets.
+          </p>
+        </div>
+
+        {anomalyDigestEnabled && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setDigestOpen(true)}
+            className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-2 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
+          >
+            <FileSearch className="size-4 text-primary" aria-hidden="true" />
+            <span>Run Attendance Anomaly Digest</span>
+          </Button>
+        )}
       </div>
 
       {/* Scoped HRBP Operations Boundary Banner */}
@@ -3039,6 +3064,14 @@ export function OperationsPanel() {
           }
           initialDomain={explainerState.domain}
           initialGuardrailCode={explainerState.code}
+        />
+      )}
+
+      {anomalyDigestEnabled && (
+        <AnomalyDigestSheet
+          open={digestOpen}
+          onOpenChange={setDigestOpen}
+          initialScope="ATTENDANCE"
         />
       )}
     </div>

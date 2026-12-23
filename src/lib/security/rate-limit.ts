@@ -8,7 +8,10 @@ export type AuthRateLimitBucket =
   | "auth:totp"
   | "auth:sso-discover";
 
-export type WorkspaceRateLimitBucket = "ai:precheck" | "ai:explainer";
+export type WorkspaceRateLimitBucket =
+  | "ai:precheck"
+  | "ai:explainer"
+  | "ai:digest";
 
 export interface RateLimitPolicy {
   readonly limit: number;
@@ -62,6 +65,11 @@ export const AI_PRECHECK_RATE_LIMIT_POLICY: RateLimitPolicy = {
 export const AI_EXPLAINER_RATE_LIMIT_POLICY: RateLimitPolicy = {
   limit: 30,
   windowMs: 60 * 1000, // 30 compliance explanations per minute per org+user
+};
+
+export const AI_DIGEST_RATE_LIMIT_POLICY: RateLimitPolicy = {
+  limit: 20,
+  windowMs: 60 * 1000, // 20 anomaly digests per minute per org+user
 };
 
 function sanitizeIpToken(raw: string | null | undefined): string | null {
@@ -299,6 +307,19 @@ export function checkAiExplainerRateLimit(
   const decision = getAuthRateLimiter().consume(
     `${bucket}:${actorScopeKey}`,
     AI_EXPLAINER_RATE_LIMIT_POLICY,
+    nowMs
+  );
+  return { bucket, decision };
+}
+
+export function checkAiDigestRateLimit(
+  actorScopeKey: string,
+  nowMs: number = Date.now()
+): { readonly bucket: WorkspaceRateLimitBucket; readonly decision: RateLimitDecision } {
+  const bucket: WorkspaceRateLimitBucket = "ai:digest";
+  const decision = getAuthRateLimiter().consume(
+    `${bucket}:${actorScopeKey}`,
+    AI_DIGEST_RATE_LIMIT_POLICY,
     nowMs
   );
   return { bucket, decision };

@@ -480,6 +480,45 @@ export function handleModuleError(error: unknown): NextResponse {
     );
   }
 
+  if (pg.code === "42501" && pg.message.includes("405_AI_DIGEST_IMMUTABLE")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "405_AI_DIGEST_IMMUTABLE",
+        message:
+          "405 Method Not Allowed (405_AI_DIGEST_IMMUTABLE): Anomaly digests must be inserted as DRAFT and only permit DRAFT -> APPROVED_DISPATCHED | DISMISSED | SUPERSEDED without mutating digest fields.",
+      },
+      { status: 405, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (
+    pg.code === "42501" &&
+    pg.message.includes("409_AI_DIGEST_ALREADY_DECIDED")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "409_AI_DIGEST_ALREADY_DECIDED",
+        message:
+          "409 Conflict (409_AI_DIGEST_ALREADY_DECIDED): This anomaly digest has already been decided.",
+      },
+      { status: 409, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (pg.code === "42501" && pg.message.includes("403_OUT_OF_OU_SCOPE")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "403_OUT_OF_OU_SCOPE",
+        message:
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Target organization unit is outside your tenant or delegated OU scope.",
+      },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
   if (
     pg.code === "42501" &&
     pg.message.includes("403_CROSS_TENANT_DOCUMENT_FORBIDDEN")

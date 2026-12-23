@@ -321,6 +321,8 @@ function buildEmailMessageFromOutboxJob(
       "Loombrace Offboarding Notice: Exit Clearance Initiated",
     COE_ISSUED_NOTICE:
       "Loombrace Employment Notice: Certificate of Employment Ready",
+    AI_ANOMALY_DIGEST_APPROVED_NOTICE:
+      "Loombrace HR Advisory: Approved Probation & Attendance Anomaly Digest",
   };
 
   const subject =

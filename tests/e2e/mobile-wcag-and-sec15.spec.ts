@@ -388,8 +388,12 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
     await expect(
       page.getByText(/Compliance Guardrail Explainer/i).first()
     ).toBeVisible();
+    await expect(
+      page.getByText(/Probation & Attendance Anomaly Digests/i).first()
+    ).toBeVisible();
     await expect(page.locator("#ai-pia-scope-ocr")).not.toBeChecked();
     await expect(page.locator("#ai-pia-scope-explainer")).not.toBeChecked();
+    await expect(page.locator("#ai-pia-scope-digest")).not.toBeChecked();
     await assertPrimaryTouchTarget(
       page.getByRole("button", {
         name: /Record PIA & Enable Selected AI Scopes/i,
@@ -411,6 +415,7 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       "/api/workspace/ai/governance",
       "/api/workspace/ai/prechecks",
       "/api/workspace/ai/explanations",
+      "/api/workspace/ai/digests",
     ] as const) {
       const res = await page.request.get(endpoint);
       expect(res.status()).toBe(200);

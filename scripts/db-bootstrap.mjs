@@ -70,6 +70,7 @@ const TENANT_RLS_TABLES = [
   "ai_pia_attestations",
   "ai_document_prechecks",
   "ai_guardrail_explanations",
+  "ai_anomaly_digests",
 ];
 
 const ALL_EXPECTED_TABLES = [...GLOBAL_AUTH_TABLES, ...TENANT_RLS_TABLES];
@@ -87,6 +88,7 @@ const EXPECTED_TRIGGERS = [
   "trg_ai_pia_attestations_immutable",
   "trg_ai_document_prechecks_guard",
   "trg_ai_guardrail_explanations_guard",
+  "trg_ai_anomaly_digests_guard",
 ];
 
 function redactConnectionStrings(text) {
@@ -257,6 +259,7 @@ async function verifyDatabase(sql) {
     "public.ai_pia_attestations",
     "public.ai_document_prechecks",
     "public.ai_guardrail_explanations",
+    "public.ai_anomaly_digests",
   ];
   for (const tableRef of noDeleteAiTables) {
     const privRows = await sql`
@@ -346,7 +349,8 @@ async function verifyDatabase(sql) {
         SELECT
           (SELECT count(*)::int FROM public.ai_pia_attestations) +
           (SELECT count(*)::int FROM public.ai_document_prechecks) +
-          (SELECT count(*)::int FROM public.ai_guardrail_explanations) AS cnt
+          (SELECT count(*)::int FROM public.ai_guardrail_explanations) +
+          (SELECT count(*)::int FROM public.ai_anomaly_digests) AS cnt
       `;
       observedAiGovernanceRows = Number(aiGovCountRows[0]?.cnt ?? -1);
       throw ROLLBACK_SENTINEL;
@@ -391,7 +395,7 @@ async function verifyDatabase(sql) {
   }
   if (observedAiGovernanceRows !== 0) {
     failures.push(
-      `Default-deny RLS probe on public.ai_pia_attestations / ai_document_prechecks / ai_guardrail_explanations tables returned ${observedAiGovernanceRows} rows (expected 0).`
+      `Default-deny RLS probe on public.ai_pia_attestations / ai_document_prechecks / ai_guardrail_explanations / ai_anomaly_digests tables returned ${observedAiGovernanceRows} rows (expected 0).`
     );
   }
 
@@ -412,7 +416,7 @@ async function verifyDatabase(sql) {
       `  - Tenant FORCE RLS verified: ${TENANT_RLS_TABLES.length}/${TENANT_RLS_TABLES.length} enabled+forced (${GLOBAL_AUTH_TABLES.length}/${GLOBAL_AUTH_TABLES.length} global auth tables excluded)`,
       `  - Triggers verified (${EXPECTED_TRIGGERS.length}/${EXPECTED_TRIGGERS.length} tgenabled='O'): ${EXPECTED_TRIGGERS.join(", ")}`,
       "  - Append-only audit_logs & leave_ledger_entries privileges: SELECT=true, INSERT=true, UPDATE=false, DELETE=false",
-      "  - No-DELETE ai_pia_attestations, ai_document_prechecks & ai_guardrail_explanations privileges: SELECT=true, INSERT=true, UPDATE=true, DELETE=false",
+      "  - No-DELETE ai_pia_attestations, ai_document_prechecks, ai_guardrail_explanations & ai_anomaly_digests privileges: SELECT=true, INSERT=true, UPDATE=true, DELETE=false",
       "  - Default-deny probe (SET LOCAL ROLE loombrace_app + nil org UUID): 0 rows from public.organizations, public.leave_*, payroll, performance, offboarding/asset, SSO/SCIM, & AI governance tables",
     ].join("\n") + "\n"
   );
@@ -472,66 +476,73 @@ async function main() {
       const ssoScimRlsForcePath = path.resolve("drizzle/0007_sso_scim_rls_force.sql");
       const aiGovernanceRlsForcePath = path.resolve("drizzle/0008_ai_governance_rls_force.sql");
       const aiExplainerRlsForcePath = path.resolve("drizzle/0009_ai_explainer_rls_force.sql");
+      const aiAnomalyDigestsRlsForcePath = path.resolve("drizzle/0010_ai_anomaly_digests_rls_force.sql");
       const migrationsFolder = path.resolve("drizzle");
 
-      process.stdout.write("1/11 Applying docker/postgres/init-roles.sql...\n");
+      process.stdout.write("1/12 Applying docker/postgres/init-roles.sql...\n");
       const initRolesSql = readFileSync(initRolesPath, "utf8");
       await sql.unsafe(initRolesSql);
 
-      process.stdout.write("2/11 Running Drizzle migrations from ./drizzle...\n");
+      process.stdout.write("2/12 Running Drizzle migrations from ./drizzle...\n");
       const migrationDb = drizzle(sql);
       await migrate(migrationDb, { migrationsFolder });
 
       process.stdout.write(
-        "3/11 Applying drizzle/0001_rls_force_and_triggers.sql...\n"
+        "3/12 Applying drizzle/0001_rls_force_and_triggers.sql...\n"
       );
       const rlsTriggersSql = readFileSync(rlsTriggersPath, "utf8");
       await sql.unsafe(rlsTriggersSql);
 
       process.stdout.write(
-        "4/11 Applying drizzle/0003_leave_rls_force.sql...\n"
+        "4/12 Applying drizzle/0003_leave_rls_force.sql...\n"
       );
       const leaveRlsForceSql = readFileSync(leaveRlsForcePath, "utf8");
       await sql.unsafe(leaveRlsForceSql);
 
       process.stdout.write(
-        "5/11 Applying drizzle/0004_payroll_rls_force.sql...\n"
+        "5/12 Applying drizzle/0004_payroll_rls_force.sql...\n"
       );
       const payrollRlsForceSql = readFileSync(payrollRlsForcePath, "utf8");
       await sql.unsafe(payrollRlsForceSql);
 
       process.stdout.write(
-        "6/11 Applying drizzle/0005_performance_rls_force.sql...\n"
+        "6/12 Applying drizzle/0005_performance_rls_force.sql...\n"
       );
       const performanceRlsForceSql = readFileSync(performanceRlsForcePath, "utf8");
       await sql.unsafe(performanceRlsForceSql);
 
       process.stdout.write(
-        "7/11 Applying drizzle/0006_offboarding_rls_force.sql...\n"
+        "7/12 Applying drizzle/0006_offboarding_rls_force.sql...\n"
       );
       const offboardingRlsForceSql = readFileSync(offboardingRlsForcePath, "utf8");
       await sql.unsafe(offboardingRlsForceSql);
 
       process.stdout.write(
-        "8/11 Applying drizzle/0007_sso_scim_rls_force.sql...\n"
+        "8/12 Applying drizzle/0007_sso_scim_rls_force.sql...\n"
       );
       const ssoScimRlsForceSql = readFileSync(ssoScimRlsForcePath, "utf8");
       await sql.unsafe(ssoScimRlsForceSql);
 
       process.stdout.write(
-        "9/11 Applying drizzle/0008_ai_governance_rls_force.sql...\n"
+        "9/12 Applying drizzle/0008_ai_governance_rls_force.sql...\n"
       );
       const aiGovernanceRlsForceSql = readFileSync(aiGovernanceRlsForcePath, "utf8");
       await sql.unsafe(aiGovernanceRlsForceSql);
 
       process.stdout.write(
-        "10/11 Applying drizzle/0009_ai_explainer_rls_force.sql...\n"
+        "10/12 Applying drizzle/0009_ai_explainer_rls_force.sql...\n"
       );
       const aiExplainerRlsForceSql = readFileSync(aiExplainerRlsForcePath, "utf8");
       await sql.unsafe(aiExplainerRlsForceSql);
 
       process.stdout.write(
-        `11/11 Verifying roles, ${ALL_EXPECTED_TABLES.length} tables, ${TENANT_RLS_TABLES.length} FORCE RLS flags, ${EXPECTED_TRIGGERS.length} triggers, and default-deny probes...\n`
+        "11/12 Applying drizzle/0010_ai_anomaly_digests_rls_force.sql...\n"
+      );
+      const aiAnomalyDigestsRlsForceSql = readFileSync(aiAnomalyDigestsRlsForcePath, "utf8");
+      await sql.unsafe(aiAnomalyDigestsRlsForceSql);
+
+      process.stdout.write(
+        `12/12 Verifying roles, ${ALL_EXPECTED_TABLES.length} tables, ${TENANT_RLS_TABLES.length} FORCE RLS flags, ${EXPECTED_TRIGGERS.length} triggers, and default-deny probes...\n`
       );
     }
 

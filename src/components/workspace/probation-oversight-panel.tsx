@@ -7,6 +7,7 @@ import {
   BookOpenCheck,
   CheckCircle2,
   ClipboardCheck,
+  FileSearch,
   Layers,
   ShieldCheck,
   Users,
@@ -14,6 +15,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AnomalyDigestSheet } from "@/components/workspace/ai/anomaly-digest-sheet";
 import { GuardrailExplainerSheet } from "@/components/workspace/ai/guardrail-explainer-sheet";
 import { ProbationEscalationsTab } from "@/components/workspace/probation/probation-escalations-tab";
 import { ProbationTemplatesTab } from "@/components/workspace/probation/probation-templates-tab";
@@ -86,6 +88,7 @@ function ProbationFeedbackBanner({
 export function ProbationOversightPanel() {
   const {
     isLiveMode,
+    liveSession,
     organization,
     aiEnabledScopes,
     activeMember,
@@ -101,11 +104,19 @@ export function ProbationOversightPanel() {
     null
   );
   const [explainerOpen, setExplainerOpen] = React.useState(false);
+  const [digestOpen, setDigestOpen] = React.useState(false);
 
   const explainerEnabled =
     isLiveMode &&
     organization.org_ai_features_enabled &&
     aiEnabledScopes.includes("COMPLIANCE_EXPLAINER");
+
+  const anomalyDigestEnabled =
+    isLiveMode &&
+    (liveSession?.role.baseAccessLevel === "ORG_OWNER" ||
+      liveSession?.role.baseAccessLevel === "PEOPLE_ADMIN") &&
+    organization.org_ai_features_enabled &&
+    aiEnabledScopes.includes("ANOMALY_DIGEST");
 
   const scopedPlans = React.useMemo(
     () =>
@@ -218,6 +229,17 @@ export function ProbationOversightPanel() {
                 <span>Explain Guardrail</span>
               </Button>
             )}
+            {anomalyDigestEnabled && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDigestOpen(true)}
+                className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+              >
+                <FileSearch className="size-4 text-primary" aria-hidden="true" />
+                <span>Run Probation Anomaly Digest</span>
+              </Button>
+            )}
           </div>
         </div>
       </section>
@@ -284,6 +306,14 @@ export function ProbationOversightPanel() {
           onOpenChange={setExplainerOpen}
           initialDomain="PROBATION"
           initialGuardrailCode="ART296_PROBATION_180D_CEILING"
+        />
+      )}
+
+      {anomalyDigestEnabled && (
+        <AnomalyDigestSheet
+          open={digestOpen}
+          onOpenChange={setDigestOpen}
+          initialScope="PROBATION"
         />
       )}
     </div>

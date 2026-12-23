@@ -235,13 +235,32 @@ test.describe("Full 7-Role Live Authenticated Journeys & WCAG 2.2 AA", () => {
       page.getByText(/Compliance Guardrail Explainer/i).first()
     ).toBeVisible();
     await expect(
+      page.getByText(/Probation & Attendance Anomaly Digests/i).first()
+    ).toBeVisible();
+    await expect(
+      page
+        .getByText(
+          /Probation & Attendance Anomaly Digests: Off by Organization Policy/i
+        )
+        .first()
+    ).toBeVisible();
+    await expect(
       page.getByText(/Off by Organization Policy/i).first()
     ).toBeVisible();
     await expect(page.locator("#ai-pia-scope-ocr")).not.toBeChecked();
     await expect(page.locator("#ai-pia-scope-explainer")).not.toBeChecked();
+    await expect(page.locator("#ai-pia-scope-digest")).not.toBeChecked();
     await expect(page.locator("#ai-pia-zero-training")).not.toBeChecked();
     await expect(page.locator("#ai-pia-health-spi")).not.toBeChecked();
     await expect(page.locator("#ai-pia-human-gate")).not.toBeChecked();
+    const digestsApiRes = await page.request.get("/api/workspace/ai/digests");
+    expect(digestsApiRes.status()).toBe(200);
+    expect(digestsApiRes.headers()["cache-control"] ?? "").toContain(
+      "no-store"
+    );
+    expect(digestsApiRes.headers()["cache-control"] ?? "").toContain(
+      "private"
+    );
     await assertZeroAxeViolations(
       page,
       "ORG_OWNER /compliance DBNMS ASIR & AI Governance tab"

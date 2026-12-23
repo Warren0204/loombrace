@@ -118,6 +118,57 @@ export const submitExplanationFeedbackSchema = z
   })
   .strict();
 
+export const aiAnomalyDigestScopeSchema = z.enum([
+  "ALL",
+  "PROBATION",
+  "ATTENDANCE",
+]);
+
+export const aiAnomalyDigestStatusSchema = z.enum([
+  "DRAFT",
+  "APPROVED_DISPATCHED",
+  "DISMISSED",
+  "SUPERSEDED",
+]);
+
+export const generateAnomalyDigestSchema = z
+  .object({
+    scope: aiAnomalyDigestScopeSchema.default("ALL"),
+    ouId: z.string().uuid().nullable().optional(),
+    windowDays: z.number().int().min(1).max(90).optional(),
+    windowStartDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format.")
+      .optional(),
+    windowEndDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format.")
+      .optional(),
+    supersedeExistingDraft: z.boolean().optional().default(true),
+  })
+  .strict();
+
+export const listAnomalyDigestsQuerySchema = z.object({
+  status: aiAnomalyDigestStatusSchema.optional(),
+  scope: aiAnomalyDigestScopeSchema.optional(),
+  ouId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export const decideAnomalyDigestSchema = z
+  .object({
+    decision: z.enum(["APPROVED_DISPATCHED", "DISMISSED"]),
+    dispatchOutboxNotice: z.boolean().optional().default(false),
+    reviewNote: z
+      .string()
+      .trim()
+      .max(1000, "Review note cannot exceed 1000 characters.")
+      .optional(),
+  })
+  .strict();
+
 export type ActivateAiPiaInput = z.infer<typeof activateAiPiaSchema>;
 export type RevokeAiPiaInput = z.infer<typeof revokeAiPiaSchema>;
 export type DecidePrecheckInput = z.infer<typeof decidePrecheckSchema>;
@@ -126,4 +177,13 @@ export type ExplainGuardrailInput = z.infer<typeof explainGuardrailSchema>;
 export type ListExplanationsQuery = z.infer<typeof listExplanationsQuerySchema>;
 export type SubmitExplanationFeedbackInput = z.infer<
   typeof submitExplanationFeedbackSchema
+>;
+export type GenerateAnomalyDigestInput = z.infer<
+  typeof generateAnomalyDigestSchema
+>;
+export type ListAnomalyDigestsQuery = z.infer<
+  typeof listAnomalyDigestsQuerySchema
+>;
+export type DecideAnomalyDigestInput = z.infer<
+  typeof decideAnomalyDigestSchema
 >;

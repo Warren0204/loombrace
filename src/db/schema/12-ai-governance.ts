@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -12,6 +13,8 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import {
+  aiAnomalyDigestScopeEnum,
+  aiAnomalyDigestStatusEnum,
   aiExplainerFeedbackEnum,
   aiGuardrailDomainEnum,
   aiPiaStatusEnum,
@@ -24,13 +27,49 @@ import {
 } from "./00-common";
 import { users } from "./01-auth";
 import { organizations } from "./02-tenant-billing";
-import { employees } from "./03-identity-org";
+import { employees, orgUnits } from "./03-identity-org";
 import { employeeDocuments } from "./04-vault-esign";
+import { outboxJobs } from "./06-probation-compliance";
 
 // =============================================================================
-// 3 Tenant-Scoped AI Governance, 201 Pre-Check & Explainer Tables (FORCE RLS)
-// Prefixes: `pia_`, `aip_`, `aie_`
+// 4 Tenant-Scoped AI Governance, Pre-Check, Explainer & Digest Tables (FORCE RLS)
+// Prefixes: `pia_`, `aip_`, `aie_`, `aid_`
 // =============================================================================
+
+export interface AiAnomalyDigestItem {
+  readonly itemId: string;
+  readonly domain: "PROBATION" | "ATTENDANCE";
+  readonly signalCode: string;
+  readonly severity: "HIGH" | "MEDIUM" | "LOW";
+  readonly empCode: string;
+  readonly ouName: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly statutoryBasis: string;
+  readonly recommendedHumanAction: string;
+  readonly metrics: Readonly<Record<string, string | number | boolean>>;
+}
+
+export interface AiAnomalyDigestJson {
+  readonly scope: "ALL" | "PROBATION" | "ATTENDANCE";
+  readonly ouScopeLabel: string;
+  readonly windowStartDate: string;
+  readonly windowEndDate: string;
+  readonly referenceDateIso: string;
+  readonly executiveSummary: string;
+  readonly counts: {
+    readonly total: number;
+    readonly high: number;
+    readonly medium: number;
+    readonly low: number;
+    readonly probationCount: number;
+    readonly attendanceCount: number;
+  };
+  readonly items: readonly AiAnomalyDigestItem[];
+  readonly advisoryDisclaimer: string;
+  readonly zeroSpiGuarantee: true;
+  readonly zeroPiiGuarantee: true;
+}
 
 export interface AiGuardrailExplanationJson {
   readonly domain: string;
@@ -236,5 +275,84 @@ export const aiGuardrailExplanations = pgTable(
       sql`${t.aieFeedbackStatus} <> 'FLAGGED_FOR_LEGAL_REVIEW' OR (${t.aieFeedbackNote} IS NOT NULL AND length(btrim(${t.aieFeedbackNote})) >= 8)`
     ),
     tenantIsolationPolicy("ai_guardrail_explanations", t.aieOrgId),
+  ]
+).enableRLS();
+
+export const aiAnomalyDigests = pgTable(
+  "ai_anomaly_digests",
+  {
+    aidId: uuid("aid_id").defaultRandom().primaryKey(),
+    aidOrgId: uuid("aid_org_id")
+      .notNull()
+      .references(() => organizations.orgId, { onDelete: "cascade" }),
+    aidPiaId: uuid("aid_pia_id")
+      .notNull()
+      .references(() => aiPiaAttestations.piaId, { onDelete: "restrict" }),
+    aidOuId: uuid("aid_ou_id").references(() => orgUnits.ouId, {
+      onDelete: "restrict",
+    }),
+    aidScope: aiAnomalyDigestScopeEnum("aid_scope").notNull().default("ALL"),
+    aidWindowStartDate: date("aid_window_start_date").notNull(),
+    aidWindowEndDate: date("aid_window_end_date").notNull(),
+    aidProviderMode: varchar("aid_provider_mode", { length: 32 }).notNull(),
+    aidModelIdentifier: varchar("aid_model_identifier", {
+      length: 100,
+    }).notNull(),
+    aidInputFingerprint: varchar("aid_input_fingerprint", {
+      length: 64,
+    }).notNull(),
+    aidTotalAnomalies: integer("aid_total_anomalies").notNull().default(0),
+    aidHighSeverityCount: integer("aid_high_severity_count")
+      .notNull()
+      .default(0),
+    aidDigestJson: jsonb("aid_digest_json")
+      .$type<AiAnomalyDigestJson>()
+      .notNull(),
+    aidStatus: aiAnomalyDigestStatusEnum("aid_status")
+      .notNull()
+      .default("DRAFT"),
+    aidRequestedByUsrId: uuid("aid_requested_by_usr_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    aidReviewedByUsrId: uuid("aid_reviewed_by_usr_id").references(
+      () => users.id,
+      { onDelete: "set null" }
+    ),
+    aidReviewedAt: utcTimestamp("aid_reviewed_at"),
+    aidReviewNote: text("aid_review_note"),
+    aidDispatchedOutboxJobId: uuid("aid_dispatched_outbox_job_id").references(
+      () => outboxJobs.obxId,
+      { onDelete: "set null" }
+    ),
+    aidCreatedAt: utcTimestamp("aid_created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("ix_aid_org_created").on(t.aidOrgId, t.aidCreatedAt),
+    index("ix_aid_org_status_ou").on(t.aidOrgId, t.aidStatus, t.aidOuId),
+    check(
+      "chk_aid_window_valid",
+      sql`${t.aidWindowEndDate} >= ${t.aidWindowStartDate}`
+    ),
+    check(
+      "chk_aid_fingerprint_hex",
+      sql`char_length(${t.aidInputFingerprint}) = 64`
+    ),
+    check(
+      "chk_aid_counts_nonneg",
+      sql`${t.aidTotalAnomalies} >= 0 AND ${t.aidHighSeverityCount} >= 0 AND ${t.aidHighSeverityCount} <= ${t.aidTotalAnomalies}`
+    ),
+    check(
+      "chk_aid_decision_audit",
+      sql`${t.aidStatus} IN ('DRAFT', 'SUPERSEDED') OR (${t.aidReviewedByUsrId} IS NOT NULL AND ${t.aidReviewedAt} IS NOT NULL)`
+    ),
+    check(
+      "chk_aid_dismiss_note_required",
+      sql`${t.aidStatus} <> 'DISMISSED' OR (${t.aidReviewNote} IS NOT NULL AND length(btrim(${t.aidReviewNote})) >= 8)`
+    ),
+    check(
+      "chk_aid_outbox_requires_approved",
+      sql`${t.aidDispatchedOutboxJobId} IS NULL OR ${t.aidStatus} = 'APPROVED_DISPATCHED'`
+    ),
+    tenantIsolationPolicy("ai_anomaly_digests", t.aidOrgId),
   ]
 ).enableRLS();

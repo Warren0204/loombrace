@@ -42,6 +42,7 @@ import {
   scimTokens,
 } from "@/db/schema/11-enterprise-sso-scim";
 import {
+  aiAnomalyDigests,
   aiDocumentPrechecks,
   aiPiaAttestations,
 } from "@/db/schema/12-ai-governance";
@@ -810,6 +811,19 @@ export async function runExpiredTrialArchivePurge(
           and(
             eq(aiDocumentPrechecks.aipOrgId, orgId),
             eq(aiDocumentPrechecks.aipDecision, "PENDING_REVIEW")
+          )
+        );
+
+      await tx
+        .update(aiAnomalyDigests)
+        .set({
+          aidStatus: "SUPERSEDED",
+          aidReviewNote: "Superseded during expired trial archive purge.",
+        })
+        .where(
+          and(
+            eq(aiAnomalyDigests.aidOrgId, orgId),
+            eq(aiAnomalyDigests.aidStatus, "DRAFT")
           )
         );
 

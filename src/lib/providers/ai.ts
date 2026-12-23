@@ -12,9 +12,16 @@
  */
 
 import type {
+  AiAnomalyDigestJson,
   AiGuardrailExplanationJson,
   AiPrecheckFindingsJson,
 } from "@/db/schema/12-ai-governance";
+import {
+  ANOMALY_DIGEST_ADVISORY_DISCLAIMER,
+  buildDeterministicAnomalyDigest,
+  sanitizeAnomalyDigestPayload,
+  type BuildAnomalyDigestInput,
+} from "@/lib/workspace/ai-anomaly-digest";
 import {
   buildDeterministicGuardrailExplanation,
   COMPLIANCE_LEGAL_DISCLAIMER,
@@ -582,4 +589,177 @@ export async function runComplianceGuardrailExplainer(
       ? new ExternalZdrComplianceExplainerProvider()
       : new DeterministicComplianceExplainerProvider();
   return provider.explainGuardrail(input);
+}
+
+// =============================================================================
+// Governed Probation & Attendance Anomaly Digest Provider (`ANOMALY_DIGEST`)
+// =============================================================================
+
+const DETERMINISTIC_DIGEST_MODEL_ID =
+  "loombrace-deterministic-anomaly-digest-v1";
+
+export type AiAnomalyDigestProviderRequest = BuildAnomalyDigestInput;
+
+export interface AiAnomalyDigestProviderResponse {
+  readonly providerMode: AiProviderMode;
+  readonly modelIdentifier: string;
+  readonly digest: AiAnomalyDigestJson;
+  readonly inputFingerprint: string;
+  readonly totalAnomalies: number;
+  readonly highSeverityCount: number;
+}
+
+export interface AiAnomalyDigestProvider {
+  readonly mode: AiProviderMode;
+  readonly modelIdentifier: string;
+  generateDigest(
+    input: AiAnomalyDigestProviderRequest
+  ): Promise<AiAnomalyDigestProviderResponse>;
+}
+
+class DeterministicAnomalyDigestProvider implements AiAnomalyDigestProvider {
+  readonly mode: AiProviderMode = "deterministic";
+  readonly modelIdentifier = DETERMINISTIC_DIGEST_MODEL_ID;
+
+  async generateDigest(
+    input: AiAnomalyDigestProviderRequest
+  ): Promise<AiAnomalyDigestProviderResponse> {
+    const result = buildDeterministicAnomalyDigest(input);
+    return {
+      providerMode: "deterministic",
+      modelIdentifier: this.modelIdentifier,
+      ...result,
+    };
+  }
+}
+
+class ExternalZdrAnomalyDigestProvider implements AiAnomalyDigestProvider {
+  readonly mode: AiProviderMode = "external_zdr";
+  readonly modelIdentifier: string;
+  private readonly endpointUrl: string;
+  private readonly apiKey: string;
+
+  constructor(config?: {
+    readonly endpoint?: string;
+    readonly apiKey?: string;
+    readonly model?: string;
+  }) {
+    const rawEndpoint = config?.endpoint ?? process.env.AI_API_ENDPOINT ?? "";
+    const rawKey = (config?.apiKey ?? process.env.AI_API_KEY ?? "").trim();
+    const rawModel = (config?.model ?? process.env.AI_MODEL ?? "").trim();
+
+    const validated = validateAiApiEndpoint(rawEndpoint);
+    if (!rawKey || rawKey.startsWith("change_me_")) {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_MISCONFIGURED",
+        "AI_API_KEY must be configured before using AI_PROVIDER=external_zdr."
+      );
+    }
+    if (!rawModel) {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_MISCONFIGURED",
+        "AI_MODEL must be configured before using AI_PROVIDER=external_zdr."
+      );
+    }
+
+    this.endpointUrl = validated.normalizedUrl;
+    this.apiKey = rawKey;
+    this.modelIdentifier = rawModel.slice(0, 100);
+  }
+
+  async generateDigest(
+    input: AiAnomalyDigestProviderRequest
+  ): Promise<AiAnomalyDigestProviderResponse> {
+    // Always compute the deterministic baseline locally first (zero-SPI/zero-PII)
+    const baseline = buildDeterministicAnomalyDigest(input);
+
+    let response: Response;
+    try {
+      response = await fetch(this.endpointUrl, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-Data-Retention": "none",
+          "X-No-Training": "true",
+          "X-Zero-Data-Retention": "true",
+        },
+        body: JSON.stringify({
+          model: this.modelIdentifier,
+          task: "probation_attendance_anomaly_digest",
+          scope: baseline.digest.scope,
+          ouScopeLabel: baseline.digest.ouScopeLabel,
+          windowStartDate: baseline.digest.windowStartDate,
+          windowEndDate: baseline.digest.windowEndDate,
+          counts: baseline.digest.counts,
+          items: baseline.digest.items,
+          zeroDataRetention: true,
+          noTraining: true,
+        }),
+        signal: AbortSignal.timeout(EXTERNAL_ZDR_TIMEOUT_MS),
+      });
+    } catch {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_UNAVAILABLE",
+        "External zero-data-retention AI endpoint timed out or could not be reached within 15 seconds."
+      );
+    }
+
+    if (!response.ok) {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_ERROR",
+        `External zero-data-retention AI endpoint returned HTTP ${response.status}.`
+      );
+    }
+
+    const payload = (await response.json().catch(() => ({}))) as {
+      readonly executiveSummary?: unknown;
+    };
+
+    const mergedDigest = sanitizeAnomalyDigestPayload({
+      ...baseline.digest,
+      executiveSummary:
+        typeof payload.executiveSummary === "string" &&
+        payload.executiveSummary.trim().length > 0
+          ? payload.executiveSummary.trim()
+          : baseline.digest.executiveSummary,
+      advisoryDisclaimer: ANOMALY_DIGEST_ADVISORY_DISCLAIMER,
+      zeroSpiGuarantee: true,
+      zeroPiiGuarantee: true,
+    });
+
+    return {
+      providerMode: "external_zdr",
+      modelIdentifier: this.modelIdentifier,
+      digest: mergedDigest,
+      inputFingerprint: baseline.inputFingerprint,
+      totalAnomalies: mergedDigest.counts.total,
+      highSeverityCount: mergedDigest.counts.high,
+    };
+  }
+}
+
+export function createExternalZdrDigestGeneratorForConfig(config: {
+  readonly endpoint: string;
+  readonly apiKey: string;
+  readonly model: string;
+}): AiAnomalyDigestProvider {
+  return new ExternalZdrAnomalyDigestProvider(config);
+}
+
+export async function runAnomalyDigestGenerator(
+  input: AiAnomalyDigestProviderRequest,
+  overrideMode?: AiProviderMode
+): Promise<AiAnomalyDigestProviderResponse> {
+  const mode = overrideMode ?? resolveAiProviderMode();
+  const provider: AiAnomalyDigestProvider =
+    mode === "external_zdr"
+      ? new ExternalZdrAnomalyDigestProvider()
+      : new DeterministicAnomalyDigestProvider();
+  return provider.generateDigest(input);
 }

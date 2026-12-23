@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Cpu,
   FileBarChart2,
+  FileSearch,
   Flag,
   Lock,
   Printer,
@@ -40,6 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { AnomalyDigestSheet } from "@/components/workspace/ai/anomaly-digest-sheet";
 import { GuardrailExplainerSheet } from "@/components/workspace/ai/guardrail-explainer-sheet";
 import type { ComplianceNoticePayload } from "@/components/workspace/compliance-register-panel";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
@@ -48,6 +50,7 @@ import { cn } from "@/lib/utils";
 import { AI_GUARDRAIL_DOMAIN_LABELS } from "@/lib/workspace/ai-compliance-explainer";
 import { callWorkspaceApi } from "@/lib/workspace/live-api-client";
 import type {
+  AiAnomalyDigestDto,
   AiGovernanceStateDto,
   AiGuardrailExplanationDto,
   AiPiaAttestationDto,
@@ -72,6 +75,14 @@ const EXPLAINER_FILTER_ITEMS: Record<string, string> = {
   HELPFUL: "Helpful",
 };
 
+const DIGEST_STATUS_FILTER_ITEMS: Record<string, string> = {
+  ALL: "All Digest States",
+  DRAFT: "Draft (Pending Review)",
+  APPROVED_DISPATCHED: "Approved",
+  DISMISSED: "Dismissed",
+  SUPERSEDED: "Superseded",
+};
+
 const FALLBACK_SCOPE_CATALOG = [
   {
     scope: "DOC_OCR_BLUR",
@@ -89,10 +100,10 @@ const FALLBACK_SCOPE_CATALOG = [
   },
   {
     scope: "ANOMALY_DIGEST",
-    label: "Audit & Security Anomaly Digest",
+    label: "Probation & Attendance Anomaly Digests",
     description:
-      "Summarized DPO triage digests over append-only security and access events.",
-    availability: "UNAVAILABLE" as const,
+      "Advisory, zero-SPI HR triage digests summarizing active probation deadlines, unsigned Day-1 criteria, break overbreak clusters, unclosed shifts, DTR backlogs, and NSD fatigue windows.",
+    availability: "AVAILABLE" as const,
   },
   {
     scope: "HANDBOOK_RAG",
@@ -142,6 +153,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
   const [scopeOcrChecked, setScopeOcrChecked] = React.useState(false);
   const [scopeExplainerChecked, setScopeExplainerChecked] =
     React.useState(false);
+  const [scopeDigestChecked, setScopeDigestChecked] = React.useState(false);
   const [zeroTrainingAttested, setZeroTrainingAttested] = React.useState(false);
   const [healthSpiExcludedAttested, setHealthSpiExcludedAttested] =
     React.useState(false);
@@ -156,6 +168,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
   );
   const [updateScopeOcr, setUpdateScopeOcr] = React.useState(false);
   const [updateScopeExplainer, setUpdateScopeExplainer] = React.useState(false);
+  const [updateScopeDigest, setUpdateScopeDigest] = React.useState(false);
   const [updateZeroTraining, setUpdateZeroTraining] = React.useState(false);
   const [updateHealthSpi, setUpdateHealthSpi] = React.useState(false);
   const [updateHumanGate, setUpdateHumanGate] = React.useState(false);
@@ -175,6 +188,16 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
   const [reviewSubmittingId, setReviewSubmittingId] = React.useState<
     string | null
   >(null);
+
+  // Probation & Attendance Anomaly Digest Sheet & History state
+  const [digestSheetOpen, setDigestSheetOpen] = React.useState(false);
+  const [selectedDigestForSheet, setSelectedDigestForSheet] =
+    React.useState<AiAnomalyDigestDto | null>(null);
+  const [digestStatusFilter, setDigestStatusFilter] =
+    React.useState<string>("ALL");
+  const [digests, setDigests] = React.useState<readonly AiAnomalyDigestDto[]>(
+    []
+  );
 
   const [aiGuardAlert, setAiGuardAlert] = React.useState<{
     readonly code?: string;
@@ -226,6 +249,32 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     [isLiveMode]
   );
 
+  const loadDigests = React.useCallback(
+    async (filterValue: string) => {
+      if (!isLiveMode) return;
+      const params = new URLSearchParams({ limit: "50" });
+      if (filterValue !== "ALL") {
+        params.set("status", filterValue);
+      }
+      const response = await fetch(
+        `/api/workspace/ai/digests?${params.toString()}`,
+        {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        }
+      );
+      if (response.ok) {
+        const data = (await response.json()) as {
+          readonly digests?: readonly AiAnomalyDigestDto[];
+        };
+        setDigests(data.digests ?? []);
+      }
+    },
+    [isLiveMode]
+  );
+
   React.useEffect(() => {
     if (!isLiveMode) return;
     let cancelled = false;
@@ -254,6 +303,8 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
   const activeScopes = aiGovernance?.activeScopes ?? aiEnabledScopes;
   const explainerEnabled =
     aiEnabled && activeScopes.includes("COMPLIANCE_EXPLAINER");
+  const digestEnabled =
+    aiEnabled && activeScopes.includes("ANOMALY_DIGEST");
 
   React.useEffect(() => {
     if (!isLiveMode || !explainerEnabled) return;
@@ -283,6 +334,35 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
       cancelled = true;
     };
   }, [explainerEnabled, explainerFilter, isLiveMode]);
+
+  React.useEffect(() => {
+    if (!isLiveMode || !digestEnabled) return;
+    let cancelled = false;
+    const params = new URLSearchParams({ limit: "50" });
+    if (digestStatusFilter !== "ALL") {
+      params.set("status", digestStatusFilter);
+    }
+    void fetch(`/api/workspace/ai/digests?${params.toString()}`, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    })
+      .then(async (response) => {
+        if (!cancelled && response.ok) {
+          const data = (await response.json()) as {
+            readonly digests?: readonly AiAnomalyDigestDto[];
+          };
+          if (!cancelled) {
+            setDigests(data.digests ?? []);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [digestEnabled, digestStatusFilter, isLiveMode]);
 
   const parsedYear = Number.parseInt(selectedYear, 10) || 2026;
   const yearIncidentCount = React.useMemo(
@@ -316,6 +396,12 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     flaggedForLegalReview: 0,
     unreviewed: 0,
   };
+  const digestStats = aiGovernance?.digestStats ?? {
+    total: 0,
+    draft: 0,
+    approvedDispatched: 0,
+    dismissed: 0,
+  };
 
   const canManageAiGovernance =
     (aiGovernance?.canManagePia ??
@@ -346,6 +432,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
   const resetActivationCheckboxes = () => {
     setScopeOcrChecked(false);
     setScopeExplainerChecked(false);
+    setScopeDigestChecked(false);
     setZeroTrainingAttested(false);
     setHealthSpiExcludedAttested(false);
     setHumanGateAttested(false);
@@ -360,6 +447,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     // Strictly pre-unchecked defaults on every dialog open
     setUpdateScopeOcr(false);
     setUpdateScopeExplainer(false);
+    setUpdateScopeDigest(false);
     setUpdateZeroTraining(false);
     setUpdateHealthSpi(false);
     setUpdateHumanGate(false);
@@ -373,10 +461,11 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     const selectedScopes: string[] = [];
     if (scopeOcrChecked) selectedScopes.push("DOC_OCR_BLUR");
     if (scopeExplainerChecked) selectedScopes.push("COMPLIANCE_EXPLAINER");
+    if (scopeDigestChecked) selectedScopes.push("ANOMALY_DIGEST");
 
     if (selectedScopes.length === 0) {
       const msg =
-        "Select at least one AI feature scope (Document OCR Pre-Check and/or Compliance Guardrail Explainer).";
+        "Select at least one AI feature scope (Document OCR Pre-Check, Compliance Guardrail Explainer, or Anomaly Digests).";
       setAiGuardAlert({ code: "422_INVALID_REQUEST_BODY", message: msg });
       onNotify({ tone: "error", code: "422_INVALID_REQUEST_BODY", message: msg });
       return;
@@ -461,6 +550,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     const selectedScopes: string[] = [];
     if (updateScopeOcr) selectedScopes.push("DOC_OCR_BLUR");
     if (updateScopeExplainer) selectedScopes.push("COMPLIANCE_EXPLAINER");
+    if (updateScopeDigest) selectedScopes.push("ANOMALY_DIGEST");
 
     if (selectedScopes.length === 0) {
       setAiGuardAlert({
@@ -510,6 +600,11 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
         await loadExplanations(explainerFilter);
       } else {
         setExplanations([]);
+      }
+      if (selectedScopes.includes("ANOMALY_DIGEST")) {
+        await loadDigests(digestStatusFilter);
+      } else {
+        setDigests([]);
       }
       onNotify({
         tone: "success",
@@ -570,6 +665,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
       setRevokeDialogOpen(false);
       setRevokeReason("");
       setExplanations([]);
+      setDigests([]);
       resetActivationCheckboxes();
       await Promise.all([loadAiGovernance(), refreshWorkspaceState()]);
       onNotify({
@@ -1031,12 +1127,12 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
                 </div>
               </div>
 
-              {/* 2 Strictly Pre-Unchecked Scope Checkboxes */}
+              {/* 3 Strictly Pre-Unchecked Scope Checkboxes */}
               <fieldset className="space-y-2.5">
                 <legend className="text-xs font-semibold text-foreground">
                   Select Enabled AI Feature Scopes
                 </legend>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="flex items-start gap-3 rounded-lg border border-border bg-card p-3.5">
                     <Checkbox
                       id="ai-pia-scope-ocr"
@@ -1081,6 +1177,30 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
                       <span className="mt-0.5 block text-[11px] text-muted-foreground">
                         Scope key:{" "}
                         <code className="font-mono">COMPLIANCE_EXPLAINER</code>
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="flex items-start gap-3 rounded-lg border border-border bg-card p-3.5">
+                    <Checkbox
+                      id="ai-pia-scope-digest"
+                      checked={scopeDigestChecked}
+                      onCheckedChange={(checked) => {
+                        setScopeDigestChecked(checked);
+                        setAiGuardAlert(null);
+                      }}
+                      className="mt-0.5"
+                    />
+                    <label
+                      htmlFor="ai-pia-scope-digest"
+                      className="cursor-pointer text-xs leading-relaxed text-foreground"
+                    >
+                      <strong className="font-semibold">
+                        Probation &amp; Attendance Anomaly Digests
+                      </strong>
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                        Scope key:{" "}
+                        <code className="font-mono">ANOMALY_DIGEST</code>
                       </span>
                     </label>
                   </div>
@@ -1575,6 +1695,208 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
         </CardContent>
       </Card>
 
+      <Separator className="bg-border/70" />
+
+      {/* 4. Probation & Attendance Anomaly Digests (ANOMALY_DIGEST) */}
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  variant="secondary"
+                  className={cn(
+                    "gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold",
+                    digestEnabled
+                      ? "border-status-working-border bg-status-working-bg text-status-working-fg"
+                      : "border-border bg-surface-subtle text-muted-foreground"
+                  )}
+                >
+                  <FileSearch className="size-3.5" aria-hidden="true" />
+                  <span>
+                    {digestEnabled
+                      ? "Anomaly Digests Active"
+                      : "Off by Organization Policy"}
+                  </span>
+                </Badge>
+              </div>
+              <CardTitle>
+                <h2 className="font-heading text-lg font-semibold text-foreground">
+                  Probation &amp; Attendance Anomaly Digests
+                </h2>
+              </CardTitle>
+              <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                Advisory, zero-SPI HR triage summaries over active probationary
+                deadlines, break overbreak clusters, unclosed shifts, DTR
+                backlogs, and NSD fatigue windows. Human review is mandatory
+                before approval or notice dispatch.
+              </CardDescription>
+            </div>
+
+            {digestEnabled && (
+              <Button
+                type="button"
+                onClick={() => {
+                  setSelectedDigestForSheet(null);
+                  setDigestSheetOpen(true);
+                }}
+                className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-2 rounded-lg px-4 text-xs font-semibold"
+              >
+                <FileSearch className="size-4" aria-hidden="true" />
+                <span>Generate Anomaly Digest</span>
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-5 p-5 sm:p-6">
+          {!digestEnabled ? (
+            <div
+              role="note"
+              className="rounded-xl border border-dashed border-border bg-surface-subtle/40 p-5 text-xs leading-relaxed text-muted-foreground"
+            >
+              <strong className="font-semibold text-foreground">
+                Probation &amp; Attendance Anomaly Digests: Off by Organization
+                Policy.
+              </strong>{" "}
+              To enable advisory, zero-SPI triage digests for HR Administrators
+              and Organization Owners, an active Organization Owner must
+              authorize the{" "}
+              <code className="font-mono text-foreground">ANOMALY_DIGEST</code>{" "}
+              scope under an NPC Circular No. 2026-01 PIA attestation above.
+            </div>
+          ) : (
+            <>
+              <dl className="grid grid-cols-2 divide-x divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface-subtle/40 text-xs sm:grid-cols-4 sm:divide-y-0">
+                <div className="p-4">
+                  <dt className="text-muted-foreground">Total Digests</dt>
+                  <dd className="mt-1 font-mono text-sm font-semibold text-foreground tabular-nums">
+                    {digestStats.total}
+                  </dd>
+                </div>
+                <div className="p-4">
+                  <dt className="text-muted-foreground">Draft (Pending)</dt>
+                  <dd className="mt-1 font-mono text-sm font-semibold text-status-break-fg tabular-nums">
+                    {digestStats.draft}
+                  </dd>
+                </div>
+                <div className="p-4">
+                  <dt className="text-muted-foreground">Approved</dt>
+                  <dd className="mt-1 font-mono text-sm font-semibold text-status-working-fg tabular-nums">
+                    {digestStats.approvedDispatched}
+                  </dd>
+                </div>
+                <div className="p-4">
+                  <dt className="text-muted-foreground">Dismissed</dt>
+                  <dd className="mt-1 font-mono text-sm font-semibold text-status-overbreak-fg tabular-nums">
+                    {digestStats.dismissed}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="w-full space-y-1.5 sm:max-w-xs">
+                <label
+                  htmlFor="digest-log-filter"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Filter Digest Status
+                </label>
+                <Select
+                  items={DIGEST_STATUS_FILTER_ITEMS}
+                  value={digestStatusFilter}
+                  onValueChange={(value) => {
+                    if (value) setDigestStatusFilter(value);
+                  }}
+                >
+                  <SelectTrigger
+                    id="digest-log-filter"
+                    className="min-h-11 w-full scroll-mt-24 rounded-lg border-input bg-card px-3 text-xs font-medium data-[size=default]:h-11"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(DIGEST_STATUS_FILTER_ITEMS).map(
+                      ([val, label]) => (
+                        <SelectItem key={val} value={val}>
+                          {label}
+                        </SelectItem>
+                      )
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {digests.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+                  No anomaly digests match this filter yet. Click{" "}
+                  <strong>Generate Anomaly Digest</strong> to inspect active
+                  probation and attendance signals.
+                </div>
+              ) : (
+                <ul className="space-y-3">
+                  {digests.map((item) => (
+                    <li
+                      key={item.aidId}
+                      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 text-xs sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge
+                            variant="outline"
+                            className="rounded-md border-border bg-surface-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground"
+                          >
+                            {item.scope}
+                          </Badge>
+                          <Badge
+                            variant="secondary"
+                            className={cn(
+                              "rounded-full border px-2 py-0 text-[10px] font-semibold",
+                              item.status === "APPROVED_DISPATCHED"
+                                ? "border-status-working-border bg-status-working-bg text-status-working-fg"
+                                : item.status === "DISMISSED"
+                                  ? "border-status-overbreak-border bg-status-overbreak-bg text-status-overbreak-fg"
+                                  : item.status === "SUPERSEDED"
+                                    ? "border-border bg-muted text-muted-foreground"
+                                    : "border-status-break-border bg-status-break-bg text-status-break-fg"
+                            )}
+                          >
+                            {item.status.replaceAll("_", " ")}
+                          </Badge>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {item.windowStartDate} to {item.windowEndDate}
+                          </span>
+                        </div>
+                        <p className="font-semibold text-foreground">
+                          {item.ouName} · {item.totalAnomalies} finding(s) (
+                          {item.highSeverityCount} high severity)
+                        </p>
+                        <p className="font-mono text-[11px] text-muted-foreground">
+                          Requested by {item.requestedByName} on{" "}
+                          {item.createdAt.slice(0, 10)}
+                        </p>
+                      </div>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setSelectedDigestForSheet(item);
+                          setDigestSheetOpen(true);
+                        }}
+                        className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+                      >
+                        <FileSearch className="size-3.5" aria-hidden="true" />
+                        <span>Inspect &amp; Review</span>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
+
       {/* =====================================================================
        * UPDATE ACTIVE PIA SCOPES DIALOG (Atomic `supersedeActivePia: true`)
        * =================================================================== */}
@@ -1684,6 +2006,21 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
                 >
                   Compliance Guardrail Explainer (
                   <code className="font-mono">COMPLIANCE_EXPLAINER</code>)
+                </label>
+              </div>
+              <div className="flex items-start gap-3 rounded-lg border border-border bg-card p-3">
+                <Checkbox
+                  id="update-pia-scope-digest"
+                  checked={updateScopeDigest}
+                  onCheckedChange={setUpdateScopeDigest}
+                  className="mt-0.5"
+                />
+                <label
+                  htmlFor="update-pia-scope-digest"
+                  className="cursor-pointer text-xs text-foreground"
+                >
+                  Probation &amp; Attendance Anomaly Digests (
+                  <code className="font-mono">ANOMALY_DIGEST</code>)
                 </label>
               </div>
             </fieldset>
@@ -1980,6 +2317,19 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
           void Promise.all([
             loadAiGovernance(),
             loadExplanations(explainerFilter),
+          ]);
+        }}
+      />
+
+      <AnomalyDigestSheet
+        open={digestSheetOpen}
+        onOpenChange={setDigestSheetOpen}
+        initialScope="ALL"
+        initialDigest={selectedDigestForSheet}
+        onDigestChanged={() => {
+          void Promise.all([
+            loadAiGovernance(),
+            loadDigests(digestStatusFilter),
           ]);
         }}
       />
