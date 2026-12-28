@@ -14,6 +14,8 @@
 import type {
   AiAnomalyDigestJson,
   AiGuardrailExplanationJson,
+  AiHandbookAnswerJson,
+  AiHandbookCitation,
   AiPrecheckFindingsJson,
 } from "@/db/schema/12-ai-governance";
 import {
@@ -22,6 +24,14 @@ import {
   sanitizeAnomalyDigestPayload,
   type BuildAnomalyDigestInput,
 } from "@/lib/workspace/ai-anomaly-digest";
+import {
+  answerHandbookQuestionDeterministic,
+  detectHandbookHealthSpiContent,
+  HANDBOOK_RAG_DISCLAIMER,
+  HandbookRagError,
+  sanitizeHandbookAnswerPayload,
+  type DeterministicHandbookAnswerInput,
+} from "@/lib/workspace/ai-handbook-rag";
 import {
   buildDeterministicGuardrailExplanation,
   COMPLIANCE_LEGAL_DISCLAIMER,
@@ -762,4 +772,281 @@ export async function runAnomalyDigestGenerator(
       ? new ExternalZdrAnomalyDigestProvider()
       : new DeterministicAnomalyDigestProvider();
   return provider.generateDigest(input);
+}
+
+// =============================================================================
+// Policy-Grounded Employee Handbook RAG Provider (`HANDBOOK_RAG`)
+// =============================================================================
+
+const DETERMINISTIC_HANDBOOK_RAG_MODEL_ID =
+  "loombrace-deterministic-handbook-rag-v1";
+
+export type AiHandbookRagProviderRequest = DeterministicHandbookAnswerInput;
+
+export interface AiHandbookRagProviderResponse {
+  readonly providerMode: AiProviderMode;
+  readonly modelIdentifier: string;
+  readonly answer: AiHandbookAnswerJson;
+  readonly questionFingerprint: string;
+  readonly sanitizedQuestion: string;
+  readonly abstained: boolean;
+  readonly groundedCitationCount: number;
+}
+
+export interface AiHandbookRagProvider {
+  readonly mode: AiProviderMode;
+  readonly modelIdentifier: string;
+  answerQuestion(
+    input: AiHandbookRagProviderRequest
+  ): Promise<AiHandbookRagProviderResponse>;
+}
+
+class DeterministicHandbookRagProvider implements AiHandbookRagProvider {
+  readonly mode: AiProviderMode = "deterministic";
+  readonly modelIdentifier = DETERMINISTIC_HANDBOOK_RAG_MODEL_ID;
+
+  async answerQuestion(
+    input: AiHandbookRagProviderRequest
+  ): Promise<AiHandbookRagProviderResponse> {
+    const result = answerHandbookQuestionDeterministic(input);
+    return {
+      providerMode: "deterministic",
+      modelIdentifier: this.modelIdentifier,
+      answer: result.answer,
+      questionFingerprint: result.questionFingerprint,
+      sanitizedQuestion: result.sanitizedQuestion,
+      abstained: result.abstained,
+      groundedCitationCount: result.groundedCitationCount,
+    };
+  }
+}
+
+class ExternalZdrHandbookRagProvider implements AiHandbookRagProvider {
+  readonly mode: AiProviderMode = "external_zdr";
+  readonly modelIdentifier: string;
+  private readonly endpointUrl: string;
+  private readonly apiKey: string;
+
+  constructor(config?: {
+    readonly endpoint?: string;
+    readonly apiKey?: string;
+    readonly model?: string;
+  }) {
+    const rawEndpoint = config?.endpoint ?? process.env.AI_API_ENDPOINT ?? "";
+    const rawKey = (config?.apiKey ?? process.env.AI_API_KEY ?? "").trim();
+    const rawModel = (config?.model ?? process.env.AI_MODEL ?? "").trim();
+
+    const validated = validateAiApiEndpoint(rawEndpoint);
+    if (!rawKey || rawKey.startsWith("change_me_")) {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_MISCONFIGURED",
+        "AI_API_KEY must be configured before using AI_PROVIDER=external_zdr."
+      );
+    }
+    if (!rawModel) {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_MISCONFIGURED",
+        "AI_MODEL must be configured before using AI_PROVIDER=external_zdr."
+      );
+    }
+
+    this.endpointUrl = validated.normalizedUrl;
+    this.apiKey = rawKey;
+    this.modelIdentifier = rawModel.slice(0, 100);
+  }
+
+  async answerQuestion(
+    input: AiHandbookRagProviderRequest
+  ): Promise<AiHandbookRagProviderResponse> {
+    if (detectHandbookHealthSpiContent(input.question)) {
+      throw new HandbookRagError(
+        422,
+        "422_AI_HEALTH_SPI_QUERY_FORBIDDEN",
+        "422 Unprocessable Entity (422_AI_HEALTH_SPI_QUERY_FORBIDDEN): Clinical medical questions and health-sensitive SPI queries are prohibited from external AI transmission."
+      );
+    }
+
+    // Compute deterministic retrieval baseline strictly over pre-filtered candidate chunks
+    const baseline = answerHandbookQuestionDeterministic(input);
+    if (baseline.abstained || baseline.selectedTopChunks.length === 0) {
+      return {
+        providerMode: "external_zdr",
+        modelIdentifier: this.modelIdentifier,
+        answer: baseline.answer,
+        questionFingerprint: baseline.questionFingerprint,
+        sanitizedQuestion: baseline.sanitizedQuestion,
+        abstained: true,
+        groundedCitationCount: 0,
+      };
+    }
+
+    const candidateAllowlist = new Map(
+      baseline.selectedTopChunks.map((chunk) => [chunk.ahcId, chunk])
+    );
+
+    let response: Response;
+    try {
+      response = await fetch(this.endpointUrl, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-Data-Retention": "none",
+          "X-No-Training": "true",
+          "X-Zero-Data-Retention": "true",
+        },
+        body: JSON.stringify({
+          model: this.modelIdentifier,
+          task: "employee_handbook_rag_qa",
+          sanitizedQuestion: baseline.sanitizedQuestion,
+          candidateExcerpts: baseline.selectedTopChunks.map((c) => ({
+            ahcId: c.ahcId,
+            ahdTitle: c.ahdTitle,
+            ahdVersionLabel: c.ahdVersionLabel,
+            sectionHeading: c.sectionHeading,
+            contentText: c.contentText.slice(0, 900),
+          })),
+          zeroDataRetention: true,
+          noTraining: true,
+        }),
+        signal: AbortSignal.timeout(EXTERNAL_ZDR_TIMEOUT_MS),
+      });
+    } catch {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_UNAVAILABLE",
+        "External zero-data-retention AI endpoint timed out or could not be reached within 15 seconds."
+      );
+    }
+
+    if (!response.ok) {
+      throw new ModuleError(
+        422,
+        "422_AI_PROVIDER_ERROR",
+        `External zero-data-retention AI endpoint returned HTTP ${response.status}.`
+      );
+    }
+
+    const payload = (await response.json().catch(() => ({}))) as {
+      readonly answerSummary?: unknown;
+      readonly citedChunkIds?: unknown;
+      readonly abstained?: unknown;
+      readonly abstentionReason?: unknown;
+    };
+
+    if (payload.abstained === true) {
+      const abstainedAnswer = sanitizeHandbookAnswerPayload({
+        abstained: true,
+        abstentionReason:
+          typeof payload.abstentionReason === "string" &&
+          payload.abstentionReason.trim().length > 0
+            ? payload.abstentionReason.trim()
+            : "INSUFFICIENT_GROUNDING: Provider abstained based on supplied policy excerpts.",
+        answerSummary:
+          typeof payload.answerSummary === "string" &&
+          payload.answerSummary.trim().length > 0
+            ? payload.answerSummary.trim()
+            : "I could not verify a grounded answer from your accessible published handbooks.",
+        groundedCitationCount: 0,
+        citations: [],
+        disclaimer: HANDBOOK_RAG_DISCLAIMER,
+        sanitizedQuestion: baseline.sanitizedQuestion,
+        zeroHealthSpiGuarantee: true,
+        zeroRawPiiGuarantee: true,
+      });
+      return {
+        providerMode: "external_zdr",
+        modelIdentifier: this.modelIdentifier,
+        answer: abstainedAnswer,
+        questionFingerprint: baseline.questionFingerprint,
+        sanitizedQuestion: baseline.sanitizedQuestion,
+        abstained: true,
+        groundedCitationCount: 0,
+      };
+    }
+
+    // Strict citation-allowlist verification: reject any hallucinated ahcId not in candidateAllowlist
+    const rawIds = Array.isArray(payload.citedChunkIds)
+      ? payload.citedChunkIds.filter(
+          (id): id is string => typeof id === "string"
+        )
+      : [];
+    const verifiedIds = Array.from(
+      new Set(rawIds.filter((id) => candidateAllowlist.has(id)))
+    );
+
+    const validatedCitations: AiHandbookCitation[] =
+      verifiedIds.length > 0
+        ? verifiedIds.slice(0, 3).map((id) => {
+            const matchedBaseline = baseline.answer.citations.find(
+              (c) => c.ahcId === id
+            );
+            if (matchedBaseline) return matchedBaseline;
+            const c = candidateAllowlist.get(id)!;
+            return {
+              ahdId: c.ahdId,
+              ahdTitle: c.ahdTitle,
+              ahdVersionLabel: c.ahdVersionLabel,
+              ahdCategory: c.ahdCategory,
+              ahcId: c.ahcId,
+              chunkIndex: c.chunkIndex,
+              sectionHeading: c.sectionHeading,
+              excerpt: c.contentText.slice(0, 360),
+              relevanceScoreBps: 5000,
+            };
+          })
+        : [...baseline.answer.citations];
+
+    const finalSummary =
+      typeof payload.answerSummary === "string" &&
+      payload.answerSummary.trim().length > 0 &&
+      verifiedIds.length > 0
+        ? payload.answerSummary.trim()
+        : baseline.answer.answerSummary;
+
+    const sanitizedAnswer = sanitizeHandbookAnswerPayload({
+      abstained: false,
+      abstentionReason: null,
+      answerSummary: finalSummary,
+      groundedCitationCount: validatedCitations.length,
+      citations: validatedCitations,
+      disclaimer: HANDBOOK_RAG_DISCLAIMER,
+      sanitizedQuestion: baseline.sanitizedQuestion,
+      zeroHealthSpiGuarantee: true,
+      zeroRawPiiGuarantee: true,
+    });
+
+    return {
+      providerMode: "external_zdr",
+      modelIdentifier: this.modelIdentifier,
+      answer: sanitizedAnswer,
+      questionFingerprint: baseline.questionFingerprint,
+      sanitizedQuestion: baseline.sanitizedQuestion,
+      abstained: sanitizedAnswer.abstained,
+      groundedCitationCount: sanitizedAnswer.groundedCitationCount,
+    };
+  }
+}
+
+export function createExternalZdrHandbookRagForConfig(config: {
+  readonly endpoint: string;
+  readonly apiKey: string;
+  readonly model: string;
+}): AiHandbookRagProvider {
+  return new ExternalZdrHandbookRagProvider(config);
+}
+
+export async function runHandbookRagQuestion(
+  input: AiHandbookRagProviderRequest,
+  overrideMode?: AiProviderMode
+): Promise<AiHandbookRagProviderResponse> {
+  const mode = overrideMode ?? resolveAiProviderMode();
+  const provider: AiHandbookRagProvider =
+    mode === "external_zdr"
+      ? new ExternalZdrHandbookRagProvider()
+      : new DeterministicHandbookRagProvider();
+  return provider.answerQuestion(input);
 }

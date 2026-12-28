@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   AlertTriangle,
   Banknote,
+  BookOpen,
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
@@ -15,7 +16,9 @@ import {
   UserCheck,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { HandbookRagSheet } from "@/components/workspace/ai/handbook-rag-sheet";
 import { MeAssetsOffboardingTab } from "@/components/workspace/me/me-assets-offboarding-tab";
 import { MeLeaveTab } from "@/components/workspace/me/me-leave-tab";
 import { MePayslipsTab } from "@/components/workspace/me/me-payslips-tab";
@@ -100,6 +103,7 @@ export function SelfServiceWorkspacePanel() {
   const [notice, setNotice] = React.useState<SelfServiceNoticePayload | null>(
     null
   );
+  const [handbookOpen, setHandbookOpen] = React.useState(false);
 
   const activeEmployee = React.useMemo(
     () => employees.find((emp) => emp.emp_id === activeMember.emp_id) ?? null,
@@ -191,6 +195,15 @@ export function SelfServiceWorkspacePanel() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 lg:max-w-sm lg:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setHandbookOpen(true)}
+              className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+            >
+              <BookOpen className="size-4" aria-hidden="true" />
+              <span>Ask Handbook</span>
+            </Button>
             <Badge
               variant="outline"
               className="gap-1.5 rounded-lg border-border-strong bg-surface-subtle/70 px-3 py-1.5 font-mono text-xs font-medium text-foreground"
@@ -317,6 +330,8 @@ export function SelfServiceWorkspacePanel() {
           <MeAssetsOffboardingTab onNotify={setNotice} />
         </TabsContent>
       </Tabs>
+
+      <HandbookRagSheet open={handbookOpen} onOpenChange={setHandbookOpen} />
     </div>
   );
 }

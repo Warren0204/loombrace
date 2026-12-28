@@ -11,7 +11,8 @@ export type AuthRateLimitBucket =
 export type WorkspaceRateLimitBucket =
   | "ai:precheck"
   | "ai:explainer"
-  | "ai:digest";
+  | "ai:digest"
+  | "ai:handbook";
 
 export interface RateLimitPolicy {
   readonly limit: number;
@@ -70,6 +71,11 @@ export const AI_EXPLAINER_RATE_LIMIT_POLICY: RateLimitPolicy = {
 export const AI_DIGEST_RATE_LIMIT_POLICY: RateLimitPolicy = {
   limit: 20,
   windowMs: 60 * 1000, // 20 anomaly digests per minute per org+user
+};
+
+export const AI_HANDBOOK_RATE_LIMIT_POLICY: RateLimitPolicy = {
+  limit: 30,
+  windowMs: 60 * 1000, // 30 handbook queries per minute per org+user
 };
 
 function sanitizeIpToken(raw: string | null | undefined): string | null {
@@ -320,6 +326,19 @@ export function checkAiDigestRateLimit(
   const decision = getAuthRateLimiter().consume(
     `${bucket}:${actorScopeKey}`,
     AI_DIGEST_RATE_LIMIT_POLICY,
+    nowMs
+  );
+  return { bucket, decision };
+}
+
+export function checkAiHandbookRateLimit(
+  actorScopeKey: string,
+  nowMs: number = Date.now()
+): { readonly bucket: WorkspaceRateLimitBucket; readonly decision: RateLimitDecision } {
+  const bucket: WorkspaceRateLimitBucket = "ai:handbook";
+  const decision = getAuthRateLimiter().consume(
+    `${bucket}:${actorScopeKey}`,
+    AI_HANDBOOK_RATE_LIMIT_POLICY,
     nowMs
   );
   return { bucket, decision };

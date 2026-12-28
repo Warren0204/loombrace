@@ -465,3 +465,21 @@ export const aiAnomalyDigestStatusEnum = pgEnum("enum_aid_status", [
   "DISMISSED",
   "SUPERSEDED",
 ]);
+
+export const aiHandbookDocStatusEnum = pgEnum("enum_ahd_status", [
+  "DRAFT",
+  "PUBLISHED",
+  "ARCHIVED",
+]);
+
+export const aiHandbookAudienceEnum = pgEnum("enum_ahd_audience", [
+  "ALL_ACTIVE_STAFF",
+  "MANAGERS_AND_HR",
+  "HR_ONLY",
+]);
+
+export const aiHandbookFeedbackEnum = pgEnum("enum_ahq_feedback", [
+  "UNREVIEWED",
+  "HELPFUL",
+  "FLAGGED_FOR_HR_REVIEW",
+]);

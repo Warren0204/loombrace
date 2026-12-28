@@ -127,6 +127,10 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
         .getByRole("button", { name: "Open workspace navigation menu" }),
       "375px /me mobile drawer toggle"
     );
+    await assertPrimaryTouchTarget(
+      page.getByRole("button", { name: /^Ask Handbook$/i }),
+      "375px /me Ask Handbook CTA"
+    );
 
     // Primary Clock / Break operational buttons must be >= 44x44px
     for (const btnPattern of [
@@ -233,6 +237,10 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
         .getByRole("banner")
         .getByRole("button", { name: "Open workspace navigation menu" }),
       "375px /team mobile drawer toggle"
+    );
+    await assertPrimaryTouchTarget(
+      page.getByRole("button", { name: /^Ask Handbook$/i }),
+      "375px /team Ask Handbook CTA"
     );
     await assertZeroAxeViolations(page, "375px PEOPLE_MANAGER /team");
 
@@ -394,6 +402,7 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
     await expect(page.locator("#ai-pia-scope-ocr")).not.toBeChecked();
     await expect(page.locator("#ai-pia-scope-explainer")).not.toBeChecked();
     await expect(page.locator("#ai-pia-scope-digest")).not.toBeChecked();
+    await expect(page.locator("#ai-pia-scope-handbook")).not.toBeChecked();
     await assertPrimaryTouchTarget(
       page.getByRole("button", {
         name: /Record PIA & Enable Selected AI Scopes/i,
@@ -416,6 +425,7 @@ test.describe("375px Mobile Ergonomics, WCAG 2.2 AA & Live SEC-15 Verification",
       "/api/workspace/ai/prechecks",
       "/api/workspace/ai/explanations",
       "/api/workspace/ai/digests",
+      "/api/workspace/ai/handbook/documents",
     ] as const) {
       const res = await page.request.get(endpoint);
       expect(res.status()).toBe(200);

@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   Activity,
   AlertTriangle,
+  BookOpen,
   CalendarClock,
   CalendarDays,
   CheckCircle2,
@@ -15,7 +16,9 @@ import {
   UserMinus,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { HandbookRagSheet } from "@/components/workspace/ai/handbook-rag-sheet";
 import { TeamLeaveApprovalsTab } from "@/components/workspace/team/team-leave-approvals-tab";
 import { TeamOffboardingTab } from "@/components/workspace/team/team-offboarding-tab";
 import { TeamPerformanceTab } from "@/components/workspace/team/team-performance-tab";
@@ -95,6 +98,7 @@ export function TeamFloorPanel() {
   const [notice, setNotice] = React.useState<TeamFloorNoticePayload | null>(
     null
   );
+  const [handbookOpen, setHandbookOpen] = React.useState(false);
 
   const pendingTeamExceptions = React.useMemo(
     () =>
@@ -180,6 +184,15 @@ export function TeamFloorPanel() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 lg:max-w-sm lg:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setHandbookOpen(true)}
+              className="min-h-11 min-w-11 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-3.5 text-xs font-semibold text-foreground"
+            >
+              <BookOpen className="size-4" aria-hidden="true" />
+              <span>Ask Handbook</span>
+            </Button>
             <Badge
               variant="outline"
               className="gap-1.5 rounded-lg border-border-strong bg-surface-subtle/70 px-3 py-1.5 font-mono text-xs font-medium text-foreground"
@@ -301,6 +314,8 @@ export function TeamFloorPanel() {
           <TeamOffboardingTab onNotify={setNotice} />
         </TabsContent>
       </Tabs>
+
+      <HandbookRagSheet open={handbookOpen} onOpenChange={setHandbookOpen} />
     </div>
   );
 }

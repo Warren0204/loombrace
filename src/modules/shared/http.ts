@@ -507,6 +507,86 @@ export function handleModuleError(error: unknown): NextResponse {
     );
   }
 
+  if (
+    pg.code === "42501" &&
+    pg.message.includes("405_AI_HANDBOOK_IMMUTABLE")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "405_AI_HANDBOOK_IMMUTABLE",
+        message:
+          "405 Method Not Allowed (405_AI_HANDBOOK_IMMUTABLE): Handbook documents and chunks are immutable once published or archived.",
+      },
+      { status: 405, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (
+    pg.code === "42501" &&
+    pg.message.includes("405_AI_HANDBOOK_QUERY_IMMUTABLE")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "405_AI_HANDBOOK_QUERY_IMMUTABLE",
+        message:
+          "405 Method Not Allowed (405_AI_HANDBOOK_QUERY_IMMUTABLE): Handbook Q&A ledger entries are immutable except for the single UNREVIEWED -> HELPFUL | FLAGGED_FOR_HR_REVIEW feedback transition.",
+      },
+      { status: 405, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (
+    pg.message.includes("409_AI_HANDBOOK_QUERY_ALREADY_REVIEWED")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "409_AI_HANDBOOK_QUERY_ALREADY_REVIEWED",
+        message:
+          "409 Conflict (409_AI_HANDBOOK_QUERY_ALREADY_REVIEWED): Feedback has already been recorded for this handbook query.",
+      },
+      { status: 409, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (pg.message.includes("409_HANDBOOK_SLUG_CONFLICT")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "409_HANDBOOK_SLUG_CONFLICT",
+        message:
+          "409 Conflict (409_HANDBOOK_SLUG_CONFLICT): Another published handbook in a different organization unit already uses this slug.",
+      },
+      { status: 409, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (pg.message.includes("422_HANDBOOK_HEALTH_SPI_FORBIDDEN")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "422_HANDBOOK_HEALTH_SPI_FORBIDDEN",
+        message:
+          "422 Unprocessable Entity (422_HANDBOOK_HEALTH_SPI_FORBIDDEN): Clinical health records and medical diagnoses are prohibited inside policy handbooks.",
+      },
+      { status: 422, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (pg.message.includes("422_AI_HEALTH_SPI_QUERY_FORBIDDEN")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "422_AI_HEALTH_SPI_QUERY_FORBIDDEN",
+        message:
+          "422 Unprocessable Entity (422_AI_HEALTH_SPI_QUERY_FORBIDDEN): Clinical medical questions and PEME diagnostic queries are excluded from handbook search.",
+      },
+      { status: 422, headers: NO_STORE_HEADERS }
+    );
+  }
+
   if (pg.code === "42501" && pg.message.includes("403_OUT_OF_OU_SCOPE")) {
     return NextResponse.json(
       {

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  BookOpen,
   BookOpenCheck,
   CheckCircle2,
   Cpu,
@@ -9,6 +10,7 @@ import {
   FileSearch,
   Flag,
   Lock,
+  Plus,
   Printer,
   ShieldAlert,
   ShieldCheck,
@@ -43,16 +45,25 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { AnomalyDigestSheet } from "@/components/workspace/ai/anomaly-digest-sheet";
 import { GuardrailExplainerSheet } from "@/components/workspace/ai/guardrail-explainer-sheet";
+import { HandbookRagSheet } from "@/components/workspace/ai/handbook-rag-sheet";
 import type { ComplianceNoticePayload } from "@/components/workspace/compliance-register-panel";
 import { useWorkspaceState } from "@/components/workspace/workspace-state-provider";
 import type { WorkspaceDbnmsAsirPacket } from "@/lib/fixtures/workspace-probation-compliance";
 import { cn } from "@/lib/utils";
 import { AI_GUARDRAIL_DOMAIN_LABELS } from "@/lib/workspace/ai-compliance-explainer";
 import { callWorkspaceApi } from "@/lib/workspace/live-api-client";
+import {
+  HANDBOOK_AUDIENCE_LABELS,
+  HANDBOOK_CATEGORY_LABELS,
+  type HandbookAudienceScope,
+  type HandbookDocumentCategory,
+} from "@/lib/workspace/ai-handbook-rag";
 import type {
   AiAnomalyDigestDto,
   AiGovernanceStateDto,
   AiGuardrailExplanationDto,
+  AiHandbookDocumentDto,
+  AiHandbookQueryDto,
   AiPiaAttestationDto,
 } from "@/modules/ai-governance/service";
 
@@ -109,8 +120,8 @@ const FALLBACK_SCOPE_CATALOG = [
     scope: "HANDBOOK_RAG",
     label: "Employee Handbook Knowledge Assistant",
     description:
-      "Citation-grounded Q&A over published organization handbooks and policies.",
-    availability: "UNAVAILABLE" as const,
+      "Citation-grounded Q&A over published organization handbooks and policies with role/OU filtering, strict abstention, and HR feedback review.",
+    availability: "AVAILABLE" as const,
   },
 ] as const;
 
@@ -154,6 +165,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
   const [scopeExplainerChecked, setScopeExplainerChecked] =
     React.useState(false);
   const [scopeDigestChecked, setScopeDigestChecked] = React.useState(false);
+  const [scopeHandbookChecked, setScopeHandbookChecked] = React.useState(false);
   const [zeroTrainingAttested, setZeroTrainingAttested] = React.useState(false);
   const [healthSpiExcludedAttested, setHealthSpiExcludedAttested] =
     React.useState(false);
@@ -169,6 +181,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
   const [updateScopeOcr, setUpdateScopeOcr] = React.useState(false);
   const [updateScopeExplainer, setUpdateScopeExplainer] = React.useState(false);
   const [updateScopeDigest, setUpdateScopeDigest] = React.useState(false);
+  const [updateScopeHandbook, setUpdateScopeHandbook] = React.useState(false);
   const [updateZeroTraining, setUpdateZeroTraining] = React.useState(false);
   const [updateHealthSpi, setUpdateHealthSpi] = React.useState(false);
   const [updateHumanGate, setUpdateHumanGate] = React.useState(false);
@@ -198,6 +211,33 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
   const [digests, setDigests] = React.useState<readonly AiAnomalyDigestDto[]>(
     []
   );
+
+  // Policy Handbook Corpus & RAG Assistant state
+  const [handbookSheetOpen, setHandbookSheetOpen] = React.useState(false);
+  const [handbookDocs, setHandbookDocs] = React.useState<
+    readonly AiHandbookDocumentDto[]
+  >([]);
+  const [handbookQueries, setHandbookQueries] = React.useState<
+    readonly AiHandbookQueryDto[]
+  >([]);
+  const [handbookDraftOpen, setHandbookDraftOpen] = React.useState(false);
+  const [editingDraftId, setEditingDraftId] = React.useState<string | null>(
+    null
+  );
+  const [draftSlug, setDraftSlug] = React.useState("");
+  const [draftTitle, setDraftTitle] = React.useState("");
+  const [draftCategory, setDraftCategory] =
+    React.useState<HandbookDocumentCategory>("EMPLOYEE_HANDBOOK");
+  const [draftVersion, setDraftVersion] = React.useState("v1.0");
+  const [draftAudience, setDraftAudience] =
+    React.useState<HandbookAudienceScope>("ALL_ACTIVE_STAFF");
+  const [draftEffectiveDate, setDraftEffectiveDate] =
+    React.useState("2026-01-01");
+  const [draftMarkdown, setDraftMarkdown] = React.useState("");
+  const [handbookSubmitting, setHandbookSubmitting] = React.useState(false);
+  const [publishTargetDoc, setPublishTargetDoc] =
+    React.useState<AiHandbookDocumentDto | null>(null);
+  const [publishConfirmNoSpi, setPublishConfirmNoSpi] = React.useState(false);
 
   const [aiGuardAlert, setAiGuardAlert] = React.useState<{
     readonly code?: string;
@@ -275,6 +315,44 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     [isLiveMode]
   );
 
+  const loadHandbookDocs = React.useCallback(async () => {
+    if (!isLiveMode) return;
+    const response = await fetch(
+      "/api/workspace/ai/handbook/documents?limit=50",
+      {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }
+    );
+    if (response.ok) {
+      const data = (await response.json()) as {
+        readonly documents?: readonly AiHandbookDocumentDto[];
+      };
+      setHandbookDocs(data.documents ?? []);
+    }
+  }, [isLiveMode]);
+
+  const loadHandbookQueries = React.useCallback(async () => {
+    if (!isLiveMode) return;
+    const response = await fetch(
+      "/api/workspace/ai/handbook/queries?flaggedOnly=true&limit=25",
+      {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }
+    );
+    if (response.ok) {
+      const data = (await response.json()) as {
+        readonly queries?: readonly AiHandbookQueryDto[];
+      };
+      setHandbookQueries(data.queries ?? []);
+    }
+  }, [isLiveMode]);
+
   React.useEffect(() => {
     if (!isLiveMode) return;
     let cancelled = false;
@@ -305,6 +383,61 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     aiEnabled && activeScopes.includes("COMPLIANCE_EXPLAINER");
   const digestEnabled =
     aiEnabled && activeScopes.includes("ANOMALY_DIGEST");
+  const handbookEnabled =
+    aiEnabled && activeScopes.includes("HANDBOOK_RAG");
+
+  React.useEffect(() => {
+    if (!isLiveMode) return;
+    let cancelled = false;
+    void fetch("/api/workspace/ai/handbook/documents?limit=50", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    })
+      .then(async (response) => {
+        if (!cancelled && response.ok) {
+          const data = (await response.json()) as {
+            readonly documents?: readonly AiHandbookDocumentDto[];
+          };
+          if (!cancelled) {
+            setHandbookDocs(data.documents ?? []);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isLiveMode]);
+
+  React.useEffect(() => {
+    if (!isLiveMode || !handbookEnabled) return;
+    let cancelled = false;
+    void fetch(
+      "/api/workspace/ai/handbook/queries?flaggedOnly=true&limit=25",
+      {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }
+    )
+      .then(async (response) => {
+        if (!cancelled && response.ok) {
+          const data = (await response.json()) as {
+            readonly queries?: readonly AiHandbookQueryDto[];
+          };
+          if (!cancelled) {
+            setHandbookQueries(data.queries ?? []);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [handbookEnabled, isLiveMode]);
 
   React.useEffect(() => {
     if (!isLiveMode || !explainerEnabled) return;
@@ -402,6 +535,17 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     approvedDispatched: 0,
     dismissed: 0,
   };
+  const handbookStats = aiGovernance?.handbookStats ?? {
+    totalDocuments: handbookDocs.length,
+    publishedDocuments: handbookDocs.filter((d) => d.status === "PUBLISHED")
+      .length,
+    draftDocuments: handbookDocs.filter((d) => d.status === "DRAFT").length,
+    archivedDocuments: handbookDocs.filter((d) => d.status === "ARCHIVED")
+      .length,
+    totalQueries: 0,
+    abstainedQueries: 0,
+    flaggedForHrReview: handbookQueries.length,
+  };
 
   const canManageAiGovernance =
     (aiGovernance?.canManagePia ??
@@ -433,6 +577,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     setScopeOcrChecked(false);
     setScopeExplainerChecked(false);
     setScopeDigestChecked(false);
+    setScopeHandbookChecked(false);
     setZeroTrainingAttested(false);
     setHealthSpiExcludedAttested(false);
     setHumanGateAttested(false);
@@ -448,6 +593,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     setUpdateScopeOcr(false);
     setUpdateScopeExplainer(false);
     setUpdateScopeDigest(false);
+    setUpdateScopeHandbook(false);
     setUpdateZeroTraining(false);
     setUpdateHealthSpi(false);
     setUpdateHumanGate(false);
@@ -462,10 +608,11 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     if (scopeOcrChecked) selectedScopes.push("DOC_OCR_BLUR");
     if (scopeExplainerChecked) selectedScopes.push("COMPLIANCE_EXPLAINER");
     if (scopeDigestChecked) selectedScopes.push("ANOMALY_DIGEST");
+    if (scopeHandbookChecked) selectedScopes.push("HANDBOOK_RAG");
 
     if (selectedScopes.length === 0) {
       const msg =
-        "Select at least one AI feature scope (Document OCR Pre-Check, Compliance Guardrail Explainer, or Anomaly Digests).";
+        "Select at least one AI feature scope (Document OCR Pre-Check, Compliance Guardrail Explainer, Anomaly Digests, or Employee Handbook Assistant).";
       setAiGuardAlert({ code: "422_INVALID_REQUEST_BODY", message: msg });
       onNotify({ tone: "error", code: "422_INVALID_REQUEST_BODY", message: msg });
       return;
@@ -551,6 +698,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
     if (updateScopeOcr) selectedScopes.push("DOC_OCR_BLUR");
     if (updateScopeExplainer) selectedScopes.push("COMPLIANCE_EXPLAINER");
     if (updateScopeDigest) selectedScopes.push("ANOMALY_DIGEST");
+    if (updateScopeHandbook) selectedScopes.push("HANDBOOK_RAG");
 
     if (selectedScopes.length === 0) {
       setAiGuardAlert({
@@ -605,6 +753,11 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
         await loadDigests(digestStatusFilter);
       } else {
         setDigests([]);
+      }
+      if (selectedScopes.includes("HANDBOOK_RAG")) {
+        await loadHandbookQueries();
+      } else {
+        setHandbookQueries([]);
       }
       onNotify({
         tone: "success",
@@ -666,6 +819,7 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
       setRevokeReason("");
       setExplanations([]);
       setDigests([]);
+      setHandbookQueries([]);
       resetActivationCheckboxes();
       await Promise.all([loadAiGovernance(), refreshWorkspaceState()]);
       onNotify({
@@ -724,6 +878,150 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
       });
     } finally {
       setReviewSubmittingId(null);
+    }
+  };
+
+  const openNewDraftDialog = () => {
+    setEditingDraftId(null);
+    setDraftSlug("");
+    setDraftTitle("");
+    setDraftCategory("EMPLOYEE_HANDBOOK");
+    setDraftVersion("v1.0");
+    setDraftAudience("ALL_ACTIVE_STAFF");
+    setDraftEffectiveDate("2026-01-01");
+    setDraftMarkdown("");
+    setHandbookDraftOpen(true);
+  };
+
+  const openEditDraftDialog = (doc: AiHandbookDocumentDto) => {
+    setEditingDraftId(doc.ahdId);
+    setDraftSlug(doc.slug);
+    setDraftTitle(doc.title);
+    setDraftCategory(doc.category);
+    setDraftVersion(doc.versionLabel);
+    setDraftAudience(doc.audienceScope);
+    setDraftEffectiveDate(doc.effectiveDate);
+    setDraftMarkdown(doc.sourceMarkdown ?? "");
+    setHandbookDraftOpen(true);
+  };
+
+  const handleSaveHandbookDraft = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
+    event.preventDefault();
+    setHandbookSubmitting(true);
+    try {
+      const payload = {
+        slug: draftSlug.trim().toLowerCase(),
+        title: draftTitle.trim(),
+        category: draftCategory,
+        versionLabel: draftVersion.trim(),
+        audienceScope: draftAudience,
+        effectiveDate: draftEffectiveDate,
+        sourceMarkdown: draftMarkdown.trim(),
+      };
+      const res = editingDraftId
+        ? await callWorkspaceApi<{
+            readonly ok: boolean;
+            readonly message?: string;
+          }>(
+            `/api/workspace/ai/handbook/documents/${editingDraftId}`,
+            "PATCH",
+            payload
+          )
+        : await callWorkspaceApi<{
+            readonly ok: boolean;
+            readonly message?: string;
+          }>("/api/workspace/ai/handbook/documents", "POST", payload);
+
+      if (!res.ok) {
+        onNotify({
+          tone: "error",
+          code: res.data.code,
+          message: res.data.message ?? "Unable to save handbook draft.",
+        });
+        return;
+      }
+
+      setHandbookDraftOpen(false);
+      await Promise.all([loadHandbookDocs(), loadAiGovernance()]);
+      onNotify({
+        tone: "success",
+        message: res.data.message ?? "Handbook draft saved.",
+      });
+    } finally {
+      setHandbookSubmitting(false);
+    }
+  };
+
+  const handleConfirmPublishHandbook = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
+    event.preventDefault();
+    if (!publishTargetDoc) return;
+    if (!publishConfirmNoSpi) {
+      onNotify({
+        tone: "error",
+        code: "422_HANDBOOK_ATTESTATION_REQUIRED",
+        message:
+          "Confirm that this handbook contains zero personal employee data or clinical health SPI before publishing.",
+      });
+      return;
+    }
+
+    setHandbookSubmitting(true);
+    try {
+      const res = await callWorkspaceApi<{
+        readonly ok: boolean;
+        readonly message?: string;
+      }>(
+        `/api/workspace/ai/handbook/documents/${publishTargetDoc.ahdId}/publish`,
+        "POST",
+        { confirmedNoPiiOrHealthSpi: true }
+      );
+      if (!res.ok) {
+        onNotify({
+          tone: "error",
+          code: res.data.code,
+          message: res.data.message ?? "Unable to publish handbook.",
+        });
+        return;
+      }
+
+      setPublishTargetDoc(null);
+      setPublishConfirmNoSpi(false);
+      await Promise.all([loadHandbookDocs(), loadAiGovernance()]);
+      onNotify({
+        tone: "success",
+        message: res.data.message ?? "Handbook published and indexed.",
+      });
+    } finally {
+      setHandbookSubmitting(false);
+    }
+  };
+
+  const handleArchiveHandbook = async (doc: AiHandbookDocumentDto) => {
+    setHandbookSubmitting(true);
+    try {
+      const res = await callWorkspaceApi<{
+        readonly ok: boolean;
+        readonly message?: string;
+      }>(`/api/workspace/ai/handbook/documents/${doc.ahdId}/archive`, "POST", {});
+      if (!res.ok) {
+        onNotify({
+          tone: "error",
+          code: res.data.code,
+          message: res.data.message ?? "Unable to archive handbook.",
+        });
+        return;
+      }
+      await Promise.all([loadHandbookDocs(), loadAiGovernance()]);
+      onNotify({
+        tone: "success",
+        message: res.data.message ?? "Handbook archived.",
+      });
+    } finally {
+      setHandbookSubmitting(false);
     }
   };
 
@@ -1127,12 +1425,12 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
                 </div>
               </div>
 
-              {/* 3 Strictly Pre-Unchecked Scope Checkboxes */}
+              {/* 4 Strictly Pre-Unchecked Scope Checkboxes */}
               <fieldset className="space-y-2.5">
                 <legend className="text-xs font-semibold text-foreground">
                   Select Enabled AI Feature Scopes
                 </legend>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="flex items-start gap-3 rounded-lg border border-border bg-card p-3.5">
                     <Checkbox
                       id="ai-pia-scope-ocr"
@@ -1201,6 +1499,30 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
                       <span className="mt-0.5 block text-[11px] text-muted-foreground">
                         Scope key:{" "}
                         <code className="font-mono">ANOMALY_DIGEST</code>
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="flex items-start gap-3 rounded-lg border border-border bg-card p-3.5">
+                    <Checkbox
+                      id="ai-pia-scope-handbook"
+                      checked={scopeHandbookChecked}
+                      onCheckedChange={(checked) => {
+                        setScopeHandbookChecked(checked);
+                        setAiGuardAlert(null);
+                      }}
+                      className="mt-0.5"
+                    />
+                    <label
+                      htmlFor="ai-pia-scope-handbook"
+                      className="cursor-pointer text-xs leading-relaxed text-foreground"
+                    >
+                      <strong className="font-semibold">
+                        Employee Handbook Knowledge Assistant
+                      </strong>
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                        Scope key:{" "}
+                        <code className="font-mono">HANDBOOK_RAG</code>
                       </span>
                     </label>
                   </div>
@@ -1897,6 +2219,228 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
         </CardContent>
       </Card>
 
+      <Separator className="bg-border/70" />
+
+      {/* 5. Policy Handbook Corpus & Knowledge Assistant (HANDBOOK_RAG) */}
+      <Card className="overflow-hidden border border-border bg-card">
+        <CardHeader className="border-b border-border p-5 sm:p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  variant="secondary"
+                  className={cn(
+                    "gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold",
+                    handbookEnabled
+                      ? "border-status-working-border bg-status-working-bg text-status-working-fg"
+                      : "border-border bg-surface-subtle text-muted-foreground"
+                  )}
+                >
+                  <BookOpen className="size-3.5" aria-hidden="true" />
+                  <span>
+                    {handbookEnabled
+                      ? "Handbook Assistant Active"
+                      : "Off by Organization Policy"}
+                  </span>
+                </Badge>
+              </div>
+              <CardTitle>
+                <h2 className="font-heading text-lg font-semibold text-foreground">
+                  Policy Handbook Corpus &amp; Knowledge Assistant
+                </h2>
+              </CardTitle>
+              <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                Curate published organization handbooks isolated strictly from
+                personal 201 files and medical records. Employees ask policy
+                questions grounded exclusively in published sections authorized
+                for their role and unit.
+              </CardDescription>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setHandbookSheetOpen(true)}
+                className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-1.5 rounded-lg border-border-strong bg-card px-4 text-xs font-semibold text-foreground"
+              >
+                <BookOpen className="size-4" aria-hidden="true" />
+                <span>Ask Handbook</span>
+              </Button>
+              {isLiveMode && (
+                <Button
+                  type="button"
+                  onClick={openNewDraftDialog}
+                  className="min-h-11 min-w-11 shrink-0 scroll-mt-24 gap-1.5 rounded-lg px-4 text-xs font-semibold"
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  <span>New Draft Handbook</span>
+                </Button>
+              )}
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-5 p-5 sm:p-6">
+          <dl className="grid grid-cols-2 divide-x divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface-subtle/40 text-xs sm:grid-cols-4 sm:divide-y-0">
+            <div className="p-4">
+              <dt className="text-muted-foreground">Published</dt>
+              <dd className="mt-1 font-mono text-sm font-semibold text-status-working-fg tabular-nums">
+                {handbookStats.publishedDocuments}
+              </dd>
+            </div>
+            <div className="p-4">
+              <dt className="text-muted-foreground">Drafts</dt>
+              <dd className="mt-1 font-mono text-sm font-semibold text-foreground tabular-nums">
+                {handbookStats.draftDocuments}
+              </dd>
+            </div>
+            <div className="p-4">
+              <dt className="text-muted-foreground">Queries Logged</dt>
+              <dd className="mt-1 font-mono text-sm font-semibold text-foreground tabular-nums">
+                {handbookStats.totalQueries}
+              </dd>
+            </div>
+            <div className="p-4">
+              <dt className="text-muted-foreground">Flagged for HR</dt>
+              <dd className="mt-1 font-mono text-sm font-semibold text-status-overbreak-fg tabular-nums">
+                {handbookStats.flaggedForHrReview}
+              </dd>
+            </div>
+          </dl>
+
+          {!handbookEnabled && (
+            <div
+              role="note"
+              className="rounded-xl border border-dashed border-border bg-surface-subtle/40 p-4 text-xs leading-relaxed text-muted-foreground"
+            >
+              <strong className="font-semibold text-foreground">
+                Employee Handbook Assistant: Off by Organization Policy.
+              </strong>{" "}
+              You can draft, review, and publish organization handbooks now. To
+              enable citation-grounded employee Q&amp;A, an Organization Owner
+              must authorize{" "}
+              <code className="font-mono text-foreground">HANDBOOK_RAG</code>{" "}
+              under an active NPC Circular No. 2026-01 PIA attestation above.
+            </div>
+          )}
+
+          {handbookDocs.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+              No policy handbooks recorded yet. Click{" "}
+              <strong>New Draft Handbook</strong> to author a policy document.
+            </div>
+          ) : (
+            <ul className="space-y-3">
+              {handbookDocs.map((doc) => (
+                <li
+                  key={doc.ahdId}
+                  className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 text-xs sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-foreground">
+                        {doc.title}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className="rounded-md border-border bg-surface-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground"
+                      >
+                        {doc.versionLabel}
+                      </Badge>
+                      <Badge
+                        variant="secondary"
+                        className={cn(
+                          "rounded-full border px-2 py-0 text-[10px] font-semibold",
+                          doc.status === "PUBLISHED"
+                            ? "border-status-working-border bg-status-working-bg text-status-working-fg"
+                            : doc.status === "ARCHIVED"
+                              ? "border-border bg-muted text-muted-foreground"
+                              : "border-status-break-border bg-status-break-bg text-status-break-fg"
+                        )}
+                      >
+                        {doc.status}
+                      </Badge>
+                    </div>
+                    <p className="text-muted-foreground">
+                      {HANDBOOK_CATEGORY_LABELS[doc.category] ?? doc.category} ·{" "}
+                      {HANDBOOK_AUDIENCE_LABELS[doc.audienceScope]} ·{" "}
+                      {doc.ouName} ·{" "}
+                      <span className="font-mono text-foreground">
+                        {doc.chunkCount} chunk{doc.chunkCount === 1 ? "" : "s"}
+                      </span>{" "}
+                      · Effective {doc.effectiveDate}
+                    </p>
+                  </div>
+
+                  {isLiveMode && doc.status !== "ARCHIVED" && (
+                    <div className="flex flex-wrap gap-2">
+                      {doc.status === "DRAFT" && (
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={handbookSubmitting}
+                            onClick={() => openEditDraftDialog(doc)}
+                            className="min-h-11 min-w-11 scroll-mt-24 rounded-lg border-border-strong bg-card px-3 text-xs font-semibold text-foreground"
+                          >
+                            Edit Draft
+                          </Button>
+                          <Button
+                            type="button"
+                            disabled={handbookSubmitting}
+                            onClick={() => {
+                              setPublishConfirmNoSpi(false);
+                              setPublishTargetDoc(doc);
+                            }}
+                            className="min-h-11 min-w-11 scroll-mt-24 rounded-lg px-3.5 text-xs font-semibold"
+                          >
+                            Publish
+                          </Button>
+                        </>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={handbookSubmitting}
+                        onClick={() => void handleArchiveHandbook(doc)}
+                        className="min-h-11 min-w-11 scroll-mt-24 rounded-lg border-status-overbreak-border bg-card px-3 text-xs font-semibold text-status-overbreak-fg hover:bg-status-overbreak-bg"
+                      >
+                        Archive
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {handbookEnabled && handbookQueries.length > 0 && (
+            <div className="space-y-2 border-t border-border pt-4">
+              <h3 className="text-xs font-semibold text-foreground">
+                Flagged Answers for HR Review ({handbookQueries.length})
+              </h3>
+              <ul className="space-y-2">
+                {handbookQueries.map((q) => (
+                  <li
+                    key={q.ahqId}
+                    className="space-y-1 rounded-lg border border-status-overbreak-border bg-status-overbreak-bg/25 p-3 text-xs"
+                  >
+                    <p className="font-semibold text-foreground">
+                      {q.questionText}
+                    </p>
+                    <p className="text-muted-foreground">
+                      Flagged by {q.requestedByName} ({q.requesterRoleSnapshot}
+                      ) · Note: {q.feedbackNote}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* =====================================================================
        * UPDATE ACTIVE PIA SCOPES DIALOG (Atomic `supersedeActivePia: true`)
        * =================================================================== */}
@@ -2021,6 +2565,21 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
                 >
                   Probation &amp; Attendance Anomaly Digests (
                   <code className="font-mono">ANOMALY_DIGEST</code>)
+                </label>
+              </div>
+              <div className="flex items-start gap-3 rounded-lg border border-border bg-card p-3">
+                <Checkbox
+                  id="update-pia-scope-handbook"
+                  checked={updateScopeHandbook}
+                  onCheckedChange={setUpdateScopeHandbook}
+                  className="mt-0.5"
+                />
+                <label
+                  htmlFor="update-pia-scope-handbook"
+                  className="cursor-pointer text-xs text-foreground"
+                >
+                  Employee Handbook Knowledge Assistant (
+                  <code className="font-mono">HANDBOOK_RAG</code>)
                 </label>
               </div>
             </fieldset>
@@ -2333,6 +2892,287 @@ export function ComplianceAsirAiTab({ onNotify }: ComplianceAsirAiTabProps) {
           ]);
         }}
       />
+
+      <HandbookRagSheet
+        open={handbookSheetOpen}
+        onOpenChange={setHandbookSheetOpen}
+        onQueryRecorded={() => {
+          void Promise.all([loadAiGovernance(), loadHandbookQueries()]);
+        }}
+        onFeedbackRecorded={() => {
+          void Promise.all([loadAiGovernance(), loadHandbookQueries()]);
+        }}
+      />
+
+      {/* CREATE / EDIT HANDBOOK DRAFT DIALOG */}
+      <Dialog open={handbookDraftOpen} onOpenChange={setHandbookDraftOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <form onSubmit={handleSaveHandbookDraft} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle className="font-heading text-base font-semibold text-foreground">
+                {editingDraftId
+                  ? "Edit Policy Handbook Draft"
+                  : "Create Policy Handbook Draft"}
+              </DialogTitle>
+              <DialogDescription className="text-xs leading-relaxed">
+                Drafts stay excluded from employee answers until published
+                through the zero-PII human review gate.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="handbook-draft-title"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Handbook Title
+                </label>
+                <input
+                  id="handbook-draft-title"
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={180}
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="handbook-draft-slug"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Slug (lowercase-hyphenated)
+                </label>
+                <input
+                  id="handbook-draft-slug"
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={80}
+                  value={draftSlug}
+                  onChange={(e) => setDraftSlug(e.target.value)}
+                  placeholder="remote-work-policy"
+                  className={cn(INPUT_CLASS, "font-mono text-xs")}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="handbook-draft-category"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Category
+                </label>
+                <Select
+                  items={HANDBOOK_CATEGORY_LABELS}
+                  value={draftCategory}
+                  onValueChange={(value) => {
+                    if (value) {
+                      setDraftCategory(value as HandbookDocumentCategory);
+                    }
+                  }}
+                >
+                  <SelectTrigger
+                    id="handbook-draft-category"
+                    className="min-h-11 w-full scroll-mt-24 rounded-lg border-input bg-card px-3 text-xs font-medium data-[size=default]:h-11"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(HANDBOOK_CATEGORY_LABELS).map(
+                      ([val, label]) => (
+                        <SelectItem key={val} value={val}>
+                          {label}
+                        </SelectItem>
+                      )
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="handbook-draft-audience"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Audience
+                </label>
+                <Select
+                  items={HANDBOOK_AUDIENCE_LABELS}
+                  value={draftAudience}
+                  onValueChange={(value) => {
+                    if (value) {
+                      setDraftAudience(value as HandbookAudienceScope);
+                    }
+                  }}
+                >
+                  <SelectTrigger
+                    id="handbook-draft-audience"
+                    className="min-h-11 w-full scroll-mt-24 rounded-lg border-input bg-card px-3 text-xs font-medium data-[size=default]:h-11"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(HANDBOOK_AUDIENCE_LABELS).map(
+                      ([val, label]) => (
+                        <SelectItem key={val} value={val}>
+                          {label}
+                        </SelectItem>
+                      )
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="handbook-draft-version"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Version
+                </label>
+                <input
+                  id="handbook-draft-version"
+                  type="text"
+                  required
+                  value={draftVersion}
+                  onChange={(e) => setDraftVersion(e.target.value)}
+                  className={cn(INPUT_CLASS, "font-mono text-xs")}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="handbook-draft-effective-date"
+                className="block text-xs font-semibold text-foreground"
+              >
+                Effective Date
+              </label>
+              <input
+                id="handbook-draft-effective-date"
+                type="date"
+                required
+                value={draftEffectiveDate}
+                onChange={(e) => setDraftEffectiveDate(e.target.value)}
+                className={cn(INPUT_CLASS, "font-mono text-xs")}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="handbook-draft-markdown"
+                className="block text-xs font-semibold text-foreground"
+              >
+                Policy Content (Markdown, No Personal Data or Clinical Health
+                SPI)
+              </label>
+              <textarea
+                id="handbook-draft-markdown"
+                rows={7}
+                required
+                minLength={20}
+                maxLength={60000}
+                value={draftMarkdown}
+                onChange={(e) => setDraftMarkdown(e.target.value)}
+                placeholder="## Policy Section Heading&#10;&#10;Write clear, general company policy text..."
+                className={cn(INPUT_CLASS, "min-h-36 font-mono text-xs")}
+              />
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setHandbookDraftOpen(false)}
+                className="min-h-11 min-w-11 scroll-mt-24 rounded-lg px-4 text-xs font-semibold"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={handbookSubmitting}
+                className="min-h-11 min-w-11 scroll-mt-24 rounded-lg px-4 text-xs font-semibold"
+              >
+                {handbookSubmitting ? "Saving..." : "Save Draft"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* HUMAN-GATE PUBLISH HANDBOOK DIALOG */}
+      <Dialog
+        open={publishTargetDoc !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPublishTargetDoc(null);
+            setPublishConfirmNoSpi(false);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          {publishTargetDoc && (
+            <form onSubmit={handleConfirmPublishHandbook} className="space-y-4">
+              <DialogHeader>
+                <DialogTitle className="font-heading text-base font-semibold text-foreground">
+                  Publish Handbook &amp; Freeze Sections
+                </DialogTitle>
+                <DialogDescription className="text-xs leading-relaxed">
+                  Publishing{" "}
+                  <strong className="text-foreground">
+                    {publishTargetDoc.title} ({publishTargetDoc.versionLabel})
+                  </strong>{" "}
+                  locks its text, generates immutable indexed chunks, and
+                  supersedes any prior published version on the same slug and OU
+                  scope.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="flex items-start gap-3 rounded-lg border border-border bg-card p-3.5">
+                <Checkbox
+                  id="handbook-publish-confirm-no-spi"
+                  checked={publishConfirmNoSpi}
+                  onCheckedChange={setPublishConfirmNoSpi}
+                  className="mt-0.5"
+                />
+                <label
+                  htmlFor="handbook-publish-confirm-no-spi"
+                  className="cursor-pointer text-xs leading-relaxed text-foreground"
+                >
+                  I confirm this handbook contains zero personal employee
+                  records, zero statutory IDs, and zero clinical medical or
+                  HEALTH_PEME information.
+                </label>
+              </div>
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setPublishTargetDoc(null);
+                    setPublishConfirmNoSpi(false);
+                  }}
+                  className="min-h-11 min-w-11 scroll-mt-24 rounded-lg px-4 text-xs font-semibold"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={handbookSubmitting}
+                  className="min-h-11 min-w-11 scroll-mt-24 rounded-lg px-4 text-xs font-semibold"
+                >
+                  {handbookSubmitting ? "Publishing..." : "Confirm & Publish"}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

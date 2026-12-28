@@ -17,6 +17,9 @@ import {
   aiAnomalyDigestStatusEnum,
   aiExplainerFeedbackEnum,
   aiGuardrailDomainEnum,
+  aiHandbookAudienceEnum,
+  aiHandbookDocStatusEnum,
+  aiHandbookFeedbackEnum,
   aiPiaStatusEnum,
   aiPrecheckDecisionEnum,
   aiQualityGradeEnum,
@@ -32,9 +35,33 @@ import { employeeDocuments } from "./04-vault-esign";
 import { outboxJobs } from "./06-probation-compliance";
 
 // =============================================================================
-// 4 Tenant-Scoped AI Governance, Pre-Check, Explainer & Digest Tables (FORCE RLS)
-// Prefixes: `pia_`, `aip_`, `aie_`, `aid_`
+// 7 Tenant-Scoped AI Governance, Pre-Check, Explainer, Digest & Handbook RAG Tables (FORCE RLS)
+// Prefixes: `pia_`, `aip_`, `aie_`, `aid_`, `ahd_`, `ahc_`, `ahq_`
 // =============================================================================
+
+export interface AiHandbookCitation {
+  readonly ahdId: string;
+  readonly ahdTitle: string;
+  readonly ahdVersionLabel: string;
+  readonly ahdCategory: string;
+  readonly ahcId: string;
+  readonly chunkIndex: number;
+  readonly sectionHeading: string;
+  readonly excerpt: string;
+  readonly relevanceScoreBps: number;
+}
+
+export interface AiHandbookAnswerJson {
+  readonly abstained: boolean;
+  readonly abstentionReason: string | null;
+  readonly answerSummary: string;
+  readonly groundedCitationCount: number;
+  readonly citations: readonly AiHandbookCitation[];
+  readonly disclaimer: string;
+  readonly sanitizedQuestion: string;
+  readonly zeroHealthSpiGuarantee: true;
+  readonly zeroRawPiiGuarantee: true;
+}
 
 export interface AiAnomalyDigestItem {
   readonly itemId: string;
@@ -354,5 +381,182 @@ export const aiAnomalyDigests = pgTable(
       sql`${t.aidDispatchedOutboxJobId} IS NULL OR ${t.aidStatus} = 'APPROVED_DISPATCHED'`
     ),
     tenantIsolationPolicy("ai_anomaly_digests", t.aidOrgId),
+  ]
+).enableRLS();
+
+/**
+ * Policy-grounded organization handbooks (strictly isolated from `employee_documents`
+ * — zero FK or join — so personal 201 files and `HEALTH_PEME` SPI can never enter
+ * the handbook corpus by schema construction).
+ */
+export const aiHandbookDocuments = pgTable(
+  "ai_handbook_documents",
+  {
+    ahdId: uuid("ahd_id").defaultRandom().primaryKey(),
+    ahdOrgId: uuid("ahd_org_id")
+      .notNull()
+      .references(() => organizations.orgId, { onDelete: "cascade" }),
+    ahdOuId: uuid("ahd_ou_id").references(() => orgUnits.ouId, {
+      onDelete: "restrict",
+    }),
+    ahdSlug: varchar("ahd_slug", { length: 80 }).notNull(),
+    ahdTitle: varchar("ahd_title", { length: 180 }).notNull(),
+    ahdCategory: varchar("ahd_category", { length: 64 }).notNull(),
+    ahdVersionLabel: varchar("ahd_version_label", { length: 32 }).notNull(),
+    ahdAudienceScope: aiHandbookAudienceEnum("ahd_audience_scope")
+      .notNull()
+      .default("ALL_ACTIVE_STAFF"),
+    ahdEffectiveDate: date("ahd_effective_date").notNull(),
+    ahdSourceMarkdown: text("ahd_source_markdown").notNull(),
+    ahdContentSha256: varchar("ahd_content_sha256", { length: 64 }).notNull(),
+    ahdChunkCount: integer("ahd_chunk_count").notNull().default(0),
+    ahdStatus: aiHandbookDocStatusEnum("ahd_status").notNull().default("DRAFT"),
+    ahdAuthoredByUsrId: uuid("ahd_authored_by_usr_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    ahdPublishedByUsrId: uuid("ahd_published_by_usr_id").references(
+      () => users.id,
+      { onDelete: "set null" }
+    ),
+    ahdPublishedAt: utcTimestamp("ahd_published_at"),
+    ahdArchivedByUsrId: uuid("ahd_archived_by_usr_id").references(
+      () => users.id,
+      { onDelete: "set null" }
+    ),
+    ahdArchivedAt: utcTimestamp("ahd_archived_at"),
+    ahdCreatedAt: utcTimestamp("ahd_created_at").notNull().defaultNow(),
+    ahdUpdatedAt: utcTimestamp("ahd_updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("uq_ahd_org_slug_published")
+      .on(t.ahdOrgId, t.ahdSlug)
+      .where(sql`${t.ahdStatus} = 'PUBLISHED'`),
+    index("ix_ahd_org_status_audience").on(
+      t.ahdOrgId,
+      t.ahdStatus,
+      t.ahdAudienceScope
+    ),
+    check("chk_ahd_sha256_hex", sql`char_length(${t.ahdContentSha256}) = 64`),
+    check("chk_ahd_chunk_count_nonneg", sql`${t.ahdChunkCount} >= 0`),
+    check(
+      "chk_ahd_published_audit",
+      sql`${t.ahdStatus} <> 'PUBLISHED' OR (${t.ahdPublishedByUsrId} IS NOT NULL AND ${t.ahdPublishedAt} IS NOT NULL AND ${t.ahdChunkCount} > 0)`
+    ),
+    check(
+      "chk_ahd_archived_audit",
+      sql`${t.ahdStatus} <> 'ARCHIVED' OR ${t.ahdArchivedAt} IS NOT NULL`
+    ),
+    tenantIsolationPolicy("ai_handbook_documents", t.ahdOrgId),
+  ]
+).enableRLS();
+
+/**
+ * Append-only frozen handbook chunks created atomically upon human publication.
+ */
+export const aiHandbookChunks = pgTable(
+  "ai_handbook_chunks",
+  {
+    ahcId: uuid("ahc_id").defaultRandom().primaryKey(),
+    ahcOrgId: uuid("ahc_org_id")
+      .notNull()
+      .references(() => organizations.orgId, { onDelete: "cascade" }),
+    ahcAhdId: uuid("ahc_ahd_id")
+      .notNull()
+      .references(() => aiHandbookDocuments.ahdId, { onDelete: "restrict" }),
+    ahcChunkIndex: integer("ahc_chunk_index").notNull(),
+    ahcSectionHeading: varchar("ahc_section_heading", { length: 180 }).notNull(),
+    ahcContentText: text("ahc_content_text").notNull(),
+    ahcContentSha256: varchar("ahc_content_sha256", { length: 64 }).notNull(),
+    ahcTokenCount: integer("ahc_token_count").notNull(),
+    ahcKeywordsJson: jsonb("ahc_keywords_json").$type<string[]>().notNull(),
+    ahcCreatedAt: utcTimestamp("ahc_created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("uq_ahc_doc_chunk_index").on(t.ahcAhdId, t.ahcChunkIndex),
+    index("ix_ahc_org_doc").on(t.ahcOrgId, t.ahcAhdId),
+    check(
+      "chk_ahc_bounds",
+      sql`${t.ahcChunkIndex} >= 0 AND ${t.ahcTokenCount} > 0`
+    ),
+    check("chk_ahc_sha256_hex", sql`char_length(${t.ahcContentSha256}) = 64`),
+    tenantIsolationPolicy("ai_handbook_chunks", t.ahcOrgId),
+  ]
+).enableRLS();
+
+/**
+ * Immutable grounded policy Q&A and citation ledger (`ahq_` prefix).
+ */
+export const aiHandbookQueries = pgTable(
+  "ai_handbook_queries",
+  {
+    ahqId: uuid("ahq_id").defaultRandom().primaryKey(),
+    ahqOrgId: uuid("ahq_org_id")
+      .notNull()
+      .references(() => organizations.orgId, { onDelete: "cascade" }),
+    ahqPiaId: uuid("ahq_pia_id")
+      .notNull()
+      .references(() => aiPiaAttestations.piaId, { onDelete: "restrict" }),
+    ahqRequestedByUsrId: uuid("ahq_requested_by_usr_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    ahqRequesterRoleSnapshot: varchar("ahq_requester_role_snapshot", {
+      length: 32,
+    }).notNull(),
+    ahqRequesterOuId: uuid("ahq_requester_ou_id").references(
+      () => orgUnits.ouId,
+      { onDelete: "restrict" }
+    ),
+    ahqQuestionText: text("ahq_question_text").notNull(),
+    ahqQuestionFingerprint: varchar("ahq_question_fingerprint", {
+      length: 64,
+    }).notNull(),
+    ahqProviderMode: varchar("ahq_provider_mode", { length: 32 }).notNull(),
+    ahqModelIdentifier: varchar("ahq_model_identifier", {
+      length: 100,
+    }).notNull(),
+    ahqGroundedCitationCount: integer("ahq_grounded_citation_count").notNull(),
+    ahqAbstained: boolean("ahq_abstained").notNull(),
+    ahqResponseJson: jsonb("ahq_response_json")
+      .$type<AiHandbookAnswerJson>()
+      .notNull(),
+    ahqFeedbackStatus: aiHandbookFeedbackEnum("ahq_feedback_status")
+      .notNull()
+      .default("UNREVIEWED"),
+    ahqFeedbackByUsrId: uuid("ahq_feedback_by_usr_id").references(
+      () => users.id,
+      { onDelete: "set null" }
+    ),
+    ahqFeedbackAt: utcTimestamp("ahq_feedback_at"),
+    ahqFeedbackNote: text("ahq_feedback_note"),
+    ahqCreatedAt: utcTimestamp("ahq_created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("ix_ahq_org_created").on(t.ahqOrgId, t.ahqCreatedAt),
+    index("ix_ahq_org_requester_created").on(
+      t.ahqOrgId,
+      t.ahqRequestedByUsrId,
+      t.ahqCreatedAt
+    ),
+    check(
+      "chk_ahq_fingerprint_hex",
+      sql`char_length(${t.ahqQuestionFingerprint}) = 64`
+    ),
+    check(
+      "chk_ahq_citation_count_nonneg",
+      sql`${t.ahqGroundedCitationCount} >= 0`
+    ),
+    check(
+      "chk_ahq_abstain_citation_consistency",
+      sql`(${t.ahqAbstained} = true AND ${t.ahqGroundedCitationCount} = 0) OR (${t.ahqAbstained} = false AND ${t.ahqGroundedCitationCount} > 0)`
+    ),
+    check(
+      "chk_ahq_feedback_audit",
+      sql`${t.ahqFeedbackStatus} = 'UNREVIEWED' OR (${t.ahqFeedbackByUsrId} IS NOT NULL AND ${t.ahqFeedbackAt} IS NOT NULL)`
+    ),
+    check(
+      "chk_ahq_flagged_note_required",
+      sql`${t.ahqFeedbackStatus} <> 'FLAGGED_FOR_HR_REVIEW' OR (${t.ahqFeedbackNote} IS NOT NULL AND length(btrim(${t.ahqFeedbackNote})) >= 8)`
+    ),
+    tenantIsolationPolicy("ai_handbook_queries", t.ahqOrgId),
   ]
 ).enableRLS();

@@ -169,6 +169,148 @@ export const decideAnomalyDigestSchema = z
   })
   .strict();
 
+export const handbookDocumentCategorySchema = z.enum([
+  "EMPLOYEE_HANDBOOK",
+  "LEAVE_POLICY",
+  "ATTENDANCE_BREAKS",
+  "CODE_OF_CONDUCT",
+  "REMOTE_WORK",
+  "SECURITY_PRIVACY",
+  "COMPENSATION_BENEFITS",
+  "GENERAL_POLICY",
+]);
+
+export const handbookAudienceScopeSchema = z.enum([
+  "ALL_ACTIVE_STAFF",
+  "MANAGERS_AND_HR",
+  "HR_ONLY",
+]);
+
+export const handbookDocStatusSchema = z.enum([
+  "DRAFT",
+  "PUBLISHED",
+  "ARCHIVED",
+]);
+
+export const handbookFeedbackStatusSchema = z.enum([
+  "UNREVIEWED",
+  "HELPFUL",
+  "FLAGGED_FOR_HR_REVIEW",
+]);
+
+const HANDBOOK_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export const createHandbookDocumentSchema = z
+  .object({
+    slug: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .min(3, "Slug must be at least 3 characters.")
+      .max(80, "Slug cannot exceed 80 characters.")
+      .regex(
+        HANDBOOK_SLUG_REGEX,
+        "Slug must use lowercase letters, digits, and single hyphens only."
+      ),
+    title: z
+      .string()
+      .trim()
+      .min(3, "Handbook title must be at least 3 characters.")
+      .max(180, "Handbook title cannot exceed 180 characters."),
+    category: handbookDocumentCategorySchema,
+    versionLabel: z
+      .string()
+      .trim()
+      .min(1, "Enter a version label (e.g., v1.0).")
+      .max(32, "Version label cannot exceed 32 characters."),
+    audienceScope: handbookAudienceScopeSchema.default("ALL_ACTIVE_STAFF"),
+    effectiveDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format."),
+    ouId: z.string().uuid().nullable().optional(),
+    sourceMarkdown: z
+      .string()
+      .trim()
+      .min(20, "Provide at least 20 characters of policy Markdown content.")
+      .max(60_000, "Handbook content cannot exceed 60,000 characters."),
+  })
+  .strict();
+
+export const updateHandbookDocumentSchema = z
+  .object({
+    slug: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .min(3)
+      .max(80)
+      .regex(
+        HANDBOOK_SLUG_REGEX,
+        "Slug must use lowercase letters, digits, and single hyphens only."
+      )
+      .optional(),
+    title: z.string().trim().min(3).max(180).optional(),
+    category: handbookDocumentCategorySchema.optional(),
+    versionLabel: z.string().trim().min(1).max(32).optional(),
+    audienceScope: handbookAudienceScopeSchema.optional(),
+    effectiveDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format.")
+      .optional(),
+    ouId: z.string().uuid().nullable().optional(),
+    sourceMarkdown: z.string().trim().min(20).max(60_000).optional(),
+  })
+  .strict()
+  .refine((val) => Object.keys(val).length > 0, {
+    message: "Provide at least one handbook field to update.",
+  });
+
+export const publishHandbookDocumentSchema = z
+  .object({
+    confirmedNoPiiOrHealthSpi: z.boolean(),
+  })
+  .strict();
+
+export const archiveHandbookDocumentSchema = z.object({}).strict();
+
+export const listHandbookDocumentsQuerySchema = z.object({
+  status: handbookDocStatusSchema.optional(),
+  category: handbookDocumentCategorySchema.optional(),
+  audienceScope: handbookAudienceScopeSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export const askHandbookQuestionSchema = z
+  .object({
+    question: z
+      .string()
+      .trim()
+      .min(4, "Enter a policy question of at least 4 characters.")
+      .max(600, "Policy question cannot exceed 600 characters."),
+  })
+  .strict();
+
+export const listHandbookQueriesQuerySchema = z.object({
+  flaggedOnly: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true"),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export const submitHandbookFeedbackSchema = z
+  .object({
+    feedbackStatus: z.enum(["HELPFUL", "FLAGGED_FOR_HR_REVIEW"]),
+    feedbackNote: z
+      .string()
+      .trim()
+      .max(1000, "Feedback note cannot exceed 1000 characters.")
+      .optional(),
+  })
+  .strict();
+
 export type ActivateAiPiaInput = z.infer<typeof activateAiPiaSchema>;
 export type RevokeAiPiaInput = z.infer<typeof revokeAiPiaSchema>;
 export type DecidePrecheckInput = z.infer<typeof decidePrecheckSchema>;
@@ -186,4 +328,23 @@ export type ListAnomalyDigestsQuery = z.infer<
 >;
 export type DecideAnomalyDigestInput = z.infer<
   typeof decideAnomalyDigestSchema
+>;
+export type CreateHandbookDocumentInput = z.infer<
+  typeof createHandbookDocumentSchema
+>;
+export type UpdateHandbookDocumentInput = z.infer<
+  typeof updateHandbookDocumentSchema
+>;
+export type PublishHandbookDocumentInput = z.infer<
+  typeof publishHandbookDocumentSchema
+>;
+export type ListHandbookDocumentsQuery = z.infer<
+  typeof listHandbookDocumentsQuerySchema
+>;
+export type AskHandbookQuestionInput = z.infer<typeof askHandbookQuestionSchema>;
+export type ListHandbookQueriesQuery = z.infer<
+  typeof listHandbookQueriesQuerySchema
+>;
+export type SubmitHandbookFeedbackInput = z.infer<
+  typeof submitHandbookFeedbackSchema
 >;

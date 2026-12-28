@@ -1234,7 +1234,13 @@ export async function teardownSecurityTestFixture(
         await tx`ALTER TABLE public.ai_document_prechecks DISABLE TRIGGER trg_ai_document_prechecks_guard`;
         await tx`ALTER TABLE public.ai_guardrail_explanations DISABLE TRIGGER trg_ai_guardrail_explanations_guard`;
         await tx`ALTER TABLE public.ai_anomaly_digests DISABLE TRIGGER trg_ai_anomaly_digests_guard`;
+        await tx`ALTER TABLE public.ai_handbook_queries DISABLE TRIGGER trg_ai_handbook_queries_guard`;
+        await tx`ALTER TABLE public.ai_handbook_chunks DISABLE TRIGGER trg_ai_handbook_chunks_immutable`;
+        await tx`ALTER TABLE public.ai_handbook_documents DISABLE TRIGGER trg_ai_handbook_documents_guard`;
         if (fixture.createdOrgIds.length > 0) {
+          await tx`DELETE FROM public.ai_handbook_queries WHERE ahq_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.ai_handbook_chunks WHERE ahc_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
+          await tx`DELETE FROM public.ai_handbook_documents WHERE ahd_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.ai_anomaly_digests WHERE aid_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.ai_guardrail_explanations WHERE aie_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
           await tx`DELETE FROM public.ai_document_prechecks WHERE aip_org_id = ANY(${fixture.createdOrgIds}::uuid[])`;
@@ -1259,6 +1265,9 @@ export async function teardownSecurityTestFixture(
         if (fixture.createdUserIds.length > 0) {
           await tx`DELETE FROM public.audit_logs WHERE aud_actor_usr_id = ANY(${fixture.createdUserIds}::uuid[])`;
         }
+        await tx`ALTER TABLE public.ai_handbook_documents ENABLE TRIGGER trg_ai_handbook_documents_guard`;
+        await tx`ALTER TABLE public.ai_handbook_chunks ENABLE TRIGGER trg_ai_handbook_chunks_immutable`;
+        await tx`ALTER TABLE public.ai_handbook_queries ENABLE TRIGGER trg_ai_handbook_queries_guard`;
         await tx`ALTER TABLE public.ai_anomaly_digests ENABLE TRIGGER trg_ai_anomaly_digests_guard`;
         await tx`ALTER TABLE public.ai_guardrail_explanations ENABLE TRIGGER trg_ai_guardrail_explanations_guard`;
         await tx`ALTER TABLE public.ai_document_prechecks ENABLE TRIGGER trg_ai_document_prechecks_guard`;
@@ -1284,6 +1293,9 @@ export async function teardownSecurityTestFixture(
             'trg_ai_document_prechecks_guard',
             'trg_ai_guardrail_explanations_guard',
             'trg_ai_anomaly_digests_guard',
+            'trg_ai_handbook_documents_guard',
+            'trg_ai_handbook_chunks_immutable',
+            'trg_ai_handbook_queries_guard',
             'trg_probation_criteria_lock',
             'trg_protect_last_org_owner'
           )
@@ -1303,6 +1315,9 @@ export async function teardownSecurityTestFixture(
           "trg_ai_document_prechecks_guard",
           "trg_ai_guardrail_explanations_guard",
           "trg_ai_anomaly_digests_guard",
+          "trg_ai_handbook_documents_guard",
+          "trg_ai_handbook_chunks_immutable",
+          "trg_ai_handbook_queries_guard",
           "trg_probation_criteria_lock",
           "trg_protect_last_org_owner",
         ]) {
@@ -1363,6 +1378,9 @@ export async function teardownSecurityTestFixture(
         'trg_ai_document_prechecks_guard',
         'trg_ai_guardrail_explanations_guard',
         'trg_ai_anomaly_digests_guard',
+        'trg_ai_handbook_documents_guard',
+        'trg_ai_handbook_chunks_immutable',
+        'trg_ai_handbook_queries_guard',
         'trg_probation_criteria_lock',
         'trg_protect_last_org_owner'
       )
@@ -1382,6 +1400,9 @@ export async function teardownSecurityTestFixture(
       "trg_ai_document_prechecks_guard",
       "trg_ai_guardrail_explanations_guard",
       "trg_ai_anomaly_digests_guard",
+      "trg_ai_handbook_documents_guard",
+      "trg_ai_handbook_chunks_immutable",
+      "trg_ai_handbook_queries_guard",
       "trg_probation_criteria_lock",
       "trg_protect_last_org_owner",
     ]) {

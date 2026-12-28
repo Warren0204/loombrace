@@ -12,9 +12,13 @@ import {
   aiAnomalyDigests,
   aiDocumentPrechecks,
   aiGuardrailExplanations,
+  aiHandbookChunks,
+  aiHandbookDocuments,
+  aiHandbookQueries,
   aiPiaAttestations,
   type AiAnomalyDigestJson,
   type AiGuardrailExplanationJson,
+  type AiHandbookAnswerJson,
   type AiPrecheckFindingsJson,
 } from "@/db/schema/12-ai-governance";
 import { withTenantContext } from "@/db/tenant-context";
@@ -31,6 +35,7 @@ import {
   resolveAiProviderMode,
   runAnomalyDigestGenerator,
   runComplianceGuardrailExplainer,
+  runHandbookRagQuestion,
   type AiProviderMode,
 } from "@/lib/providers/ai";
 import { computeSha256Hex, getStorageProvider } from "@/lib/providers/storage";
@@ -55,6 +60,21 @@ import {
   type TenantExplainerPolicyContext,
 } from "@/lib/workspace/ai-compliance-explainer";
 import {
+  assertHandbookRagEligible,
+  chunkHandbookMarkdown,
+  detectHandbookHealthSpiContent,
+  HandbookRagError,
+  isOuAncestorOrSame,
+  isOuWithinSubtree,
+  resolveEligibleAudiencesForRole,
+  sha256HexUtf8,
+  type HandbookAudienceScope,
+  type HandbookCandidateChunk,
+  type HandbookDocStatus,
+  type HandbookDocumentCategory,
+  type HandbookFeedbackStatus,
+} from "@/lib/workspace/ai-handbook-rag";
+import {
   ACTIVE_AI_SCOPES,
   AiEngineError,
   assertDocumentEligibleForAiPrecheck,
@@ -74,15 +94,22 @@ import {
 } from "@/modules/shared/http";
 import type {
   ActivateAiPiaInput,
+  AskHandbookQuestionInput,
+  CreateHandbookDocumentInput,
   DecideAnomalyDigestInput,
   DecidePrecheckInput,
   ExplainGuardrailInput,
   GenerateAnomalyDigestInput,
   ListAnomalyDigestsQuery,
   ListExplanationsQuery,
+  ListHandbookDocumentsQuery,
+  ListHandbookQueriesQuery,
   ListPrechecksQuery,
+  PublishHandbookDocumentInput,
   RevokeAiPiaInput,
   SubmitExplanationFeedbackInput,
+  SubmitHandbookFeedbackInput,
+  UpdateHandbookDocumentInput,
 } from "@/modules/ai-governance/schemas";
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
@@ -138,6 +165,64 @@ export interface AiDigestStatsDto {
   readonly draft: number;
   readonly approvedDispatched: number;
   readonly dismissed: number;
+}
+
+export interface AiHandbookStatsDto {
+  readonly totalDocuments: number;
+  readonly publishedDocuments: number;
+  readonly draftDocuments: number;
+  readonly archivedDocuments: number;
+  readonly totalQueries: number;
+  readonly abstainedQueries: number;
+  readonly flaggedForHrReview: number;
+}
+
+export interface AiHandbookDocumentDto {
+  readonly ahdId: string;
+  readonly ouId: string | null;
+  readonly ouName: string;
+  readonly slug: string;
+  readonly title: string;
+  readonly category: HandbookDocumentCategory;
+  readonly versionLabel: string;
+  readonly audienceScope: HandbookAudienceScope;
+  readonly effectiveDate: string;
+  readonly contentSha256: string;
+  readonly chunkCount: number;
+  readonly status: HandbookDocStatus;
+  readonly authoredByUsrId: string;
+  readonly authoredByName: string;
+  readonly publishedByUsrId: string | null;
+  readonly publishedByName: string | null;
+  readonly publishedAt: string | null;
+  readonly archivedByUsrId: string | null;
+  readonly archivedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly sourceMarkdown?: string;
+}
+
+export interface AiHandbookQueryDto {
+  readonly ahqId: string;
+  readonly piaId: string;
+  readonly requestedByUsrId: string;
+  readonly requestedByName: string;
+  readonly requesterRoleSnapshot: string;
+  readonly requesterOuId: string | null;
+  readonly requesterOuName: string;
+  readonly questionText: string;
+  readonly questionFingerprint: string;
+  readonly providerMode: string;
+  readonly modelIdentifier: string;
+  readonly groundedCitationCount: number;
+  readonly abstained: boolean;
+  readonly answer: AiHandbookAnswerJson;
+  readonly feedbackStatus: HandbookFeedbackStatus;
+  readonly feedbackByUsrId: string | null;
+  readonly feedbackByName: string | null;
+  readonly feedbackAt: string | null;
+  readonly feedbackNote: string | null;
+  readonly createdAt: string;
 }
 
 export interface AiAnomalyDigestDto {
@@ -197,6 +282,7 @@ export interface AiGovernanceStateDto {
   readonly telemetry: AiGovernanceTelemetryDto;
   readonly explainerStats: AiExplainerStatsDto;
   readonly digestStats: AiDigestStatsDto;
+  readonly handbookStats: AiHandbookStatsDto;
 }
 
 export interface AiDocumentPrecheckDto {
@@ -253,8 +339,8 @@ export const AI_SCOPE_CATALOG: readonly AiScopeCatalogEntryDto[] = [
     scope: "HANDBOOK_RAG",
     label: "Employee Handbook Knowledge Assistant",
     description:
-      "Citation-grounded Q&A over published organization handbooks and policies.",
-    availability: "UNAVAILABLE",
+      "Citation-grounded Q&A over published organization handbooks and policies with role/OU filtering, strict abstention, and HR feedback review.",
+    availability: "AVAILABLE",
   },
 ];
 
@@ -385,6 +471,9 @@ function toModuleError(err: unknown): never {
   if (err instanceof AnomalyDigestError) {
     throw new ModuleError(err.httpStatus, err.code, err.message);
   }
+  if (err instanceof HandbookRagError) {
+    throw new ModuleError(err.httpStatus, err.code, err.message);
+  }
   throw err;
 }
 
@@ -419,8 +508,15 @@ export async function getAiGovernanceState(
   requireAal2(ctx, { forceForAll: true });
 
   return withTenantContext(orgId, async (tx) => {
-    const [[orgRow], piaRows, telemetryRows, explainerRows, digestRows] =
-      await Promise.all([
+    const [
+      [orgRow],
+      piaRows,
+      telemetryRows,
+      explainerRows,
+      digestRows,
+      handbookDocRows,
+      handbookQueryRows,
+    ] = await Promise.all([
         tx
           .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
           .from(organizations)
@@ -451,6 +547,19 @@ export async function getAiGovernanceState(
           })
           .from(aiAnomalyDigests)
           .where(eq(aiAnomalyDigests.aidOrgId, orgId)),
+        tx
+          .select({
+            status: aiHandbookDocuments.ahdStatus,
+          })
+          .from(aiHandbookDocuments)
+          .where(eq(aiHandbookDocuments.ahdOrgId, orgId)),
+        tx
+          .select({
+            abstained: aiHandbookQueries.ahqAbstained,
+            feedbackStatus: aiHandbookQueries.ahqFeedbackStatus,
+          })
+          .from(aiHandbookQueries)
+          .where(eq(aiHandbookQueries.ahqOrgId, orgId)),
       ]);
 
     const userIds = Array.from(
@@ -516,6 +625,24 @@ export async function getAiGovernanceState(
       else if (row.status === "DISMISSED") dismissedDigestCount += 1;
     }
 
+    let publishedHandbookCount = 0;
+    let draftHandbookCount = 0;
+    let archivedHandbookCount = 0;
+
+    for (const row of handbookDocRows) {
+      if (row.status === "PUBLISHED") publishedHandbookCount += 1;
+      else if (row.status === "DRAFT") draftHandbookCount += 1;
+      else archivedHandbookCount += 1;
+    }
+
+    let abstainedQueryCount = 0;
+    let flaggedQueryCount = 0;
+
+    for (const row of handbookQueryRows) {
+      if (row.abstained) abstainedQueryCount += 1;
+      if (row.feedbackStatus === "FLAGGED_FOR_HR_REVIEW") flaggedQueryCount += 1;
+    }
+
     const orgAiEnabled = Boolean(orgRow?.orgAiFeaturesEnabled);
     const activeScopes =
       orgAiEnabled && activePia ? activePia.piaEnabledScopes : [];
@@ -551,6 +678,15 @@ export async function getAiGovernanceState(
         draft: draftDigestCount,
         approvedDispatched: approvedDigestCount,
         dismissed: dismissedDigestCount,
+      },
+      handbookStats: {
+        totalDocuments: handbookDocRows.length,
+        publishedDocuments: publishedHandbookCount,
+        draftDocuments: draftHandbookCount,
+        archivedDocuments: archivedHandbookCount,
+        totalQueries: handbookQueryRows.length,
+        abstainedQueries: abstainedQueryCount,
+        flaggedForHrReview: flaggedQueryCount,
       },
     };
   });
@@ -592,7 +728,7 @@ export async function activateAiPia(
     throw new ModuleError(
       422,
       "422_UNSUPPORTED_AI_SCOPE",
-      `422 Unprocessable Entity (422_UNSUPPORTED_AI_SCOPE): Scope(s) ${unsupportedScopes.join(", ")} are not yet enabled. Only DOC_OCR_BLUR, COMPLIANCE_EXPLAINER, and ANOMALY_DIGEST may be activated.`
+      `422 Unprocessable Entity (422_UNSUPPORTED_AI_SCOPE): Scope(s) ${unsupportedScopes.join(", ")} are not supported. Only DOC_OCR_BLUR, COMPLIANCE_EXPLAINER, ANOMALY_DIGEST, and HANDBOOK_RAG may be activated.`
     );
   }
 
@@ -3244,5 +3380,1589 @@ export async function decideAnomalyDigest(
           ? "Approved anomaly digest and queued a non-PII HR advisory notice."
           : "Approved anomaly digest after human review."
         : "Dismissed anomaly digest with recorded human review reason.",
+  };
+}
+
+// =============================================================================
+// 14–21. Policy-Grounded Employee Handbook RAG (`HANDBOOK_RAG` PIA Scope)
+// =============================================================================
+
+function isOuPathInActorAssignedSubtree(
+  ctx: VerifiedSessionContext,
+  targetOuPath: string
+): boolean {
+  if (ctx.isOwner || (ctx.baseAccessLevel === "PEOPLE_ADMIN" && ctx.isGlobalScope)) {
+    return true;
+  }
+  const scopes = ctx.ouScopes.filter(
+    (s) => s.scopeType === "ASSIGNED_OU" && s.ouMaterializedPath.trim().length > 0
+  );
+  if (scopes.length > 0) {
+    return scopes.some((scope) =>
+      scope.includeChildren
+        ? isOuWithinSubtree(targetOuPath, scope.ouMaterializedPath)
+        : isOuWithinSubtree(targetOuPath, scope.ouMaterializedPath) &&
+          isOuWithinSubtree(scope.ouMaterializedPath, targetOuPath)
+    );
+  }
+  try {
+    assertOuScope(ctx, targetOuPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function assertHandbookManagerAuthorized(ctx: VerifiedSessionContext): {
+  readonly orgId: string;
+  readonly memId: string;
+  readonly isGlobalHr: boolean;
+} {
+  const { orgId, memId } = assertTenantAiContext(ctx);
+  if (ctx.baseAccessLevel === "PRE_BOARDING") {
+    throw new AuthzError(
+      403,
+      "403_PRE_BOARDING_SANDBOX_ISOLATED",
+      "403 Forbidden (403_PRE_BOARDING_SANDBOX_ISOLATED): Pre-Boarding sessions cannot manage organization handbooks."
+    );
+  }
+  if (ctx.isOwner || ctx.baseAccessLevel === "PEOPLE_ADMIN") {
+    requireAal2(ctx, { forceForAll: true });
+    return {
+      orgId,
+      memId,
+      isGlobalHr:
+        ctx.isOwner ||
+        (ctx.baseAccessLevel === "PEOPLE_ADMIN" && ctx.isGlobalScope),
+    };
+  }
+  throw new AuthzError(
+    403,
+    "403_CAPABILITY_REQUIRED",
+    `403 Forbidden (403_CAPABILITY_REQUIRED): Managing policy handbooks requires ORG_OWNER or PEOPLE_ADMIN with AAL2 MFA. Current role ${ctx.roleCode} is not authorized.`
+  );
+}
+
+function assertHandbookReaderAuthorized(ctx: VerifiedSessionContext): {
+  readonly orgId: string;
+  readonly memId: string;
+  readonly isGlobalHr: boolean;
+  readonly isHrRole: boolean;
+} {
+  const { orgId, memId } = assertTenantAiContext(ctx);
+  if (ctx.baseAccessLevel === "PRE_BOARDING") {
+    throw new AuthzError(
+      403,
+      "403_PRE_BOARDING_SANDBOX_ISOLATED",
+      "403 Forbidden (403_PRE_BOARDING_SANDBOX_ISOLATED): Pre-Boarding sessions cannot access internal employee handbooks."
+    );
+  }
+  const eligible = resolveEligibleAudiencesForRole(ctx.baseAccessLevel);
+  if (eligible.length === 0) {
+    throw new AuthzError(
+      403,
+      "403_CAPABILITY_REQUIRED",
+      `403 Forbidden (403_CAPABILITY_REQUIRED): Security group ${ctx.roleCode} is not authorized to access organization handbooks.`
+    );
+  }
+  const isHrRole = ctx.isOwner || ctx.baseAccessLevel === "PEOPLE_ADMIN";
+  return {
+    orgId,
+    memId,
+    isGlobalHr:
+      ctx.isOwner ||
+      (ctx.baseAccessLevel === "PEOPLE_ADMIN" && ctx.isGlobalScope),
+    isHrRole,
+  };
+}
+
+function mapHandbookDocRowToDto(
+  row: typeof aiHandbookDocuments.$inferSelect,
+  ouNameById: ReadonlyMap<string, string>,
+  userNames: ReadonlyMap<string, string>,
+  includeSourceMarkdown: boolean
+): AiHandbookDocumentDto {
+  const base: AiHandbookDocumentDto = {
+    ahdId: row.ahdId,
+    ouId: row.ahdOuId,
+    ouName: row.ahdOuId
+      ? (ouNameById.get(row.ahdOuId) ?? "Scoped Organization Unit")
+      : "Org-Wide (All OUs)",
+    slug: row.ahdSlug,
+    title: row.ahdTitle,
+    category: row.ahdCategory as HandbookDocumentCategory,
+    versionLabel: row.ahdVersionLabel,
+    audienceScope: row.ahdAudienceScope,
+    effectiveDate: formatPgDateOnly(row.ahdEffectiveDate),
+    contentSha256: row.ahdContentSha256,
+    chunkCount: row.ahdChunkCount,
+    status: row.ahdStatus,
+    authoredByUsrId: row.ahdAuthoredByUsrId,
+    authoredByName:
+      userNames.get(row.ahdAuthoredByUsrId) ?? "Authorized HR Author",
+    publishedByUsrId: row.ahdPublishedByUsrId,
+    publishedByName: row.ahdPublishedByUsrId
+      ? (userNames.get(row.ahdPublishedByUsrId) ?? "Authorized HR Publisher")
+      : null,
+    publishedAt: row.ahdPublishedAt ? row.ahdPublishedAt.toISOString() : null,
+    archivedByUsrId: row.ahdArchivedByUsrId,
+    archivedAt: row.ahdArchivedAt ? row.ahdArchivedAt.toISOString() : null,
+    createdAt: row.ahdCreatedAt.toISOString(),
+    updatedAt: row.ahdUpdatedAt.toISOString(),
+  };
+
+  if (includeSourceMarkdown) {
+    return {
+      ...base,
+      sourceMarkdown: row.ahdSourceMarkdown,
+    };
+  }
+  return base;
+}
+
+function mapHandbookQueryRowToDto(
+  row: typeof aiHandbookQueries.$inferSelect,
+  ouNameById: ReadonlyMap<string, string>,
+  userNames: ReadonlyMap<string, string>
+): AiHandbookQueryDto {
+  return {
+    ahqId: row.ahqId,
+    piaId: row.ahqPiaId,
+    requestedByUsrId: row.ahqRequestedByUsrId,
+    requestedByName: userNames.get(row.ahqRequestedByUsrId) ?? "Team Member",
+    requesterRoleSnapshot: row.ahqRequesterRoleSnapshot,
+    requesterOuId: row.ahqRequesterOuId,
+    requesterOuName: row.ahqRequesterOuId
+      ? (ouNameById.get(row.ahqRequesterOuId) ?? "Organization Unit")
+      : "Org-Wide / No Unit Assigned",
+    questionText: row.ahqQuestionText,
+    questionFingerprint: row.ahqQuestionFingerprint,
+    providerMode: row.ahqProviderMode,
+    modelIdentifier: row.ahqModelIdentifier,
+    groundedCitationCount: row.ahqGroundedCitationCount,
+    abstained: row.ahqAbstained,
+    answer: row.ahqResponseJson,
+    feedbackStatus: row.ahqFeedbackStatus,
+    feedbackByUsrId: row.ahqFeedbackByUsrId,
+    feedbackByName: row.ahqFeedbackByUsrId
+      ? (userNames.get(row.ahqFeedbackByUsrId) ?? "Authorized Reviewer")
+      : null,
+    feedbackAt: row.ahqFeedbackAt ? row.ahqFeedbackAt.toISOString() : null,
+    feedbackNote: row.ahqFeedbackNote,
+    createdAt: row.ahqCreatedAt.toISOString(),
+  };
+}
+
+function assertNoHandbookHealthSpi(markdown: string, title?: string): void {
+  if (
+    detectHandbookHealthSpiContent(markdown) ||
+    (title && detectHandbookHealthSpiContent(title))
+  ) {
+    throw new ModuleError(
+      422,
+      "422_HANDBOOK_HEALTH_SPI_FORBIDDEN",
+      "422 Unprocessable Entity (422_HANDBOOK_HEALTH_SPI_FORBIDDEN): Clinical health records, PEME results, and medical diagnoses are strictly prohibited in policy handbooks under RA 10173 Sec. 26(b)."
+    );
+  }
+}
+
+export async function listHandbookDocuments(
+  ctx: VerifiedSessionContext,
+  query: ListHandbookDocumentsQuery
+): Promise<{
+  readonly ok: true;
+  readonly orgAiFeaturesEnabled: boolean;
+  readonly handbookRagEnabled: boolean;
+  readonly canManageHandbooks: boolean;
+  readonly documents: readonly AiHandbookDocumentDto[];
+}> {
+  const { orgId, isGlobalHr, isHrRole } = assertHandbookReaderAuthorized(ctx);
+
+  // Refinement #3: Include raw ahdSourceMarkdown strictly for AAL2 HR/Owner accounts
+  const includeSourceMarkdown = isHrRole && ctx.session.isAal2;
+  if (isHrRole) {
+    requireAal2(ctx, { forceForAll: true });
+  }
+
+  return withTenantContext(orgId, async (tx) => {
+    const [[orgRow], [activePia], unitRows] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select({ piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson })
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+      tx
+        .select({
+          ouId: orgUnits.ouId,
+          ouName: orgUnits.ouName,
+          ouMaterializedPath: orgUnits.ouMaterializedPath,
+        })
+        .from(orgUnits)
+        .where(eq(orgUnits.ouOrgId, orgId)),
+    ]);
+
+    const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
+    const ouNameById = new Map(unitRows.map((u) => [u.ouId, u.ouName]));
+    const eligibleAudiences = resolveEligibleAudiencesForRole(
+      ctx.baseAccessLevel
+    );
+
+    const conditions = [eq(aiHandbookDocuments.ahdOrgId, orgId)];
+    if (!isHrRole) {
+      conditions.push(eq(aiHandbookDocuments.ahdStatus, "PUBLISHED"));
+      conditions.push(
+        inArray(aiHandbookDocuments.ahdAudienceScope, [...eligibleAudiences])
+      );
+    } else if (query.status) {
+      conditions.push(eq(aiHandbookDocuments.ahdStatus, query.status));
+    }
+    if (query.category) {
+      conditions.push(eq(aiHandbookDocuments.ahdCategory, query.category));
+    }
+    if (query.audienceScope) {
+      if (
+        !isHrRole &&
+        !eligibleAudiences.includes(query.audienceScope)
+      ) {
+        return {
+          ok: true as const,
+          orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+          handbookRagEnabled:
+            Boolean(orgRow?.orgAiFeaturesEnabled) &&
+            Array.isArray(activePia?.piaEnabledScopesJson) &&
+            activePia.piaEnabledScopesJson.includes("HANDBOOK_RAG"),
+          canManageHandbooks: false,
+          documents: [],
+        };
+      }
+      conditions.push(
+        eq(aiHandbookDocuments.ahdAudienceScope, query.audienceScope)
+      );
+    }
+
+    const rows = await tx
+      .select()
+      .from(aiHandbookDocuments)
+      .where(and(...conditions))
+      .orderBy(
+        desc(aiHandbookDocuments.ahdUpdatedAt),
+        asc(aiHandbookDocuments.ahdTitle)
+      )
+      .limit(query.limit);
+
+    const memberOuPath = ctx.employee?.empOuId
+      ? (unitById.get(ctx.employee.empOuId)?.ouMaterializedPath ?? null)
+      : null;
+
+    const visibleRows = rows.filter((row) => {
+      if (isGlobalHr) return true;
+      if (row.ahdOuId === null) {
+        // Non-global roles only see org-wide docs once PUBLISHED
+        return row.ahdStatus === "PUBLISHED";
+      }
+      const docUnit = unitById.get(row.ahdOuId);
+      if (!docUnit) return false;
+
+      if (isHrRole) {
+        if (isOuPathInActorAssignedSubtree(ctx, docUnit.ouMaterializedPath)) {
+          return true;
+        }
+        // Scoped HRBP can also see PUBLISHED ancestor handbooks applying to their unit
+        return (
+          row.ahdStatus === "PUBLISHED" &&
+          memberOuPath !== null &&
+          isOuAncestorOrSame(docUnit.ouMaterializedPath, memberOuPath)
+        );
+      }
+
+      // PEOPLE_MANAGER / EMPLOYEE: strictly ancestor-or-same OU path match (slash-normalized)
+      if (!memberOuPath) return false;
+      return isOuAncestorOrSame(docUnit.ouMaterializedPath, memberOuPath);
+    });
+
+    const userIds = Array.from(
+      new Set(
+        visibleRows
+          .flatMap((r) => [r.ahdAuthoredByUsrId, r.ahdPublishedByUsrId])
+          .filter((id): id is string => typeof id === "string")
+      )
+    );
+    const userNames = new Map<string, string>();
+    if (userIds.length > 0) {
+      const userRows = await tx
+        .select({ id: users.id, name: users.name })
+        .from(users)
+        .where(inArray(users.id, userIds));
+      for (const u of userRows) {
+        userNames.set(u.id, u.name);
+      }
+    }
+
+    const orgAiEnabled = Boolean(orgRow?.orgAiFeaturesEnabled);
+    const handbookRagEnabled =
+      orgAiEnabled &&
+      Array.isArray(activePia?.piaEnabledScopesJson) &&
+      activePia.piaEnabledScopesJson.includes("HANDBOOK_RAG");
+
+    return {
+      ok: true as const,
+      orgAiFeaturesEnabled: orgAiEnabled,
+      handbookRagEnabled,
+      canManageHandbooks: isHrRole && ctx.session.isAal2,
+      documents: visibleRows.map((row) =>
+        mapHandbookDocRowToDto(row, ouNameById, userNames, includeSourceMarkdown)
+      ),
+    };
+  });
+}
+
+export async function createHandbookDocument(
+  ctx: VerifiedSessionContext,
+  input: CreateHandbookDocumentInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly document: AiHandbookDocumentDto;
+  readonly message: string;
+}> {
+  const { orgId, memId, isGlobalHr } = assertHandbookManagerAuthorized(ctx);
+  const targetOuId = input.ouId ?? null;
+
+  assertNoHandbookHealthSpi(input.sourceMarkdown, input.title);
+  const scrubbedTitle = scrubPiiAndStatutoryIds(input.title.trim()).slice(
+    0,
+    180
+  );
+  const scrubbedMarkdown = scrubPiiAndStatutoryIds(input.sourceMarkdown.trim());
+
+  let chunked;
+  try {
+    chunked = chunkHandbookMarkdown(scrubbedMarkdown);
+  } catch (err) {
+    toModuleError(err);
+  }
+
+  const createdDto = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const unitRows = await tx
+      .select({
+        ouId: orgUnits.ouId,
+        ouName: orgUnits.ouName,
+        ouMaterializedPath: orgUnits.ouMaterializedPath,
+      })
+      .from(orgUnits)
+      .where(eq(orgUnits.ouOrgId, orgId));
+    const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
+    const ouNameById = new Map(unitRows.map((u) => [u.ouId, u.ouName]));
+
+    if (!isGlobalHr) {
+      if (!targetOuId) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Scoped HR administrators cannot author org-wide handbooks; select an assigned organization unit."
+        );
+      }
+      const targetUnit = unitById.get(targetOuId);
+      if (
+        !targetUnit ||
+        !isOuPathInActorAssignedSubtree(ctx, targetUnit.ouMaterializedPath)
+      ) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Target organization unit is outside your delegated scope."
+        );
+      }
+    } else if (targetOuId && !unitById.has(targetOuId)) {
+      throw new ModuleError(
+        404,
+        "404_OU_NOT_FOUND",
+        "Target organization unit could not be found in this organization."
+      );
+    }
+
+    const [inserted] = await tx
+      .insert(aiHandbookDocuments)
+      .values({
+        ahdOrgId: orgId,
+        ahdOuId: targetOuId,
+        ahdSlug: input.slug.trim().toLowerCase(),
+        ahdTitle: scrubbedTitle,
+        ahdCategory: input.category,
+        ahdVersionLabel: input.versionLabel.trim(),
+        ahdAudienceScope: input.audienceScope,
+        ahdEffectiveDate: input.effectiveDate,
+        ahdSourceMarkdown: chunked.normalizedMarkdown,
+        ahdContentSha256: chunked.contentSha256,
+        ahdChunkCount: 0,
+        ahdStatus: "DRAFT",
+        ahdAuthoredByUsrId: ctx.user.id,
+      })
+      .returning();
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "HUMAN",
+      action: "AI_HANDBOOK_DRAFT_CREATED",
+      entityTable: "ai_handbook_documents",
+      entityId: inserted.ahdId,
+      ouId: inserted.ahdOuId,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: null,
+      afterJson: {
+        ahd_slug: inserted.ahdSlug,
+        ahd_title: inserted.ahdTitle,
+        ahd_version_label: inserted.ahdVersionLabel,
+        ahd_audience_scope: inserted.ahdAudienceScope,
+        ahd_content_sha256: inserted.ahdContentSha256,
+        ahd_status: inserted.ahdStatus,
+        summary: `Created handbook draft "${inserted.ahdTitle}" (${inserted.ahdVersionLabel}, ${inserted.ahdAudienceScope}).`,
+      },
+    });
+
+    const userNames = new Map<string, string>([[ctx.user.id, ctx.user.name]]);
+    return mapHandbookDocRowToDto(inserted, ouNameById, userNames, true);
+  });
+
+  return {
+    ok: true,
+    document: createdDto,
+    message: `Created handbook draft "${createdDto.title}" (${createdDto.versionLabel}). Review and publish when ready.`,
+  };
+}
+
+export async function updateHandbookDocument(
+  ctx: VerifiedSessionContext,
+  ahdId: string,
+  input: UpdateHandbookDocumentInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly document: AiHandbookDocumentDto;
+  readonly message: string;
+}> {
+  const { orgId, memId, isGlobalHr } = assertHandbookManagerAuthorized(ctx);
+
+  if (input.sourceMarkdown !== undefined || input.title !== undefined) {
+    assertNoHandbookHealthSpi(input.sourceMarkdown ?? "", input.title);
+  }
+
+  const updatedDto = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const lockedRows = await tx.execute(sql`
+      SELECT
+        ahd_id,
+        ahd_org_id,
+        ahd_ou_id,
+        ahd_slug,
+        ahd_title,
+        ahd_status,
+        ahd_source_markdown
+      FROM public.ai_handbook_documents
+      WHERE ahd_org_id = ${orgId}::uuid
+        AND ahd_id = ${ahdId}::uuid
+      FOR UPDATE
+    `);
+
+    const locked = (
+      lockedRows as unknown as Array<{
+        ahd_id: string;
+        ahd_ou_id: string | null;
+        ahd_slug: string;
+        ahd_title: string;
+        ahd_status: HandbookDocStatus;
+        ahd_source_markdown: string;
+      }>
+    )[0];
+
+    if (!locked) {
+      throw new ModuleError(
+        404,
+        "404_HANDBOOK_NOT_FOUND",
+        "Target handbook document could not be found."
+      );
+    }
+
+    const unitRows = await tx
+      .select({
+        ouId: orgUnits.ouId,
+        ouName: orgUnits.ouName,
+        ouMaterializedPath: orgUnits.ouMaterializedPath,
+      })
+      .from(orgUnits)
+      .where(eq(orgUnits.ouOrgId, orgId));
+    const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
+    const ouNameById = new Map(unitRows.map((u) => [u.ouId, u.ouName]));
+
+    if (!isGlobalHr) {
+      if (!locked.ahd_ou_id) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Scoped HR administrators cannot modify org-wide handbooks."
+        );
+      }
+      const existingUnit = unitById.get(locked.ahd_ou_id);
+      if (
+        !existingUnit ||
+        !isOuPathInActorAssignedSubtree(ctx, existingUnit.ouMaterializedPath)
+      ) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Handbook belongs to an organization unit outside your delegated scope."
+        );
+      }
+    }
+
+    if (locked.ahd_status !== "DRAFT") {
+      throw new ModuleError(
+        405,
+        "405_AI_HANDBOOK_IMMUTABLE",
+        `405 Method Not Allowed (405_AI_HANDBOOK_IMMUTABLE): Handbook document is ${locked.ahd_status} and cannot be edited. Create a new DRAFT version instead.`
+      );
+    }
+
+    const nextOuId =
+      input.ouId !== undefined ? input.ouId : locked.ahd_ou_id;
+    if (!isGlobalHr) {
+      if (!nextOuId) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Scoped HR administrators cannot move a handbook to org-wide scope."
+        );
+      }
+      const nextUnit = unitById.get(nextOuId);
+      if (
+        !nextUnit ||
+        !isOuPathInActorAssignedSubtree(ctx, nextUnit.ouMaterializedPath)
+      ) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Target organization unit is outside your delegated scope."
+        );
+      }
+    } else if (nextOuId && !unitById.has(nextOuId)) {
+      throw new ModuleError(
+        404,
+        "404_OU_NOT_FOUND",
+        "Target organization unit could not be found in this organization."
+      );
+    }
+
+    const nextMarkdown =
+      input.sourceMarkdown !== undefined
+        ? scrubPiiAndStatutoryIds(input.sourceMarkdown.trim())
+        : locked.ahd_source_markdown;
+
+    let chunked;
+    try {
+      chunked = chunkHandbookMarkdown(nextMarkdown);
+    } catch (err) {
+      toModuleError(err);
+    }
+
+    const nextTitle =
+      input.title !== undefined
+        ? scrubPiiAndStatutoryIds(input.title.trim()).slice(0, 180)
+        : undefined;
+
+    const [updated] = await tx
+      .update(aiHandbookDocuments)
+      .set({
+        ...(input.slug !== undefined
+          ? { ahdSlug: input.slug.trim().toLowerCase() }
+          : {}),
+        ...(nextTitle !== undefined ? { ahdTitle: nextTitle } : {}),
+        ...(input.category !== undefined ? { ahdCategory: input.category } : {}),
+        ...(input.versionLabel !== undefined
+          ? { ahdVersionLabel: input.versionLabel.trim() }
+          : {}),
+        ...(input.audienceScope !== undefined
+          ? { ahdAudienceScope: input.audienceScope }
+          : {}),
+        ...(input.effectiveDate !== undefined
+          ? { ahdEffectiveDate: input.effectiveDate }
+          : {}),
+        ahdOuId: nextOuId,
+        ahdSourceMarkdown: chunked.normalizedMarkdown,
+        ahdContentSha256: chunked.contentSha256,
+        ahdUpdatedAt: sql`now()`,
+      })
+      .where(eq(aiHandbookDocuments.ahdId, locked.ahd_id))
+      .returning();
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "HUMAN",
+      action: "AI_HANDBOOK_DRAFT_UPDATED",
+      entityTable: "ai_handbook_documents",
+      entityId: updated.ahdId,
+      ouId: updated.ahdOuId,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: {
+        ahd_slug: locked.ahd_slug,
+        ahd_title: locked.ahd_title,
+      },
+      afterJson: {
+        ahd_slug: updated.ahdSlug,
+        ahd_title: updated.ahdTitle,
+        ahd_version_label: updated.ahdVersionLabel,
+        ahd_audience_scope: updated.ahdAudienceScope,
+        ahd_content_sha256: updated.ahdContentSha256,
+        summary: `Updated handbook draft "${updated.ahdTitle}" (${updated.ahdVersionLabel}).`,
+      },
+    });
+
+    const userNames = new Map<string, string>([[ctx.user.id, ctx.user.name]]);
+    return mapHandbookDocRowToDto(updated, ouNameById, userNames, true);
+  });
+
+  return {
+    ok: true,
+    document: updatedDto,
+    message: `Saved updates to handbook draft "${updatedDto.title}".`,
+  };
+}
+
+export async function publishHandbookDocument(
+  ctx: VerifiedSessionContext,
+  ahdId: string,
+  input: PublishHandbookDocumentInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly document: AiHandbookDocumentDto;
+  readonly archivedPreviousId: string | null;
+  readonly message: string;
+}> {
+  const { orgId, memId, isGlobalHr } = assertHandbookManagerAuthorized(ctx);
+
+  if (input.confirmedNoPiiOrHealthSpi !== true) {
+    throw new ModuleError(
+      422,
+      "422_HANDBOOK_ATTESTATION_REQUIRED",
+      "422 Unprocessable Entity (422_HANDBOOK_ATTESTATION_REQUIRED): Confirm that this handbook contains zero personal employee data and zero clinical health SPI before publishing."
+    );
+  }
+
+  const outcome = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    // Discover target slug before deterministic multi-row locking ordered by ahd_id
+    const [peekRow] = await tx
+      .select({ ahdId: aiHandbookDocuments.ahdId, ahdSlug: aiHandbookDocuments.ahdSlug })
+      .from(aiHandbookDocuments)
+      .where(
+        and(
+          eq(aiHandbookDocuments.ahdOrgId, orgId),
+          eq(aiHandbookDocuments.ahdId, ahdId)
+        )
+      )
+      .limit(1);
+
+    if (!peekRow) {
+      throw new ModuleError(
+        404,
+        "404_HANDBOOK_NOT_FOUND",
+        "Target handbook document could not be found."
+      );
+    }
+
+    // Refinement #1: Lock target DRAFT and any prior PUBLISHED row on (orgId, slug)
+    // in deterministic ahd_id ASC order to prevent deadlocks and cross-OU slug hijacks.
+    const lockedRows = await tx.execute(sql`
+      SELECT
+        ahd_id,
+        ahd_org_id,
+        ahd_ou_id,
+        ahd_slug,
+        ahd_title,
+        ahd_version_label,
+        ahd_source_markdown,
+        ahd_status
+      FROM public.ai_handbook_documents
+      WHERE ahd_org_id = ${orgId}::uuid
+        AND (
+          ahd_id = ${ahdId}::uuid
+          OR (ahd_slug = ${peekRow.ahdSlug} AND ahd_status = 'PUBLISHED')
+        )
+      ORDER BY ahd_id ASC
+      FOR UPDATE
+    `);
+
+    const lockedList = lockedRows as unknown as Array<{
+      ahd_id: string;
+      ahd_org_id: string;
+      ahd_ou_id: string | null;
+      ahd_slug: string;
+      ahd_title: string;
+      ahd_version_label: string;
+      ahd_source_markdown: string;
+      ahd_status: HandbookDocStatus;
+    }>;
+
+    const target = lockedList.find((r) => r.ahd_id === ahdId);
+    if (!target) {
+      throw new ModuleError(
+        404,
+        "404_HANDBOOK_NOT_FOUND",
+        "Target handbook document could not be locked."
+      );
+    }
+
+    const unitRows = await tx
+      .select({
+        ouId: orgUnits.ouId,
+        ouName: orgUnits.ouName,
+        ouMaterializedPath: orgUnits.ouMaterializedPath,
+      })
+      .from(orgUnits)
+      .where(eq(orgUnits.ouOrgId, orgId));
+    const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
+    const ouNameById = new Map(unitRows.map((u) => [u.ouId, u.ouName]));
+
+    if (!isGlobalHr) {
+      if (!target.ahd_ou_id) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Scoped HR administrators cannot publish org-wide handbooks."
+        );
+      }
+      const targetUnit = unitById.get(target.ahd_ou_id);
+      if (
+        !targetUnit ||
+        !isOuPathInActorAssignedSubtree(ctx, targetUnit.ouMaterializedPath)
+      ) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Target handbook belongs to an organization unit outside your delegated scope."
+        );
+      }
+    }
+
+    if (target.ahd_status !== "DRAFT") {
+      throw new ModuleError(
+        405,
+        "405_AI_HANDBOOK_IMMUTABLE",
+        `405 Method Not Allowed (405_AI_HANDBOOK_IMMUTABLE): Only DRAFT handbooks can be published (current status: ${target.ahd_status}).`
+      );
+    }
+
+    assertNoHandbookHealthSpi(target.ahd_source_markdown, target.ahd_title);
+
+    // Refinement #1: Cross-OU Slug Hijack Guard
+    const priorPublished = lockedList.find(
+      (r) =>
+        r.ahd_id !== ahdId &&
+        r.ahd_slug === target.ahd_slug &&
+        r.ahd_status === "PUBLISHED"
+    );
+
+    let archivedPreviousId: string | null = null;
+    if (priorPublished) {
+      if (!isGlobalHr) {
+        if (!priorPublished.ahd_ou_id) {
+          throw new AuthzError(
+            403,
+            "403_OUT_OF_OU_SCOPE",
+            "403 Forbidden (403_OUT_OF_OU_SCOPE): A published org-wide handbook already uses this slug and cannot be superseded by a scoped HR administrator."
+          );
+        }
+        const priorUnit = unitById.get(priorPublished.ahd_ou_id);
+        if (
+          !priorUnit ||
+          !isOuPathInActorAssignedSubtree(ctx, priorUnit.ouMaterializedPath)
+        ) {
+          throw new AuthzError(
+            403,
+            "403_OUT_OF_OU_SCOPE",
+            "403 Forbidden (403_OUT_OF_OU_SCOPE): A published handbook outside your delegated OU scope already uses this slug."
+          );
+        }
+      }
+
+      if (priorPublished.ahd_ou_id !== target.ahd_ou_id) {
+        throw new ModuleError(
+          409,
+          "409_HANDBOOK_SLUG_CONFLICT",
+          `409 Conflict (409_HANDBOOK_SLUG_CONFLICT): Published handbook "${priorPublished.ahd_title}" uses slug "${target.ahd_slug}" under a different organization unit scope. Use a distinct slug for OU-specific addenda.`
+        );
+      }
+
+      await tx
+        .update(aiHandbookDocuments)
+        .set({
+          ahdStatus: "ARCHIVED",
+          ahdArchivedByUsrId: ctx.user.id,
+          ahdArchivedAt: sql`now()`,
+          ahdUpdatedAt: sql`now()`,
+        })
+        .where(eq(aiHandbookDocuments.ahdId, priorPublished.ahd_id));
+      archivedPreviousId = priorPublished.ahd_id;
+    }
+
+    let chunked;
+    try {
+      chunked = chunkHandbookMarkdown(target.ahd_source_markdown);
+    } catch (err) {
+      toModuleError(err);
+    }
+
+    // Insert frozen append-only chunks strictly while parent document is DRAFT
+    await tx.insert(aiHandbookChunks).values(
+      chunked.chunks.map((chunk) => ({
+        ahcOrgId: orgId,
+        ahcAhdId: target.ahd_id,
+        ahcChunkIndex: chunk.chunkIndex,
+        ahcSectionHeading: chunk.sectionHeading,
+        ahcContentText: chunk.contentText,
+        ahcContentSha256: chunk.contentSha256,
+        ahcTokenCount: chunk.tokenCount,
+        ahcKeywordsJson: [...chunk.keywords],
+      }))
+    );
+
+    const [published] = await tx
+      .update(aiHandbookDocuments)
+      .set({
+        ahdSourceMarkdown: chunked.normalizedMarkdown,
+        ahdContentSha256: chunked.contentSha256,
+        ahdChunkCount: chunked.chunks.length,
+        ahdStatus: "PUBLISHED",
+        ahdPublishedByUsrId: ctx.user.id,
+        ahdPublishedAt: sql`now()`,
+        ahdUpdatedAt: sql`now()`,
+      })
+      .where(eq(aiHandbookDocuments.ahdId, target.ahd_id))
+      .returning();
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "HUMAN",
+      action: "AI_HANDBOOK_PUBLISHED",
+      entityTable: "ai_handbook_documents",
+      entityId: published.ahdId,
+      ouId: published.ahdOuId,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: {
+        ahd_status: "DRAFT",
+        archived_previous_id: archivedPreviousId,
+      },
+      afterJson: {
+        ahd_status: "PUBLISHED",
+        ahd_slug: published.ahdSlug,
+        ahd_title: published.ahdTitle,
+        ahd_version_label: published.ahdVersionLabel,
+        ahd_chunk_count: published.ahdChunkCount,
+        ahd_content_sha256: published.ahdContentSha256,
+        archived_previous_id: archivedPreviousId,
+        confirmed_no_pii_or_health_spi: true,
+        summary: `Published handbook "${published.ahdTitle}" (${published.ahdVersionLabel}) with ${published.ahdChunkCount} frozen chunk(s)${archivedPreviousId ? " (superseded prior version)" : ""}.`,
+      },
+    });
+
+    const userNames = new Map<string, string>([[ctx.user.id, ctx.user.name]]);
+    return {
+      document: mapHandbookDocRowToDto(published, ouNameById, userNames, true),
+      archivedPreviousId,
+    };
+  });
+
+  return {
+    ok: true,
+    document: outcome.document,
+    archivedPreviousId: outcome.archivedPreviousId,
+    message: `Published "${outcome.document.title}" (${outcome.document.versionLabel}) with ${outcome.document.chunkCount} indexed policy section(s).`,
+  };
+}
+
+export async function archiveHandbookDocument(
+  ctx: VerifiedSessionContext,
+  ahdId: string,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly document: AiHandbookDocumentDto;
+  readonly message: string;
+}> {
+  const { orgId, memId, isGlobalHr } = assertHandbookManagerAuthorized(ctx);
+
+  const archivedDto = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const lockedRows = await tx.execute(sql`
+      SELECT
+        ahd_id,
+        ahd_ou_id,
+        ahd_title,
+        ahd_version_label,
+        ahd_status
+      FROM public.ai_handbook_documents
+      WHERE ahd_org_id = ${orgId}::uuid
+        AND ahd_id = ${ahdId}::uuid
+      FOR UPDATE
+    `);
+
+    const locked = (
+      lockedRows as unknown as Array<{
+        ahd_id: string;
+        ahd_ou_id: string | null;
+        ahd_title: string;
+        ahd_version_label: string;
+        ahd_status: HandbookDocStatus;
+      }>
+    )[0];
+
+    if (!locked) {
+      throw new ModuleError(
+        404,
+        "404_HANDBOOK_NOT_FOUND",
+        "Target handbook document could not be found."
+      );
+    }
+
+    const unitRows = await tx
+      .select({
+        ouId: orgUnits.ouId,
+        ouName: orgUnits.ouName,
+        ouMaterializedPath: orgUnits.ouMaterializedPath,
+      })
+      .from(orgUnits)
+      .where(eq(orgUnits.ouOrgId, orgId));
+    const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
+    const ouNameById = new Map(unitRows.map((u) => [u.ouId, u.ouName]));
+
+    // Refinement #1: Enforce Scoped HRBP OU bound in archiveHandbookDocument()
+    if (!isGlobalHr) {
+      if (!locked.ahd_ou_id) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Scoped HR administrators cannot archive org-wide handbooks."
+        );
+      }
+      const targetUnit = unitById.get(locked.ahd_ou_id);
+      if (
+        !targetUnit ||
+        !isOuPathInActorAssignedSubtree(ctx, targetUnit.ouMaterializedPath)
+      ) {
+        throw new AuthzError(
+          403,
+          "403_OUT_OF_OU_SCOPE",
+          "403 Forbidden (403_OUT_OF_OU_SCOPE): Target handbook belongs to an organization unit outside your delegated scope."
+        );
+      }
+    }
+
+    if (locked.ahd_status === "ARCHIVED") {
+      throw new ModuleError(
+        405,
+        "405_AI_HANDBOOK_IMMUTABLE",
+        "405 Method Not Allowed (405_AI_HANDBOOK_IMMUTABLE): Handbook document is already ARCHIVED."
+      );
+    }
+
+    const [archived] = await tx
+      .update(aiHandbookDocuments)
+      .set({
+        ahdStatus: "ARCHIVED",
+        ahdArchivedByUsrId: ctx.user.id,
+        ahdArchivedAt: sql`now()`,
+        ahdUpdatedAt: sql`now()`,
+      })
+      .where(eq(aiHandbookDocuments.ahdId, locked.ahd_id))
+      .returning();
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "HUMAN",
+      action: "AI_HANDBOOK_ARCHIVED",
+      entityTable: "ai_handbook_documents",
+      entityId: archived.ahdId,
+      ouId: archived.ahdOuId,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: {
+        ahd_status: locked.ahd_status,
+      },
+      afterJson: {
+        ahd_status: "ARCHIVED",
+        ahd_title: archived.ahdTitle,
+        ahd_version_label: archived.ahdVersionLabel,
+        summary: `Archived handbook "${archived.ahdTitle}" (${archived.ahdVersionLabel}); excluded from future RAG queries.`,
+      },
+    });
+
+    const userNames = new Map<string, string>([[ctx.user.id, ctx.user.name]]);
+    return mapHandbookDocRowToDto(archived, ouNameById, userNames, true);
+  });
+
+  return {
+    ok: true,
+    document: archivedDto,
+    message: `Archived "${archivedDto.title}" (${archivedDto.versionLabel}). It will no longer appear in future answers.`,
+  };
+}
+
+export async function askHandbookQuestion(
+  ctx: VerifiedSessionContext,
+  input: AskHandbookQuestionInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly query: AiHandbookQueryDto;
+  readonly message: string;
+}> {
+  const { orgId, memId, isGlobalHr, isHrRole } =
+    assertHandbookReaderAuthorized(ctx);
+  const eligibleAudiences = resolveEligibleAudiencesForRole(
+    ctx.baseAccessLevel
+  );
+  // Refinement #2: Safe for ORG_OWNER without an employee row (`null`)
+  const requesterOuId = ctx.employee?.empOuId ?? null;
+
+  // Phase 1: Preflight tx — enforce writability, active HANDBOOK_RAG PIA, Health-SPI guard,
+  // and pre-filter PUBLISHED chunks strictly in SQL by audience + slash-normalized OU path.
+  const preflight = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const [[orgRow], [activePia], unitRows] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select({
+          piaId: aiPiaAttestations.piaId,
+          piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson,
+        })
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+      tx
+        .select({
+          ouId: orgUnits.ouId,
+          ouName: orgUnits.ouName,
+          ouMaterializedPath: orgUnits.ouMaterializedPath,
+        })
+        .from(orgUnits)
+        .where(eq(orgUnits.ouOrgId, orgId)),
+    ]);
+
+    try {
+      assertHandbookRagEligible({
+        orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+        hasActivePia: Boolean(activePia),
+        piaEnabledScopes: activePia?.piaEnabledScopesJson ?? [],
+        question: input.question,
+      });
+    } catch (err) {
+      toModuleError(err);
+    }
+
+    const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
+    const ouNameById = new Map(unitRows.map((u) => [u.ouId, u.ouName]));
+    const requesterOuPath = requesterOuId
+      ? (unitById.get(requesterOuId)?.ouMaterializedPath ?? null)
+      : null;
+
+    // Slash-normalized OU allowlist computed BEFORE querying `ai_handbook_chunks`
+    let allowedOuIds: string[];
+    if (isGlobalHr) {
+      allowedOuIds = unitRows.map((u) => u.ouId);
+    } else if (isHrRole) {
+      allowedOuIds = unitRows
+        .filter(
+          (u) =>
+            isOuPathInActorAssignedSubtree(ctx, u.ouMaterializedPath) ||
+            (requesterOuPath !== null &&
+              isOuAncestorOrSame(u.ouMaterializedPath, requesterOuPath))
+        )
+        .map((u) => u.ouId);
+    } else if (requesterOuPath !== null) {
+      allowedOuIds = unitRows
+        .filter((u) => isOuAncestorOrSame(u.ouMaterializedPath, requesterOuPath))
+        .map((u) => u.ouId);
+    } else {
+      allowedOuIds = [];
+    }
+
+    const ouCondition =
+      allowedOuIds.length > 0
+        ? or(
+            isNull(aiHandbookDocuments.ahdOuId),
+            inArray(aiHandbookDocuments.ahdOuId, allowedOuIds)
+          )
+        : isNull(aiHandbookDocuments.ahdOuId);
+
+    const chunkRows = await tx
+      .select({
+        ahdId: aiHandbookDocuments.ahdId,
+        ahdTitle: aiHandbookDocuments.ahdTitle,
+        ahdVersionLabel: aiHandbookDocuments.ahdVersionLabel,
+        ahdCategory: aiHandbookDocuments.ahdCategory,
+        ahcId: aiHandbookChunks.ahcId,
+        chunkIndex: aiHandbookChunks.ahcChunkIndex,
+        sectionHeading: aiHandbookChunks.ahcSectionHeading,
+        contentText: aiHandbookChunks.ahcContentText,
+        contentSha256: aiHandbookChunks.ahcContentSha256,
+        tokenCount: aiHandbookChunks.ahcTokenCount,
+        keywords: aiHandbookChunks.ahcKeywordsJson,
+      })
+      .from(aiHandbookChunks)
+      .innerJoin(
+        aiHandbookDocuments,
+        and(
+          eq(aiHandbookDocuments.ahdId, aiHandbookChunks.ahcAhdId),
+          eq(aiHandbookDocuments.ahdOrgId, orgId)
+        )
+      )
+      .where(
+        and(
+          eq(aiHandbookChunks.ahcOrgId, orgId),
+          eq(aiHandbookDocuments.ahdOrgId, orgId),
+          eq(aiHandbookDocuments.ahdStatus, "PUBLISHED"),
+          inArray(aiHandbookDocuments.ahdAudienceScope, [...eligibleAudiences]),
+          ouCondition
+        )
+      );
+
+    const candidates: HandbookCandidateChunk[] = chunkRows.map((row) => ({
+      ahdId: row.ahdId,
+      ahdTitle: row.ahdTitle,
+      ahdVersionLabel: row.ahdVersionLabel,
+      ahdCategory: row.ahdCategory,
+      ahcId: row.ahcId,
+      chunkIndex: row.chunkIndex,
+      sectionHeading: row.sectionHeading,
+      contentText: row.contentText,
+      contentSha256: row.contentSha256,
+      tokenCount: row.tokenCount,
+      keywords: Array.isArray(row.keywords) ? row.keywords : [],
+    }));
+
+    return {
+      ouNameById,
+      candidates,
+    };
+  });
+
+  // Phase 2: Execute deterministic or external_zdr RAG provider outside DB transaction
+  let generated;
+  try {
+    generated = await runHandbookRagQuestion({
+      question: input.question,
+      roleSnapshot: ctx.baseAccessLevel,
+      candidateChunks: preflight.candidates,
+    });
+  } catch (err) {
+    toModuleError(err);
+  }
+
+  // Phase 3: Commit tx — re-verify writability & active HANDBOOK_RAG PIA, insert immutable row,
+  // and write AI_ASSISTED audit log entry.
+  const queryDto = await withTenantContext(orgId, async (tx) => {
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const [[orgRow], [latestActivePia]] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select({
+          piaId: aiPiaAttestations.piaId,
+          piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson,
+        })
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+    ]);
+
+    try {
+      assertHandbookRagEligible({
+        orgAiFeaturesEnabled: Boolean(orgRow?.orgAiFeaturesEnabled),
+        hasActivePia: Boolean(latestActivePia),
+        piaEnabledScopes: latestActivePia?.piaEnabledScopesJson ?? [],
+        question: input.question,
+      });
+    } catch (err) {
+      toModuleError(err);
+    }
+
+    const questionFingerprint =
+      generated.questionFingerprint.length === 64
+        ? generated.questionFingerprint
+        : sha256HexUtf8(generated.sanitizedQuestion);
+
+    const [inserted] = await tx
+      .insert(aiHandbookQueries)
+      .values({
+        ahqOrgId: orgId,
+        ahqPiaId: latestActivePia!.piaId,
+        ahqRequestedByUsrId: ctx.user.id,
+        ahqRequesterRoleSnapshot: ctx.baseAccessLevel,
+        ahqRequesterOuId: requesterOuId,
+        ahqQuestionText: generated.sanitizedQuestion,
+        ahqQuestionFingerprint: questionFingerprint,
+        ahqProviderMode: generated.providerMode,
+        ahqModelIdentifier: generated.modelIdentifier,
+        ahqGroundedCitationCount: generated.groundedCitationCount,
+        ahqAbstained: generated.abstained,
+        ahqResponseJson: generated.answer,
+        ahqFeedbackStatus: "UNREVIEWED",
+      })
+      .returning();
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "AI_ASSISTED",
+      action: generated.abstained
+        ? "AI_HANDBOOK_QUERY_ABSTAINED"
+        : "AI_HANDBOOK_QUERY_ANSWERED",
+      entityTable: "ai_handbook_queries",
+      entityId: inserted.ahqId,
+      ouId: requesterOuId,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: null,
+      afterJson: {
+        ahq_requester_role_snapshot: inserted.ahqRequesterRoleSnapshot,
+        ahq_question_fingerprint: inserted.ahqQuestionFingerprint,
+        ahq_provider_mode: inserted.ahqProviderMode,
+        ahq_model_identifier: inserted.ahqModelIdentifier,
+        ahq_grounded_citation_count: inserted.ahqGroundedCitationCount,
+        ahq_abstained: inserted.ahqAbstained,
+        summary: generated.abstained
+          ? "Handbook query safely abstained with 0 citations (ungrounded or out-of-scope)."
+          : `Answered policy handbook question with ${inserted.ahqGroundedCitationCount} grounded citation(s).`,
+      },
+    });
+
+    const userNames = new Map<string, string>([[ctx.user.id, ctx.user.name]]);
+    return mapHandbookQueryRowToDto(inserted, preflight.ouNameById, userNames);
+  });
+
+  return {
+    ok: true,
+    query: queryDto,
+    message: queryDto.abstained
+      ? "No matching published policy section met the grounding threshold."
+      : `Found ${queryDto.groundedCitationCount} grounded handbook citation(s).`,
+  };
+}
+
+export async function listHandbookQueries(
+  ctx: VerifiedSessionContext,
+  query: ListHandbookQueriesQuery
+): Promise<{
+  readonly ok: true;
+  readonly orgAiFeaturesEnabled: boolean;
+  readonly handbookRagEnabled: boolean;
+  readonly queries: readonly AiHandbookQueryDto[];
+}> {
+  const { orgId, isGlobalHr, isHrRole } = assertHandbookReaderAuthorized(ctx);
+  if (isHrRole) {
+    requireAal2(ctx, { forceForAll: true });
+  }
+
+  return withTenantContext(orgId, async (tx) => {
+    const [[orgRow], [activePia], unitRows] = await Promise.all([
+      tx
+        .select({ orgAiFeaturesEnabled: organizations.orgAiFeaturesEnabled })
+        .from(organizations)
+        .where(eq(organizations.orgId, orgId))
+        .limit(1),
+      tx
+        .select({ piaEnabledScopesJson: aiPiaAttestations.piaEnabledScopesJson })
+        .from(aiPiaAttestations)
+        .where(
+          and(
+            eq(aiPiaAttestations.piaOrgId, orgId),
+            eq(aiPiaAttestations.piaStatus, "ACTIVE")
+          )
+        )
+        .limit(1),
+      tx
+        .select({
+          ouId: orgUnits.ouId,
+          ouName: orgUnits.ouName,
+          ouMaterializedPath: orgUnits.ouMaterializedPath,
+        })
+        .from(orgUnits)
+        .where(eq(orgUnits.ouOrgId, orgId)),
+    ]);
+
+    const unitById = new Map(unitRows.map((u) => [u.ouId, u]));
+    const ouNameById = new Map(unitRows.map((u) => [u.ouId, u.ouName]));
+
+    const conditions = [eq(aiHandbookQueries.ahqOrgId, orgId)];
+    if (query.flaggedOnly) {
+      conditions.push(
+        eq(aiHandbookQueries.ahqFeedbackStatus, "FLAGGED_FOR_HR_REVIEW")
+      );
+    }
+    if (!isHrRole) {
+      conditions.push(eq(aiHandbookQueries.ahqRequestedByUsrId, ctx.user.id));
+    }
+
+    const rows = await tx
+      .select()
+      .from(aiHandbookQueries)
+      .where(and(...conditions))
+      .orderBy(desc(aiHandbookQueries.ahqCreatedAt))
+      .limit(query.limit);
+
+    const visibleRows = rows.filter((row) => {
+      if (isGlobalHr) return true;
+      if (row.ahqRequestedByUsrId === ctx.user.id) return true;
+      if (!isHrRole) return false;
+      if (!row.ahqRequesterOuId) return false;
+      const unit = unitById.get(row.ahqRequesterOuId);
+      if (!unit) return false;
+      return isOuPathInActorAssignedSubtree(ctx, unit.ouMaterializedPath);
+    });
+
+    const userIds = Array.from(
+      new Set(
+        visibleRows
+          .flatMap((r) => [r.ahqRequestedByUsrId, r.ahqFeedbackByUsrId])
+          .filter((id): id is string => typeof id === "string")
+      )
+    );
+    const userNames = new Map<string, string>();
+    if (userIds.length > 0) {
+      const userRows = await tx
+        .select({ id: users.id, name: users.name })
+        .from(users)
+        .where(inArray(users.id, userIds));
+      for (const u of userRows) {
+        userNames.set(u.id, u.name);
+      }
+    }
+
+    const orgAiEnabled = Boolean(orgRow?.orgAiFeaturesEnabled);
+    const handbookRagEnabled =
+      orgAiEnabled &&
+      Array.isArray(activePia?.piaEnabledScopesJson) &&
+      activePia.piaEnabledScopesJson.includes("HANDBOOK_RAG");
+
+    return {
+      ok: true as const,
+      orgAiFeaturesEnabled: orgAiEnabled,
+      handbookRagEnabled,
+      queries: visibleRows.map((row) =>
+        mapHandbookQueryRowToDto(row, ouNameById, userNames)
+      ),
+    };
+  });
+}
+
+export async function submitHandbookQueryFeedback(
+  ctx: VerifiedSessionContext,
+  ahqId: string,
+  input: SubmitHandbookFeedbackInput,
+  requestMeta: TrustedRequestMeta
+): Promise<{
+  readonly ok: true;
+  readonly query: AiHandbookQueryDto;
+  readonly message: string;
+}> {
+  const { orgId, memId, isGlobalHr } = assertHandbookReaderAuthorized(ctx);
+  const scrubbedNote = scrubPiiAndStatutoryIds(
+    (input.feedbackNote ?? "").trim()
+  ).trim();
+
+  if (
+    input.feedbackStatus === "FLAGGED_FOR_HR_REVIEW" &&
+    scrubbedNote.length < 8
+  ) {
+    throw new ModuleError(
+      422,
+      "422_FEEDBACK_NOTE_REQUIRED",
+      "422 Unprocessable Entity (422_FEEDBACK_NOTE_REQUIRED): Provide a sanitized note of at least 8 characters when flagging a handbook answer for HR review."
+    );
+  }
+
+  const updatedDto = await withTenantContext(orgId, async (tx) => {
+    // Refinement #3: Enforce assertTenantEntitlementWritable() -> 402 on READ_ONLY_ARCHIVE
+    await assertTenantEntitlementWritable(tx, orgId, {
+      actorUsrId: ctx.user.id,
+      requestMeta,
+    });
+
+    const lockedRows = await tx.execute(sql`
+      SELECT
+        ahq_id,
+        ahq_requested_by_usr_id,
+        ahq_requester_ou_id,
+        ahq_feedback_status
+      FROM public.ai_handbook_queries
+      WHERE ahq_org_id = ${orgId}::uuid
+        AND ahq_id = ${ahqId}::uuid
+      FOR UPDATE
+    `);
+
+    const locked = (
+      lockedRows as unknown as Array<{
+        ahq_id: string;
+        ahq_requested_by_usr_id: string;
+        ahq_requester_ou_id: string | null;
+        ahq_feedback_status: HandbookFeedbackStatus;
+      }>
+    )[0];
+
+    if (!locked) {
+      throw new ModuleError(
+        404,
+        "404_HANDBOOK_QUERY_NOT_FOUND",
+        "Requested handbook query could not be found."
+      );
+    }
+
+    // Refinement #3: BOLA & AAL2 check — non-own queries strictly require ORG_OWNER or
+    // Global PEOPLE_ADMIN with AAL2 MFA. Scoped PEOPLE_ADMIN / peers rejected 403.
+    if (locked.ahq_requested_by_usr_id !== ctx.user.id) {
+      if (!isGlobalHr) {
+        throw new ModuleError(
+          403,
+          "403_HANDBOOK_QUERY_ACCESS_DENIED",
+          "403 Forbidden (403_HANDBOOK_QUERY_ACCESS_DENIED): Only the requester, an Organization Owner, or Global People Admin may submit feedback on this query."
+        );
+      }
+      requireAal2(ctx, { forceForAll: true });
+    }
+
+    if (locked.ahq_feedback_status !== "UNREVIEWED") {
+      throw new ModuleError(
+        409,
+        "409_AI_HANDBOOK_QUERY_ALREADY_REVIEWED",
+        `409 Conflict (409_AI_HANDBOOK_QUERY_ALREADY_REVIEWED): Feedback was already recorded (${locked.ahq_feedback_status}).`
+      );
+    }
+
+    const [updated] = await tx
+      .update(aiHandbookQueries)
+      .set({
+        ahqFeedbackStatus: input.feedbackStatus,
+        ahqFeedbackByUsrId: ctx.user.id,
+        ahqFeedbackAt: sql`now()`,
+        ahqFeedbackNote: scrubbedNote.length > 0 ? scrubbedNote : null,
+      })
+      .where(eq(aiHandbookQueries.ahqId, locked.ahq_id))
+      .returning();
+
+    await writeAuditLog(tx, {
+      orgId,
+      actorUsrId: ctx.user.id,
+      actorMemId: memId,
+      actorType: "HUMAN",
+      action:
+        input.feedbackStatus === "FLAGGED_FOR_HR_REVIEW"
+          ? "AI_HANDBOOK_QUERY_FLAGGED_FOR_HR"
+          : "AI_HANDBOOK_QUERY_MARKED_HELPFUL",
+      entityTable: "ai_handbook_queries",
+      entityId: updated.ahqId,
+      ouId: updated.ahqRequesterOuId,
+      outcome: "ALLOWED",
+      requestMeta,
+      beforeJson: {
+        ahq_feedback_status: locked.ahq_feedback_status,
+      },
+      afterJson: {
+        ahq_feedback_status: updated.ahqFeedbackStatus,
+        ahq_feedback_note: updated.ahqFeedbackNote,
+        summary: scrubPiiAndStatutoryIds(
+          `Recorded ${updated.ahqFeedbackStatus} feedback on handbook query.`
+        ),
+      },
+    });
+
+    const unitRows = await tx
+      .select({ ouId: orgUnits.ouId, ouName: orgUnits.ouName })
+      .from(orgUnits)
+      .where(eq(orgUnits.ouOrgId, orgId));
+    const ouNameById = new Map(unitRows.map((u) => [u.ouId, u.ouName]));
+
+    const userIds = Array.from(
+      new Set([updated.ahqRequestedByUsrId, ctx.user.id])
+    );
+    const userRows = await tx
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(inArray(users.id, userIds));
+    const userNames = new Map(userRows.map((u) => [u.id, u.name]));
+
+    return mapHandbookQueryRowToDto(updated, ouNameById, userNames);
+  });
+
+  return {
+    ok: true,
+    query: updatedDto,
+    message:
+      input.feedbackStatus === "FLAGGED_FOR_HR_REVIEW"
+        ? "Flagged this answer for HR policy review."
+        : "Thank you — marked this policy answer as helpful.",
   };
 }

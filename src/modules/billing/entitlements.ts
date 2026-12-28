@@ -44,6 +44,7 @@ import {
 import {
   aiAnomalyDigests,
   aiDocumentPrechecks,
+  aiHandbookDocuments,
   aiPiaAttestations,
 } from "@/db/schema/12-ai-governance";
 import {
@@ -824,6 +825,21 @@ export async function runExpiredTrialArchivePurge(
           and(
             eq(aiAnomalyDigests.aidOrgId, orgId),
             eq(aiAnomalyDigests.aidStatus, "DRAFT")
+          )
+        );
+
+      await tx
+        .update(aiHandbookDocuments)
+        .set({
+          ahdStatus: "ARCHIVED",
+          ahdArchivedByUsrId: null,
+          ahdArchivedAt: sql`now()`,
+          ahdUpdatedAt: sql`now()`,
+        })
+        .where(
+          and(
+            eq(aiHandbookDocuments.ahdOrgId, orgId),
+            inArray(aiHandbookDocuments.ahdStatus, ["DRAFT", "PUBLISHED"])
           )
         );
 

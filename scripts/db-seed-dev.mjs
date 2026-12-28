@@ -5145,6 +5145,200 @@ async function main() {
         ON CONFLICT (scm_token_hash) DO NOTHING
       `;
 
+      // Idempotent Employee Handbook seed for CebuWave Operations Inc.
+      // Leaves org_ai_features_enabled = false, 0 active PIA rows, 0 ai_handbook_queries,
+      // and all 19 R2 binaries completely untouched.
+      const [existingHandbook] = await tx`
+        SELECT ahd_id
+        FROM public.ai_handbook_documents
+        WHERE ahd_org_id = ${orgId}::uuid
+          AND ahd_slug = 'cebuwave-employee-handbook'
+          AND ahd_status = 'PUBLISHED'
+        LIMIT 1
+      `;
+
+      if (!existingHandbook) {
+        const handbookDocId = "88888888-8888-4888-8888-000000009101";
+        const handbookSections = [
+          {
+            heading: "Service Incentive Leave and Time Off",
+            content:
+              "Under Philippine Labor Code Art. 95, eligible employees who have rendered at least one year of service receive five days of paid Service Incentive Leave (SIL) annually. Requests for scheduled vacation or SIL should be submitted in advance through the Leave & Time Off workspace tab so managers can maintain shift coverage. Unused SIL balances follow company monetization and carry-over policy.",
+            keywords: [
+              "leave",
+              "sil",
+              "service",
+              "incentive",
+              "vacation",
+              "time",
+              "off",
+              "annual",
+              "monetization",
+              "philippine",
+              "labor",
+            ],
+          },
+          {
+            heading: "Shift Hours, Duty-Free Meal Periods, and Paid Breaks",
+            content:
+              "Regular shifts include a 60-minute duty-free unpaid meal period scheduled before the fifth continuous hour of work (300 minutes from clock-in). Short rest breaks between 5 and 20 minutes are non-deductible paid working time under Omnibus Rules Book III Rule I Sec. 7. Employees working between 22:00 and 06:00 local shift time earn Night Shift Differential (NSD) of at least 10 percent.",
+            keywords: [
+              "shift",
+              "meal",
+              "break",
+              "breaks",
+              "paid",
+              "duty-free",
+              "short",
+              "nsd",
+              "night",
+              "differential",
+              "clock-in",
+              "minutes",
+            ],
+          },
+          {
+            heading: "Remote and Hybrid Work Guidelines",
+            content:
+              "Approved remote or hybrid work arrangements require reliable internet connectivity, a quiet workspace suitable for confidential tasks, and daily attendance tracking inside the assigned shift window. Team members must lock their workstation screens when stepping away, avoid unsecured public Wi-Fi without an approved VPN, and report connectivity outages to their supervisor promptly.",
+            keywords: [
+              "remote",
+              "hybrid",
+              "work",
+              "vpn",
+              "wifi",
+              "connectivity",
+              "screen",
+              "lock",
+              "attendance",
+              "supervisor",
+              "wfh",
+            ],
+          },
+          {
+            heading: "Data Privacy, Security, and Accountable Access",
+            content:
+              "All CebuWave team members must protect personal data in accordance with the Data Privacy Act of 2012 (RA 10173). Never share passwords, authenticator codes, or employee government IDs via chat or unsecured email. Medical records and Pre-Employment Medical Examination (PEME) documents are Sensitive Personal Information isolated strictly to authorized HR personnel. Report suspected privacy incidents immediately to the Data Protection Officer.",
+            keywords: [
+              "privacy",
+              "security",
+              "ra",
+              "10173",
+              "password",
+              "mfa",
+              "peme",
+              "medical",
+              "incident",
+              "dpo",
+              "data",
+              "breach",
+            ],
+          },
+        ];
+
+        const handbookMarkdown = handbookSections
+          .map((sec) => `## ${sec.heading}\n\n${sec.content}`)
+          .join("\n\n")
+          .trim();
+        const handbookSha256 = sha256BufferHex(
+          Buffer.from(handbookMarkdown, "utf8")
+        );
+
+        await tx`
+          INSERT INTO public.ai_handbook_documents (
+            ahd_id,
+            ahd_org_id,
+            ahd_ou_id,
+            ahd_slug,
+            ahd_title,
+            ahd_category,
+            ahd_version_label,
+            ahd_audience_scope,
+            ahd_effective_date,
+            ahd_source_markdown,
+            ahd_content_sha256,
+            ahd_chunk_count,
+            ahd_status,
+            ahd_authored_by_usr_id
+          )
+          VALUES (
+            ${handbookDocId}::uuid,
+            ${orgId}::uuid,
+            NULL,
+            'cebuwave-employee-handbook',
+            'CebuWave Employee Handbook',
+            'EMPLOYEE_HANDBOOK',
+            'v1.0',
+            'ALL_ACTIVE_STAFF',
+            '2026-01-01',
+            ${handbookMarkdown},
+            ${handbookSha256},
+            0,
+            'DRAFT',
+            ${ownerUsrId}::uuid
+          )
+          ON CONFLICT (ahd_id) DO NOTHING
+        `;
+
+        const [draftCheck] = await tx`
+          SELECT ahd_status
+          FROM public.ai_handbook_documents
+          WHERE ahd_id = ${handbookDocId}::uuid
+          LIMIT 1
+        `;
+
+        if (draftCheck?.ahd_status === "DRAFT") {
+          for (let i = 0; i < handbookSections.length; i += 1) {
+            const sec = handbookSections[i];
+            const chunkId = `88888888-8888-4888-8888-00000000920${i + 1}`;
+            const chunkDigest = sha256BufferHex(
+              Buffer.from(`${i}|${sec.heading}|${sec.content}`, "utf8")
+            );
+            const tokenCount = Math.max(
+              1,
+              sec.content.split(/\s+/).filter(Boolean).length
+            );
+            await tx`
+              INSERT INTO public.ai_handbook_chunks (
+                ahc_id,
+                ahc_org_id,
+                ahc_ahd_id,
+                ahc_chunk_index,
+                ahc_section_heading,
+                ahc_content_text,
+                ahc_content_sha256,
+                ahc_token_count,
+                ahc_keywords_json
+              )
+              VALUES (
+                ${chunkId}::uuid,
+                ${orgId}::uuid,
+                ${handbookDocId}::uuid,
+                ${i},
+                ${sec.heading},
+                ${sec.content},
+                ${chunkDigest},
+                ${tokenCount},
+                ${JSON.stringify(sec.keywords)}::jsonb
+              )
+              ON CONFLICT (ahc_ahd_id, ahc_chunk_index) DO NOTHING
+            `;
+          }
+
+          await tx`
+            UPDATE public.ai_handbook_documents
+            SET
+              ahd_chunk_count = ${handbookSections.length},
+              ahd_status = 'PUBLISHED',
+              ahd_published_by_usr_id = ${ownerUsrId}::uuid,
+              ahd_published_at = now(),
+              ahd_updated_at = now()
+            WHERE ahd_id = ${handbookDocId}::uuid
+              AND ahd_status = 'DRAFT'
+          `;
+        }
+      }
+
       return {
         orgId,
         orgUnitCount: ouIdByPath.size,

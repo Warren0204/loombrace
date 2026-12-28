@@ -28,6 +28,7 @@ export const ACTIVE_AI_SCOPES = [
   "DOC_OCR_BLUR",
   "COMPLIANCE_EXPLAINER",
   "ANOMALY_DIGEST",
+  "HANDBOOK_RAG",
 ] as const;
 
 export const ALLOWED_AI_PRECHECK_MIME_TYPES = [

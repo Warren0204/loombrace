@@ -64,11 +64,11 @@ function makeAttendanceLog(
 }
 
 describe("Phase D Slice D3 — Pure Anomaly Digest Engine", () => {
-  it("enables ANOMALY_DIGEST in ACTIVE_AI_SCOPES while keeping HANDBOOK_RAG excluded", () => {
+  it("enables all four governed AI scopes in ACTIVE_AI_SCOPES", () => {
     expect(ACTIVE_AI_SCOPES).toContain("DOC_OCR_BLUR");
     expect(ACTIVE_AI_SCOPES).toContain("COMPLIANCE_EXPLAINER");
     expect(ACTIVE_AI_SCOPES).toContain("ANOMALY_DIGEST");
-    expect(ACTIVE_AI_SCOPES).not.toContain("HANDBOOK_RAG");
+    expect(ACTIVE_AI_SCOPES).toContain("HANDBOOK_RAG");
   });
 
   it("enforces all eligibility and date-window guards", () => {
