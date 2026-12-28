@@ -32,6 +32,8 @@ Own CI/CD pipelines, reproducible builds on Node.js 26 LTS + pnpm 12, staged ver
 ## Phase B+ Rules (Deferred Until Backend Activation)
 - **Activate `security-rls-tests`**: Uncomment the PostgreSQL service job in `.github/workflows/ci.yml`, run Drizzle migrations with `DATABASE_MIGRATION_URL`, and execute cross-tenant RLS isolation tests under the least-privileged `loombrace_app` role.
 - **Testing pyramid**: Add unit tests for `src/lib/authz/` and deterministic legal engines, integration tests for Server Actions/Route Handlers + `rls_*` isolation, and automated Playwright + axe-core WCAG 2.2 AA assertions.
+- **Remote-Neon WAN latency during `pnpm test:security`**: Keep the default 60s Vitest timeout globally; if an individual live Neon security suite hits a transient WAN latency `TestTimeoutError`, re-run only the affected suite(s) via `pnpm exec vitest run --testTimeout=180000 <test-files>` rather than raising global timeouts.
+- **Windows `/browser` Chrome DevTools prerequisite**: Before launching live Chrome DevTools visual QA via `/browser` on Windows, verify Google Chrome is running with remote debugging enabled at `chrome://inspect/#remote-debugging` so `DevToolsActivePort` exists in the Chrome User Data directory (and ensure zero competing dev/build/Playwright servers are running on 8 GB RAM hosts).
 - **Release hygiene**: Keep `.env.example` synchronized with runtime env vars (never commit `.env` or `.env.local`) and retain CycloneDX SBOM artifacts per release.
 
 ## Git & Commit Discipline

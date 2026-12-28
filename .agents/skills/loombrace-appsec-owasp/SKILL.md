@@ -32,6 +32,7 @@ Enforce secure-by-default engineering across UI boundaries, authentication, deco
 ## Phase B+ Rules (Deferred Until Backend Activation)
 - **Server-side AuthZ, BOLA & BOPLA enforcement**:
   - Every Route Handler, Server Action, and loader must authenticate the session (AAL2 where required), validate inputs with strict schemas (preventing mass assignment / BOPLA), and evaluate `src/lib/authz/` capabilities + OU/reporting-tree ownership (preventing BOLA) before data access.
+  - **Deadlock-free slug supersession & cross-OU hijack defense**: When publishing or superseding versioned tenant records sharing a unique slug (e.g., handbooks or templates), lock the target draft and any prior published row via `ORDER BY <id> ASC FOR UPDATE` and explicitly verify both actor OU scope (`403_OUT_OF_OU_SCOPE`) and matching `ou_id` (`409_*_SLUG_CONFLICT`) before auto-archiving the prior published row.
 - **PostgreSQL RLS & least privilege**:
   - Execute app queries under the non-superuser `loombrace_app` role with `FORCE ROW LEVEL SECURITY` (`rls_*`) across `iam_`, `org_`, `authz_`, `bil_`, `app_`, and `aud_` tables, verified by automated `security-rls-tests`.
 - **Cloudflare R2 & Ably realtime security**:

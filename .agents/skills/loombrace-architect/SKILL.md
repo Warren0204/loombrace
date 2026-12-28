@@ -42,7 +42,7 @@ Own repository boundaries, Next.js 16.5 modular monolith architecture, domain mo
     - RLS policies: `rls_<table>_<action>_<scope>` (e.g., `rls_app_projects_select_tenant`)
   - Never create unprefixed ambiguous tables (`users`, `plans`, `logs`).
 - **Native PostgreSQL RLS**: Every tenant-scoped table requires a non-null `org_id` foreign key and `FORCE ROW LEVEL SECURITY` (`rls_*`) enforced under the non-superuser `loombrace_app` role (separate from `loombrace_migrator`).
-- **AD-style `org_units` & reporting trees**: Persist materialized paths for O(1) subtree scoping and enforce DAG/cycle checks on manager chains (`emp_reports_to_emp_id`).
+- **AD-style `org_units` & reporting trees**: Persist materialized paths for O(1) subtree scoping and enforce DAG/cycle checks on manager chains (`emp_reports_to_emp_id`). Always normalize leading/trailing slashes in `ou_materialized_path` ancestor and subtree checks (`path === prefix || path.startsWith(prefix + "/")`, or canonical trailing-`/` segments) so sibling OUs sharing a prefix (e.g., `/hq/ops/` vs. `/hq/ops-2/`) never leak records across units.
 
 ## Verification & Commits
 - Run `pnpm exec next typegen`, `pnpm typecheck`, `pnpm lint`, and `pnpm build` after changes.
