@@ -521,7 +521,7 @@ describe("Phase D Slice D3 — Pure Anomaly Digest Engine", () => {
       expect(() =>
         createExternalZdrDigestGeneratorForConfig({
           endpoint: badUrl,
-          apiKey: "test-zdr-key-placeholder-12345678",
+          apiKey: "test-00000000",
           model: "zdr-digest-v1",
         })
       ).toThrow();

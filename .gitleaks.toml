@@ -42,3 +42,13 @@ paths = [
 commits = [
   "747ce5bca99f5e3a7d24c41e295c7ddff4f1ff5e",
 ]
+
+[[allowlists]]
+description = "Historical synthetic apiKey test literal in ai-anomaly-digest.test.ts at commit dfb5b30 flagged by generic-api-key"
+condition = "AND"
+paths = [
+  '''^tests/unit/ai-anomaly-digest\.test\.ts$''',
+]
+commits = [
+  "dfb5b306be565c3341e7c7aed9e9f7a6a45236ce",
+]
